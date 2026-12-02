@@ -50,6 +50,7 @@ import com.music.bitchord.data.appearance.PlayerAppearanceLayout
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import kotlinx.coroutines.delay
@@ -85,6 +86,13 @@ data class ModernPlayerParams(
     val onOpenMenu: () -> Unit,
     val onClose: () -> Unit,
     val onJumpToQueueIndex: (Int) -> Unit,
+    val playbackPosition: PlaybackPosition? = null,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: Int = 0,
+    val onToggleShuffle: () -> Unit = {},
+    val onCycleRepeat: () -> Unit = {},
+    val onOpenArtist: (String?, String) -> Unit = { _, _ -> },
+    val onOpenAlbum: (String) -> Unit = {},
 )
 
 @Composable

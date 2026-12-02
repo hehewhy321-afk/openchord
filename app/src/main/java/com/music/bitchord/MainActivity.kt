@@ -333,6 +333,11 @@ import com.music.bitchord.ui.player.rememberMiniAutoMixArtwork
 import com.music.bitchord.ui.player.QueueBulkAction
 import kotlinx.coroutines.CompletableDeferred
 import com.music.bitchord.ui.opendeck.AppearancePickerRequest
+import com.music.bitchord.ui.opendeck.AppearancePickerSheetBody
+import com.music.bitchord.ui.mochy.customise.MochyCustomisationScreen
+import com.music.bitchord.ui.mochy.player.MochyModernPlayerHost
+import com.music.bitchord.ui.player.styles.LocalModernPlayerRenderer
+import com.music.bitchord.ui.screens.SettingsChoiceKind
 import com.music.bitchord.ui.player.MixViewRequest
 import com.music.bitchord.ui.player.MusicVideoEngine
 import com.music.bitchord.ui.player.PlayerSheetMotion
@@ -498,6 +503,7 @@ class MainActivity : AppCompatActivity() {
                     LocalAnimationSpeed provides animationSpeed,
                     LocalHomeStyle provides homeStyle,
                     LocalPlaylistStyle provides playlistStyle,
+                    LocalModernPlayerRenderer provides { p, mod -> MochyModernPlayerHost(p, mod) },
                 ) {
                 // The window's width, measured rather than asked for.
                 //
@@ -3310,6 +3316,28 @@ private fun BitChordApp(
                                 onConfirmBitPerfect = { confirmBitPerfect = it },
                                 contentPadding = listPadding,
                             )
+                        } else if (pageRoute == AppRoute.Customise) {
+                            var showCustomisePlayerStudio by remember { mutableStateOf(false) }
+                            MochyCustomisationScreen(
+                                onBack = { navigator.pop() },
+                                onOpenPlayerAppearanceStudio = { showCustomisePlayerStudio = true },
+                                onOpenFontChoice = { navigator.push(AppRoute.SettingsChoice(SettingsChoiceKind.FONT)) },
+                                contentPadding = listPadding,
+                            )
+                            if (showCustomisePlayerStudio) {
+                                ModalBottomSheet(
+                                    onDismissRequest = { showCustomisePlayerStudio = false },
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                ) {
+                                    AppearancePickerSheetBody(
+                                        isOnDarkSheet = false,
+                                        liveAlbumAccentArgb = null,
+                                        onResetToClassic = AppSettings::resetPlayerAppearanceToClassic,
+                                        onDismiss = { showCustomisePlayerStudio = false },
+                                        scrollable = true,
+                                    )
+                                }
+                            }
                         } else if (pageRoute == AppRoute.Settings || pageRoute is AppRoute.SettingsSection) {
                             // The main page and every category's page are the
                             // one screen, each showing its own share of the rows.
@@ -3317,6 +3345,7 @@ private fun BitChordApp(
                                 section = (pageRoute as? AppRoute.SettingsSection)?.category,
                                 onOpenSection = { navigator.push(AppRoute.SettingsSection(it)) },
                                 onOpenChoice = { navigator.push(AppRoute.SettingsChoice(it)) },
+                                onOpenCustomise = { navigator.push(AppRoute.Customise) },
                                 windowWidth = windowWidth,
                                 signedIn = signedIn,
                                 account = account,
@@ -4021,8 +4050,9 @@ private fun BitChordApp(
                     )
                 }
 
-                FrostedTopBar(
+                if (route != AppRoute.Customise) FrostedTopBar(
                     title = when (route) {
+                        AppRoute.Customise -> "Customise"
                         AppRoute.Spotify -> stringResource(R.string.spotify)
                         AppRoute.Downloads -> stringResource(R.string.downloads)
                         AppRoute.Discord -> "Discord"

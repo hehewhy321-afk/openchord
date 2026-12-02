@@ -2417,6 +2417,13 @@ fun NowPlayingScreen(
                         onOpenMenu = onOpenMenu,
                         onClose = onRequestCollapse,
                         onJumpToQueueIndex = onJumpTo,
+                        playbackPosition = position,
+                        shuffleEnabled = shuffleEnabled,
+                        repeatMode = repeatMode,
+                        onToggleShuffle = onToggleShuffle,
+                        onCycleRepeat = onCycleRepeat,
+                        onOpenArtist = onOpenArtist,
+                        onOpenAlbum = onOpenAlbum,
                     ),
                     modifier = Modifier.fillMaxSize(),
                 )

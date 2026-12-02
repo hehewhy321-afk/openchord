@@ -234,6 +234,8 @@ fun SettingsScreen(
     onOpenSection: (SettingsCategory) -> Unit = {},
     /** Opens a choice with more options than its row can show, as a page. */
     onOpenChoice: (SettingsChoiceKind) -> Unit = {},
+    /** Opens the full Mochy-style Customisation Studio screen. */
+    onOpenCustomise: () -> Unit = {},
 ) {
     val context = LocalContext.current
 
@@ -615,6 +617,15 @@ fun SettingsScreen(
             // The categories, each a page of its own — until there is a query,
             // when their rows answer here instead (below).
             if (!searching) {
+                SettingsGroup {
+                    SettingsRow(
+                        icon = Icons.Rounded.AutoAwesome,
+                        title = "Customise Studio",
+                        subtitle = "Icons, fonts, cover rounding, player & home styles, blur, lyrics motion",
+                        badge = "Mochy UI",
+                        onClick = onOpenCustomise,
+                    )
+                }
                 SettingsCategoryList(onOpen = onOpenSection)
                 if (watchAvailable) {
                     SettingsGroup {
@@ -1127,6 +1138,15 @@ fun SettingsScreen(
         }
 
         if (shows(SettingsCategory.APPEARANCE)) SearchableSettingsGroup(search, header = stringResource(R.string.appearance)) {
+            row("Customise Studio", "mochy", "studio", "customize", "customise") {
+                SettingsRow(
+                    icon = Icons.Rounded.AutoAwesome,
+                    title = "Customise Studio",
+                    subtitle = "Full Mochy visual customisation cards, shaders & previews",
+                    badge = "Mochy UI",
+                    onClick = onOpenCustomise,
+                )
+            }
             val themeTitle = stringResource(R.string.theme)
             row(themeTitle, "dark mode", "light mode") {
                 SettingsRow(icon = Icons.Rounded.Brightness4, title = themeTitle)

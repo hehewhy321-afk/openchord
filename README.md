@@ -18,7 +18,7 @@
 
 <br/>
 
-[**Download**](#download) · [**Hardware Decks**](#hardware-decks) · [**Features**](#features) · [**Attributions**](#attributions) · [**Contributing**](#contributing) · [**Disclaimer**](#disclaimer)
+[**Download**](#download) · [**Hardware Decks**](#hardware-decks) · [**Modern Styles & Customise Studio**](#customise-studio) · [**Features**](#features) · [**Attributions**](#attributions) · [**Contributing**](#contributing) · [**Disclaimer**](#disclaimer)
 
 </div>
 
@@ -31,7 +31,7 @@
 
 <img src="Banner.jpg" alt="OpenChord banner" width="100%" />
 
-OpenChord combines **BitChord's** Hi-Res Android, Android TV, and Wear OS music engine with **OpenDeck's** 9 tactile hardware Now Playing players, 42 verified colorways, `.deckskin.json` v1 skin support, and Album Art color matching — all drawn natively in Jetpack Compose.
+OpenChord combines **BitChord's** Hi-Res Android, Android TV, and Wear OS music engine, **OpenDeck's** 9 tactile hardware Now Playing players (42 verified colorways, `.deckskin.json` v1 skin support, and Album Art color matching), and [**Mochy-Music's**](https://github.com/realidkroo/Mochy-Music) **Customise Studio & 7 Modern Player Styles** — all drawn natively in Jetpack Compose.
 
 <h1><a id="features"></a>Features</h1>
 
@@ -58,11 +58,12 @@ OpenChord combines **BitChord's** Hi-Res Android, Android TV, and Wear OS music 
     </td>
     <td width="50%" valign="top">
 
-#### OpenDeck Appearance & Experience
-- **9 Hardware Now Playing Decks** — switch live on the Now Playing screen or in Settings between *OpenChord Classic* and 9 tactile hardware players (no extra runtime).
-- **42 Verified Themes + `.deckskin.json` (v1)** — built-in colorways across all decks plus custom `.deckskin.json` skin file import and validation.
-- **Album Art Color Mode & Accent Picker** — keep dynamic Material album-art colors or override with your own accent hue.
-- **Animated album canvas** — motion artwork and smooth physics-driven VU meters (pauses on background/screen off and respects Reduced Motion).
+#### Appearance, OpenDeck & Mochy UI
+- **9 Hardware Decks + 7 Modern Player Styles** — switch live on the Now Playing screen or in Settings between *OpenChord Classic*, 9 tactile OpenDeck hardware players, and 7 Mochy-inspired modern styles (*Turntable*, *Poster*, *Timeline*, *Lyrics Stage*, *Bedside Clock*, *Bedside Tiles*, *iPod Classic*).
+- **Customise Studio (Mochy UI)** — OLED `#000000` customization studio with search, **App Icons**, **Built-in & Custom `.TTF` / `.OTF` Font Import**, **Cover Rounding**, **Home Styles** (*Listen Now*, *Hero Showcase*, *Hop In*), and **Playlist Styles** (*Classic*, *Flow*, *Minimal*).
+- **Shaders, Blur & Motion Controls** — API 33+ AGSL liquid artwork backdrop, progressive blur quality & strength sliders, element blur softening, animation speed scaling, lyrics motion styles (*Motion*, *Legacy*, *Calm*, *Plain*), top/bottom bar toggles, and swipe gestures.
+- **42 Verified Themes + `.deckskin.json` (v1)** — built-in colorways across all decks plus custom `.deckskin.json` skin file import, validation, and dynamic Material album-art color matching.
+- **Animated album canvas & VU meters** — motion artwork and smooth physics-driven meters (pauses on background/screen off and respects Reduced Motion).
 - **Word-synced lyrics** — word/syllable-level highlighting on double-tap artwork across multiple providers ([lrc.red](https://lrc.red), [BiniLyrics](https://github.com/binimum), [BetterLyrics](https://github.com/better-lyrics/better-lyrics), [LyricsPlus](https://github.com/ibratabian17/YouLyPlus), [SimpMusic](https://github.com/maxrave-dev/SimpMusic), [Unison](https://unison.boidu.dev), [Megalobiz](https://www.megalobiz.com), [KuGou](https://www.kugou.com), [LRCLIB](https://lrclib.net), [Genius](https://genius.com)), plus Apple-style motion credit to [binimum](https://github.com/binimum/am-lyrics).
 - **Frosted-glass UI** — translucent bars via Haze, Material 3 theming, sleep timer, playback speed (0.5x–2.0x), Replay cards, and Stats for Nerds.
 
@@ -99,6 +100,28 @@ Open **Appearance** directly from Now Playing (or **Settings → Appearance → 
 
 <div align="center">
 
+<h1><a id="customise-studio"></a>Modern Player Styles & Customise Studio (Mochy UI)</h1>
+
+Open **Settings → Appearance → Customise Studio** for the full Mochy-inspired visual studio, or pick any of the **7 Modern Player Styles** from **Now Playing → Appearance**:
+
+</div>
+
+| Style | Description |
+| --- | --- |
+| **Turntable** | Procedural vinyl grooves spun at 26°/s, articulated aluminium tonearm (`TurntableArmView`) with scrub arc, pill transport row, and HQ badge. |
+| **Poster** | Editorial layout with circular artwork, expandable radial ring visualizer & rim seekbar, and kinetic expressive typography. |
+| **Timeline** | Full-height split canvas (`56–96sp` oversized elapsed/remaining timestamps) with live lyrics strip over an AGSL liquid artwork backdrop. |
+| **Lyrics Stage** | Full-stage word-by-word kinetic lyrics with optical glow, RTL/duet alignment, RenderEffect entrance/exit blur, and interlude dots. |
+| **Bedside Clock** | OLED nightstand clock with **Big**, **Stacked**, **Analog**, and **Cover** faces, automatic 15s burn-in pixel drift, dimmable lockable controls, and vertical pager. |
+| **Bedside Tiles** | Split two-pane nightstand layout combining live artwork, kinetic lyrics, spectrum bars, and clock pages. |
+| **iPod Classic** | Nostalgic iPod chassis (*Silver*, *Black*, *U2*, *TrueDark*) with 3D perspective Cover Flow, LCD menus, and an interactive 24-notch accelerated **Click Wheel**. |
+
+> **Customise Studio sections:** **Icons** (23 launcher packs including Monochrome, Liquid Glass, Samsung Glass, Pixel Glass & Neon) · **Typography** (System, SF Pro Rounded, Legacy, Outfit, Space Mono, IBM Plex Sans, Bellota + custom `.ttf`/`.otf` import) · **Cover Rounding** · **Playlist Styles** (*Classic*, *Flow*, *Minimal*) · **Home Styles** (*Listen Now*, *Hero Showcase*, *Hop In*) · **Blur & Element Blur** · **Animation Speed** · **Lyrics Animation** · **Top/Bottom Bars** · **Gestures**.
+
+---
+
+<div align="center">
+
 <h1><a id="download"></a>Download</h1>
 
 <a href="https://github.com/hehewhy321-afk/openchord/releases" target="_blank" rel="noopener noreferrer"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/supported/android/cozy.svg" alt="Download for Android" height="55"/></a>
@@ -116,8 +139,8 @@ Every push and pull request runs unit tests (`shared`, `sharedUi`, `app`, `tv`) 
 
 <h1><a id="attributions"></a>Credits & Attributions</h1>
 
-OpenChord builds upon [**BitChord**](https://github.com/kushagrasinghx/BitChord) (GPLv3) and [**OpenDeck**](https://github.com/hehewhy321-afk/opendeck) (GPL-3.0-or-later).  
-Fonts (`DSEG7 Classic`, `Space Mono`, `Bellota Text`, `Outfit` under **SIL OFL 1.1**) and open hardware visual design credits are documented in [OPENDECK_ATTRIBUTIONS.md](OPENDECK_ATTRIBUTIONS.md).
+OpenChord builds upon [**BitChord**](https://github.com/kushagrasinghx/BitChord) (GPLv3), [**OpenDeck**](https://github.com/hehewhy321-afk/opendeck) (GPL-3.0-or-later), and [**Mochy-Music**](https://github.com/realidkroo/Mochy-Music) (GPL-3.0-or-later, Customise Studio, modern player styles, shaders & expressive lyrics).  
+Fonts (`DSEG7 Classic`, `Space Mono`, `Bellota Text`, `Outfit`, `IBM Plex Sans` under **SIL OFL 1.1**) and open hardware visual design credits are documented in [OPENDECK_ATTRIBUTIONS.md](OPENDECK_ATTRIBUTIONS.md).
 
 </div>
 
