@@ -1,0 +1,98 @@
+# ------------------------------------------------------------------------------
+# Gradle / Android / Kotlin Multiplatform build outputs
+# ------------------------------------------------------------------------------
+.gradle/
+.kotlin/
+build/
+**/build/
+gradle-app.setting
+!gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.properties
+
+# ------------------------------------------------------------------------------
+# Native C/C++ / NDK / CMake intermediates
+# ------------------------------------------------------------------------------
+.cxx/
+**/.cxx/
+.externalNativeBuild/
+**/.externalNativeBuild/
+*.o
+*.a
+
+# ------------------------------------------------------------------------------
+# Local configuration, API secrets & environment files (NEVER commit)
+# ------------------------------------------------------------------------------
+local.properties
+.env
+.env.*
+!.env.example
+google-services.json
+GoogleService-Info.plist
+secrets.properties
+*.secret
+*.secrets
+
+# ------------------------------------------------------------------------------
+# Signing keys & keystore credentials (NEVER commit)
+# ------------------------------------------------------------------------------
+keystore.properties
+key.properties
+signing.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.crt
+*.cer
+
+# ------------------------------------------------------------------------------
+# Packaged APKs, App Bundles & release outputs
+# ------------------------------------------------------------------------------
+*.apk
+*.apks
+*.aab
+release-assets/
+output/
+/output/
+
+# ------------------------------------------------------------------------------
+# Web & Go backend artifacts
+# ------------------------------------------------------------------------------
+node_modules/
+**/node_modules/
+web/**/dist/
+web/**/.wxt/
+web/**/.output/
+backend/*.exe
+backend/bin/
+
+# ------------------------------------------------------------------------------
+# IDEs, editors & AI scratch files
+# ------------------------------------------------------------------------------
+.idea/
+*.iml
+*.ipr
+*.iws
+.navigation/
+captures/
+.vscode/
+.claude/
+AGENTS.md
+.shots/
+.tmp_verify/
+.debug/
+
+# ------------------------------------------------------------------------------
+# OS & Log / Dump files
+# ------------------------------------------------------------------------------
+*.log
+*.hprof
+*.tmp
+*.bak
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini

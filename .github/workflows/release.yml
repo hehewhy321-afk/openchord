@@ -1,0 +1,274 @@
+name: OpenChord Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.10.1). Defaults to v<bitchordVersionName> from build.gradle.kts'
+        required: false
+        type: string
+      prerelease:
+        description: 'Mark release as a pre-release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: Resolve Version Tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: build.gradle.kts
+      - id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            VER=$(grep -E 'bitchordVersionName' build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' | head -n1)
+            TAG="v${VER}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Unit Tests
+    needs: resolve
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew
+      - name: Run unit tests across all modules
+        run: ./gradlew :shared:jvmTest :sharedUi:jvmTest :app:testDevDebugUnitTest :tv:testDevDebugUnitTest --build-cache --parallel --no-daemon
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-failure-reports
+          path: |
+            app/build/reports/
+            tv/build/reports/
+            shared/build/reports/
+            sharedUi/build/reports/
+
+  build-phone-wear:
+    name: Build Phone & Wear APKs
+    needs: resolve
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache native C++/CMake builds (Oboe & libusb)
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/.cxx
+          key: cxx-phone-${{ runner.os }}-${{ hashFiles('app/src/main/cpp/**', 'native/**', 'app/build.gradle.kts') }}
+          restore-keys: |
+            cxx-phone-${{ runner.os }}-
+
+      - name: Configure local.properties & release signing
+        env:
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
+          LISTEN_TOGETHER_SERVER: ${{ secrets.LISTEN_TOGETHER_SERVER }}
+          ADDON_AUTH_SERVER: ${{ secrets.ADDON_AUTH_SERVER }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          {
+            echo "LASTFM_API_KEY=${LASTFM_API_KEY}"
+            echo "LASTFM_SECRET=${LASTFM_SECRET}"
+            echo "LISTEN_TOGETHER_SERVER=${LISTEN_TOGETHER_SERVER}"
+            echo "ADDON_AUTH_SERVER=${ADDON_AUTH_SERVER}"
+          } > local.properties
+
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "::error::KEYSTORE_BASE64, KEYSTORE_PASSWORD, and KEY_ALIAS secrets must be set; refusing to publish an unsigned/debug-signed release."
+            exit 1
+          fi
+
+          echo "$KEYSTORE_BASE64" | base64 -d > openchord-release.jks
+          {
+            echo "storeFile=openchord-release.jks"
+            echo "storePassword=${KEYSTORE_PASSWORD}"
+            echo "keyAlias=${KEY_ALIAS}"
+            echo "keyPassword=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+          } > keystore.properties
+
+      - run: chmod +x gradlew
+
+      # :app:assembleProdRelease automatically builds :wearos:assembleProdRelease via BundleWearApk.
+      - name: Build signed Phone & Wear OS release APKs
+        run: ./gradlew :app:assembleProdRelease --build-cache --parallel --no-daemon
+
+      - name: Package Phone & Wear APKs
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          mkdir -p release-assets
+          for apk in app/build/outputs/apk/prod/release/*.apk; do
+            base=$(basename "$apk")
+            if [[ "$base" == *universal* ]]; then
+              cp "$apk" "release-assets/OpenChord-${TAG}.apk"
+            else
+              abi=$(echo "$base" | sed -E 's/^.*-(armeabi-v7a|arm64-v8a|x86_64|x86)-release\.apk$/\1/')
+              cp "$apk" "release-assets/OpenChord-${TAG}_${abi}.apk"
+            fi
+          done
+          for apk in wearos/build/outputs/apk/prod/release/*.apk; do
+            cp "$apk" "release-assets/OpenChordWear-${TAG}.apk"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-phone-wear-apks
+          path: release-assets/*.apk
+          retention-days: 1
+
+  build-tv:
+    name: Build Android TV APKs
+    needs: resolve
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache native C++/CMake builds (Oboe & libusb)
+        uses: actions/cache@v4
+        with:
+          path: |
+            tv/.cxx
+          key: cxx-tv-${{ runner.os }}-${{ hashFiles('app/src/main/cpp/**', 'native/**', 'tv/build.gradle.kts') }}
+          restore-keys: |
+            cxx-tv-${{ runner.os }}-
+
+      - name: Configure local.properties & release signing
+        env:
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
+          LISTEN_TOGETHER_SERVER: ${{ secrets.LISTEN_TOGETHER_SERVER }}
+          ADDON_AUTH_SERVER: ${{ secrets.ADDON_AUTH_SERVER }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          {
+            echo "LASTFM_API_KEY=${LASTFM_API_KEY}"
+            echo "LASTFM_SECRET=${LASTFM_SECRET}"
+            echo "LISTEN_TOGETHER_SERVER=${LISTEN_TOGETHER_SERVER}"
+            echo "ADDON_AUTH_SERVER=${ADDON_AUTH_SERVER}"
+          } > local.properties
+
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "::error::KEYSTORE_BASE64, KEYSTORE_PASSWORD, and KEY_ALIAS secrets must be set; refusing to publish an unsigned/debug-signed release."
+            exit 1
+          fi
+
+          echo "$KEYSTORE_BASE64" | base64 -d > openchord-release.jks
+          {
+            echo "storeFile=openchord-release.jks"
+            echo "storePassword=${KEYSTORE_PASSWORD}"
+            echo "keyAlias=${KEY_ALIAS}"
+            echo "keyPassword=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+          } > keystore.properties
+
+      - run: chmod +x gradlew
+
+      - name: Build signed Android TV release APKs
+        run: ./gradlew :tv:assembleProdRelease --build-cache --parallel --no-daemon
+
+      - name: Package TV APKs
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          mkdir -p release-assets
+          for apk in tv/build/outputs/apk/prod/release/*.apk; do
+            base=$(basename "$apk")
+            if [[ "$base" == *universal* ]]; then
+              cp "$apk" "release-assets/OpenChordTV-${TAG}.apk"
+            else
+              abi=$(echo "$base" | sed -E 's/^.*-(armeabi-v7a|arm64-v8a|x86_64|x86)-release\.apk$/\1/')
+              cp "$apk" "release-assets/OpenChordTV-${TAG}_${abi}.apk"
+            fi
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-tv-apks
+          path: release-assets/*.apk
+          retention-days: 1
+
+  publish:
+    name: Publish GitHub Release
+    needs: [resolve, test, build-phone-wear, build-tv]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-phone-wear-apks
+          path: release-assets
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-tv-apks
+          path: release-assets
+
+      - name: Generate SHA-256 checksums
+        run: |
+          cd release-assets
+          sha256sum *.apk > SHA256SUMS.txt
+          ls -lh
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.resolve.outputs.tag }}
+          name: "OpenChord ${{ needs.resolve.outputs.tag }}"
+          prerelease: ${{ inputs.prerelease || false }}
+          generate_release_notes: true
+          files: release-assets/*
+          body: |
+            ### Download & Install
+
+            | Device / Architecture | APK File | Notes |
+            | --- | --- | --- |
+            | Phone / Tablet (`arm64-v8a`) | `OpenChord-${{ needs.resolve.outputs.tag }}_arm64-v8a.apk` | Recommended for most modern Android phones |
+            | Phone / Tablet (Universal) | `OpenChord-${{ needs.resolve.outputs.tag }}.apk` | Works on any Android device (`arm64`, `armv7`, `x86_64`) |
+            | Phone / Tablet (`armeabi-v7a`) | `OpenChord-${{ needs.resolve.outputs.tag }}_armeabi-v7a.apk` | Older 32-bit Android phones |
+            | Phone / Emulator (`x86_64`) | `OpenChord-${{ needs.resolve.outputs.tag }}_x86_64.apk` | 64-bit emulators and x86 tablets |
+            | Android TV | `OpenChordTV-${{ needs.resolve.outputs.tag }}.apk` | Leanback TV app (per-ABI splits also attached) |
+            | Wear OS | `OpenChordWear-${{ needs.resolve.outputs.tag }}.apk` | Also bundled inside the Phone app Settings |
+
+            All checksums are included in `SHA256SUMS.txt`.

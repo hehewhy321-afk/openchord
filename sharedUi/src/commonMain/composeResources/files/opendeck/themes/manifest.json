@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "themes": [
+    "walkman_cream",
+    "walkman_grey",
+    "walkman_blue",
+    "walkman_teal",
+    "walkman_orange",
+    "walkman_graphite",
+    "walkman_silver",
+    "walkman_red",
+    "walkman_yellow",
+    "walkman_classic",
+    "mixtape_black",
+    "walkman_pink",
+    "floppy_deck",
+    "compact_deck",
+    "disc_go",
+    "vinyl_deck",
+    "soundman_iii",
+    "deckshell_bw",
+    "deckshell_phosphor",
+    "deckshell_amber",
+    "deckshell_cream",
+    "soundman_cobalt",
+    "soundman_crimson",
+    "soundman_mustard",
+    "soundman_mint",
+    "soundman_cream",
+    "soundman_obsidian",
+    "compact_charcoal",
+    "compact_silver",
+    "compact_cobalt",
+    "compact_tangerine",
+    "floppy_charcoal",
+    "floppy_amber",
+    "vinyl_slate",
+    "vinyl_walnut",
+    "vinyl_cobalt",
+    "reeldeck_studio",
+    "reeldeck_midnight",
+    "boombox_classic",
+    "boombox_crimson",
+    "hifirack_titanium",
+    "hifirack_champagne"
+  ],
+  "sections": {
+    "primaryGrid": [
+      "walkman_cream",
+      "walkman_grey",
+      "walkman_blue",
+      "walkman_teal",
+      "walkman_orange",
+      "walkman_graphite",
+      "walkman_silver",
+      "walkman_red",
+      "walkman_yellow",
+      "walkman_classic",
+      "mixtape_black",
+      "walkman_pink"
+    ],
+    "diskCdVinyl": [
+      "floppy_deck",
+      "compact_deck",
+      "disc_go",
+      "vinyl_deck"
+    ],
+    "specialCassette": [
+      "soundman_iii"
+    ]
+  }
+}

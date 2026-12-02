@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+  <group
+      android:scaleX="0.082192"
+      android:scaleY="0.082192"
+      android:translateX="24"
+      android:translateY="34.11">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M48,20 H682 A28,28 0 0 1 710,48 V436 A28,28 0 0 1 682,464 H48 A28,28 0 0 1 20,436 V48 A28,28 0 0 1 48,20 Z M224,146 H506 A66,66 0 0 1 506,278 H224 A66,66 0 0 1 224,146 Z M228,168 A44,44 0 1 0 228,256 A44,44 0 1 0 228,168 Z M228,192 A20,20 0 1 0 228,232 A20,20 0 1 0 228,192 Z M502,168 A44,44 0 1 0 502,256 A44,44 0 1 0 502,168 Z M502,192 A20,20 0 1 0 502,232 A20,20 0 1 0 502,192 Z M354,168 H376 A10,10 0 0 1 386,178 V246 A10,10 0 0 1 376,256 H354 A10,10 0 0 1 344,246 V178 A10,10 0 0 1 354,168 Z M292,376 H438 A14,14 0 0 1 452,390 V416 A14,14 0 0 1 438,430 H292 A14,14 0 0 1 278,416 V390 A14,14 0 0 1 292,376 Z M165,385 A18,18 0 1 0 165,421 A18,18 0 1 0 165,385 Z M565,385 A18,18 0 1 0 565,421 A18,18 0 1 0 565,385 Z" />
+  </group>
+</vector>
