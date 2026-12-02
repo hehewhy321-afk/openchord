@@ -133,6 +133,8 @@ import com.music.bitchord.data.lyrics.CharGrowth
 import com.music.bitchord.data.lyrics.isGeniusSectionHeader
 import com.music.bitchord.data.lyrics.GrowingWord
 import com.music.bitchord.data.lyrics.LyricAlignment
+import com.music.bitchord.data.appearance.CustomizationDefaults
+import com.music.bitchord.ui.components.scaledMotionMs
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.lyrics.translationLanguageName
@@ -1890,10 +1892,16 @@ internal fun LyricsPanel(
 
     val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val lyricsBlur by PlayerSettings.lyricsBlur.collectAsStateWithLifecycle()
+    val elementBlur by PlayerSettings.elementBlur.collectAsStateWithLifecycle()
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val animationSpeed by PlayerSettings.animationSpeed.collectAsStateWithLifecycle()
+    val lyricsMotionStyle by PlayerSettings.lyricsMotionStyle.collectAsStateWithLifecycle()
+    val lyricsGlow by PlayerSettings.lyricsGlow.collectAsStateWithLifecycle()
+    val lyricsTextScale by PlayerSettings.lyricsTextScale.collectAsStateWithLifecycle()
+    val lyricsLineSpacingScale by PlayerSettings.lyricsLineSpacingScale.collectAsStateWithLifecycle()
 
     val glowing = !reduceAnimation && !reduceDynamicBlur && lyricsBlur &&
-        renderEffectBlurSupported
+        lyricsGlow && lyricsMotionStyle.usesGlow && renderEffectBlurSupported
 
     LaunchedEffect(listState) {
         listState.interactionSource.interactions.collect { interaction ->
@@ -2145,12 +2153,13 @@ internal fun LyricsPanel(
             // the same floor rather than fading to nothing.
             val falloff = if (centerFocus) LINE_FALLOFF_ALPHA else LINE_FALLOFF_ALPHA_PHONE
             val step = distance.coerceAtMost(falloff.lastIndex)
+            val settleMs = scaledMotionMs(LYRIC_SETTLE_MS, animationSpeed, reduceAnimation)
             val blur by animateDpAsState(
                 targetValue = when {
-                    !isSynced || reduceDynamicBlur || !lyricsBlur || browsing || isActive -> 0.dp
+                    !isSynced || reduceDynamicBlur || !lyricsBlur || !elementBlur || browsing || isActive -> 0.dp
                     else -> LINE_FALLOFF_BLUR[step.coerceAtMost(LINE_FALLOFF_BLUR.lastIndex)]
                 },
-                animationSpec = tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
+                animationSpec = tween(settleMs, easing = LYRIC_EASING),
                 label = "lyricBlur",
             )
             val lineAlpha by animateFloatAsState(
@@ -2162,7 +2171,7 @@ internal fun LyricsPanel(
                     browsing -> BROWSING_ALPHA
                     else -> falloff[step]
                 },
-                animationSpec = tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
+                animationSpec = tween(settleMs, easing = LYRIC_EASING),
                 label = "lyricAlpha",
             )
             if (line.isGap) {
@@ -2254,15 +2263,15 @@ internal fun LyricsPanel(
                 val alignEnd = duet && line.alignment == LyricAlignment.End
                 val style = if (isSynced) {
                     MaterialTheme.typography.headlineLarge.copy(
-                        fontSize = 34.sp,
-                        lineHeight = 41.sp,
+                        fontSize = (34f * lyricsTextScale).sp,
+                        lineHeight = (41f * lyricsTextScale * lyricsLineSpacingScale).sp,
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                     )
                 } else {
                     MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = 30.sp,
-                        lineHeight = 38.sp,
+                        fontSize = (30f * lyricsTextScale).sp,
+                        lineHeight = (38f * lyricsTextScale * lyricsLineSpacingScale).sp,
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                     )
@@ -2463,6 +2472,7 @@ internal fun LyricsPanel(
                         room = GLOW_ROOM,
                         alignEnd = alignEnd,
                         laneLocked = duet,
+                        rise = lyricsMotionStyle.risesWords,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     // A line the service handed back unchanged ("falling

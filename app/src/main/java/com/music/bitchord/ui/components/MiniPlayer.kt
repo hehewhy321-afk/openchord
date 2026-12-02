@@ -404,10 +404,10 @@ fun MiniPlayer(
             )
             .clip(shape)
             .then(
-                if (reduceDynamicBlur) {
+                if (reduceDynamicBlur || !LocalElementBlurEnabled.current) {
                     Modifier.background(MaterialTheme.colorScheme.surface)
                 } else {
-                    Modifier.optimizedHazeEffect(
+                    Modifier.adaptiveHazeEffect(
                         state = hazeState,
                         style = HazeMaterials.thin(MaterialTheme.colorScheme.surface),
                     )
@@ -435,12 +435,14 @@ fun MiniPlayer(
                 targetValue = if (showsPicture && !VideoThumbnails.square) VIDEO_ART_WIDTH else 40.dp,
                 label = "miniArtWidth",
             )
+            val artCorner = coverCornerDp(ART_CORNER)
+            val artShape = RoundedCornerShape(artCorner)
             Box(
                 modifier = Modifier
                     .size(width = artWidth, height = 40.dp)
-                    .playerDockArt(dock, ART_CORNER)
-                    .clip(RoundedCornerShape(ART_CORNER))
-                    .thumbnailBorder(RoundedCornerShape(ART_CORNER))
+                    .playerDockArt(dock, artCorner)
+                    .clip(artShape)
+                    .thumbnailBorder(artShape)
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 MiniPlayerArtwork(song, autoMixArtwork)

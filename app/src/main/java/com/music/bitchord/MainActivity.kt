@@ -1,6 +1,14 @@
 package com.music.bitchord
 
 import android.Manifest
+import com.music.bitchord.data.appearance.SongSwipeAction
+import com.music.bitchord.ui.components.LocalAnimationSpeed
+import com.music.bitchord.ui.components.LocalBlurQuality
+import com.music.bitchord.ui.components.LocalBlurStrengthDp
+import com.music.bitchord.ui.components.LocalCoverCornerRadiusDp
+import com.music.bitchord.ui.components.LocalElementBlurEnabled
+import com.music.bitchord.ui.components.LocalHomeStyle
+import com.music.bitchord.ui.components.LocalPlaylistStyle
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -440,6 +448,14 @@ class MainActivity : AppCompatActivity() {
         setContent {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
             val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
+            val customFontPath by AppSettings.customFontPath.collectAsStateWithLifecycle()
+            val coverCornerRadiusDp by AppSettings.coverCornerRadiusDp.collectAsStateWithLifecycle()
+            val blurStrengthDp by AppSettings.blurStrengthDp.collectAsStateWithLifecycle()
+            val blurQuality by AppSettings.blurQuality.collectAsStateWithLifecycle()
+            val elementBlur by AppSettings.elementBlur.collectAsStateWithLifecycle()
+            val animationSpeed by AppSettings.animationSpeed.collectAsStateWithLifecycle()
+            val homeStyle by AppSettings.homeStyle.collectAsStateWithLifecycle()
+            val playlistStyle by AppSettings.playlistStyle.collectAsStateWithLifecycle()
             val highPerformance by AppSettings.highPerformanceMode.collectAsStateWithLifecycle()
             val liquidGlassEnabled by AppSettings.liquidGlass.collectAsStateWithLifecycle()
             val iosOverscrollFactory = rememberIosOverscrollFactory()
@@ -453,7 +469,7 @@ class MainActivity : AppCompatActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
-            BitChordTheme(darkTheme = darkTheme, font = appFont) {
+            BitChordTheme(darkTheme = darkTheme, font = appFont, customFontPath = customFontPath) {
                 // The glass surfaces sample this layer, and a layer records only
                 // what is drawn into it — which, for BitChord, is a page that
                 // paints no background of its own. Everywhere a page is not
@@ -475,6 +491,13 @@ class MainActivity : AppCompatActivity() {
                     LocalOverscrollFactory provides iosOverscrollFactory,
                     LocalLiquidGlassEnabled provides liquidGlassEnabled,
                     LocalAppBackdrop provides appBackdrop,
+                    LocalCoverCornerRadiusDp provides coverCornerRadiusDp,
+                    LocalBlurStrengthDp provides blurStrengthDp,
+                    LocalBlurQuality provides blurQuality,
+                    LocalElementBlurEnabled provides elementBlur,
+                    LocalAnimationSpeed provides animationSpeed,
+                    LocalHomeStyle provides homeStyle,
+                    LocalPlaylistStyle provides playlistStyle,
                 ) {
                 // The window's width, measured rather than asked for.
                 //
@@ -1902,8 +1925,15 @@ private fun BitChordApp(
             }
         }
     }
+    var triggerSwipeDownload: ((Song) -> Unit)? = null
     val onSongSwipe: (Song) -> Unit = { song ->
-        if (AppSettings.swipeToPlayNext.value) playNext(song) else addToQueue(song)
+        when (AppSettings.swipeRightAction.value) {
+            SongSwipeAction.QUEUE -> addToQueue(song)
+            SongSwipeAction.PLAY_NEXT -> playNext(song)
+            SongSwipeAction.LIKE -> toggleLikeOf(song)
+            SongSwipeAction.DOWNLOAD -> triggerSwipeDownload?.invoke(song) ?: addToQueue(song)
+            SongSwipeAction.OFF -> Unit
+        }
     }
 
     /**
@@ -2480,6 +2510,7 @@ private fun BitChordApp(
         }
         startDownload(listOf(withDuration), null)
     }
+    triggerSwipeDownload = downloadSong
 
     val performQueueBulkAction: suspend (List<Song>, QueueBulkAction) -> Boolean = { songs, action ->
         try {
@@ -2651,6 +2682,7 @@ private fun BitChordApp(
             // the parameter.
             menuOpen = { songActions != null && menuFromPlayer && songMenuOrigin == null },
             onLiveCanvasChanged = { playerLiveCanvas = it },
+            onRequestCollapse = { if (reducePlayerMotion) showNowPlaying = false else playerSheetMotion.close() },
             isPlaying = player.isPlaying,
             isLoading = playPauseBusy,
             position = player.position,

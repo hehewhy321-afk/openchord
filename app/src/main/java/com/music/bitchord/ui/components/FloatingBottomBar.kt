@@ -256,12 +256,12 @@ fun FloatingBottomBar(
             .fillMaxWidth()
             .clip(pillShape)
             .then(
-                if (reduceDynamicBlur) {
+                if (reduceDynamicBlur || !LocalElementBlurEnabled.current) {
                     Modifier.background(container)
                 } else if (useGlass) {
                     Modifier.liquidGlass(shape = pillShape)
                 } else {
-                    Modifier.optimizedHazeEffect(
+                    Modifier.adaptiveHazeEffect(
                         state = hazeState,
                         style = HazeMaterials.regular(container),
                     )

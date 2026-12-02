@@ -15,8 +15,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.data.appearance.BedsideClockFace
+import com.music.bitchord.data.appearance.BedsideNightTint
 import com.music.bitchord.data.appearance.DeckColorMode
 import com.music.bitchord.data.appearance.DeckSkinParseResult
+import com.music.bitchord.data.appearance.IpodTheme
+import com.music.bitchord.data.appearance.IpodWheelColor
+import com.music.bitchord.data.appearance.LyricsMotionStyle
 import com.music.bitchord.data.appearance.PlayerAppearanceLayout
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.canvas.CanvasRepository
@@ -98,6 +103,29 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val deckCustomAccent get() = AppSettings.playerDeckCustomAccent
         override val deckCustomSkins get() = AppSettings.playerDeckCustomSkins
         override val lyricsBlur get() = AppSettings.lyricsBlur
+        override val lyricsMotionStyle get() = AppSettings.lyricsMotionStyle
+        override val lyricsGlow get() = AppSettings.lyricsGlow
+        override val lyricsTinted get() = AppSettings.lyricsTinted
+        override val lyricsTextScale get() = AppSettings.lyricsTextScale
+        override val lyricsLineSpacingScale get() = AppSettings.lyricsLineSpacingScale
+        override val coverCornerRadiusDp get() = AppSettings.coverCornerRadiusDp
+        override val homeStyle get() = AppSettings.homeStyle
+        override val playlistStyle get() = AppSettings.playlistStyle
+        override val blurStrengthDp get() = AppSettings.blurStrengthDp
+        override val blurQuality get() = AppSettings.blurQuality
+        override val elementBlur get() = AppSettings.elementBlur
+        override val animationSpeed get() = AppSettings.animationSpeed
+        override val hideNavBarInPlayer get() = AppSettings.hideNavBarInPlayer
+        override val swipeDownAnywhereToClose get() = AppSettings.swipeDownAnywhereToClose
+        override val posterVisualizer get() = AppSettings.posterVisualizer
+        override val ipodTheme get() = AppSettings.ipodTheme
+        override val ipodWheelColor get() = AppSettings.ipodWheelColor
+        override val ipodTallScreen get() = AppSettings.ipodTallScreen
+        override val bedsideClockFace get() = AppSettings.bedsideClockFace
+        override val bedsideNightTint get() = AppSettings.bedsideNightTint
+        override val bedsideKeepAwake get() = AppSettings.bedsideKeepAwake
+        override val swipeRightAction get() = AppSettings.swipeRightAction
+        override val swipeLeftAction get() = AppSettings.swipeLeftAction
         override val lyricsOffsetMs get() = AppSettings.lyricsOffsetMs
         override val lyricsSourceOrder get() = AppSettings.lyricsSourceOrder
         override val meteredConnection get() = AppSettings.meteredConnection
@@ -139,6 +167,16 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
             AppSettings.importCustomDeckSkin(jsonText)
         override fun removeCustomDeckSkin(skinId: String) = AppSettings.removeCustomDeckSkin(skinId)
         override fun resetAppearanceToClassic() = AppSettings.resetPlayerAppearanceToClassic()
+        override fun setPosterVisualizer(value: Boolean) = AppSettings.setPosterVisualizer(value)
+        override fun setIpodTheme(value: IpodTheme) = AppSettings.setIpodTheme(value)
+        override fun setIpodWheelColor(value: IpodWheelColor) = AppSettings.setIpodWheelColor(value)
+        override fun setIpodTallScreen(value: Boolean) = AppSettings.setIpodTallScreen(value)
+        override fun setBedsideClockFace(value: BedsideClockFace) = AppSettings.setBedsideClockFace(value)
+        override fun setBedsideNightTint(value: BedsideNightTint) = AppSettings.setBedsideNightTint(value)
+        override fun setBedsideKeepAwake(value: Boolean) = AppSettings.setBedsideKeepAwake(value)
+        override fun setLyricsMotionStyle(value: LyricsMotionStyle) = AppSettings.setLyricsMotionStyle(value)
+        override fun setLyricsGlow(value: Boolean) = AppSettings.setLyricsGlow(value)
+        override fun setLyricsTinted(value: Boolean) = AppSettings.setLyricsTinted(value)
     }
 
     override fun cachedCanvas(song: Song): CanvasArtwork? = CanvasRepository.cached(song)

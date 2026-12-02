@@ -5,11 +5,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.IntSize
+import com.music.bitchord.data.appearance.BedsideClockFace
+import com.music.bitchord.data.appearance.BedsideNightTint
+import com.music.bitchord.data.appearance.BlurQuality
+import com.music.bitchord.data.appearance.CustomizationDefaults
 import com.music.bitchord.data.appearance.DeckColorMode
 import com.music.bitchord.data.appearance.DeckSkin
 import com.music.bitchord.data.appearance.DeckSkinParseResult
 import com.music.bitchord.data.appearance.DeckSkinReader
+import com.music.bitchord.data.appearance.HomeStyle
+import com.music.bitchord.data.appearance.IpodTheme
+import com.music.bitchord.data.appearance.IpodWheelColor
+import com.music.bitchord.data.appearance.LyricsMotionStyle
 import com.music.bitchord.data.appearance.PlayerAppearanceLayout
+import com.music.bitchord.data.appearance.PlaylistStyle
+import com.music.bitchord.data.appearance.SongSwipeAction
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.listentogether.PartyMember
 import com.music.bitchord.data.lyrics.LyricLine
@@ -288,6 +298,29 @@ interface PlayerSettingsSource {
     val deckCustomAccent: StateFlow<Int?> get() = defaultDeckCustomAccent
     val deckCustomSkins: StateFlow<List<DeckSkin>> get() = defaultDeckCustomSkins
     val lyricsBlur: StateFlow<Boolean>
+    val lyricsMotionStyle: StateFlow<LyricsMotionStyle> get() = defaultLyricsMotionStyle
+    val lyricsGlow: StateFlow<Boolean> get() = defaultTrueState
+    val lyricsTinted: StateFlow<Boolean> get() = defaultTrueState
+    val lyricsTextScale: StateFlow<Float> get() = defaultLyricsTextScale
+    val lyricsLineSpacingScale: StateFlow<Float> get() = defaultLyricsLineSpacingScale
+    val coverCornerRadiusDp: StateFlow<Float> get() = defaultCoverCornerRadiusDp
+    val homeStyle: StateFlow<HomeStyle> get() = defaultHomeStyle
+    val playlistStyle: StateFlow<PlaylistStyle> get() = defaultPlaylistStyle
+    val blurStrengthDp: StateFlow<Float> get() = defaultBlurStrengthDp
+    val blurQuality: StateFlow<BlurQuality> get() = defaultBlurQuality
+    val elementBlur: StateFlow<Boolean> get() = defaultTrueState
+    val animationSpeed: StateFlow<Float> get() = defaultAnimationSpeed
+    val hideNavBarInPlayer: StateFlow<Boolean> get() = defaultFalseState
+    val swipeDownAnywhereToClose: StateFlow<Boolean> get() = defaultFalseState
+    val posterVisualizer: StateFlow<Boolean> get() = defaultTrueState
+    val ipodTheme: StateFlow<IpodTheme> get() = defaultIpodTheme
+    val ipodWheelColor: StateFlow<IpodWheelColor> get() = defaultIpodWheelColor
+    val ipodTallScreen: StateFlow<Boolean> get() = defaultFalseState
+    val bedsideClockFace: StateFlow<BedsideClockFace> get() = defaultBedsideClockFace
+    val bedsideNightTint: StateFlow<BedsideNightTint> get() = defaultBedsideNightTint
+    val bedsideKeepAwake: StateFlow<Boolean> get() = defaultTrueState
+    val swipeRightAction: StateFlow<SongSwipeAction> get() = defaultSwipeAction
+    val swipeLeftAction: StateFlow<SongSwipeAction> get() = defaultSwipeAction
     val lyricsOffsetMs: StateFlow<Int>
     val lyricsSourceOrder: StateFlow<List<LyricsSource>>
     val meteredConnection: StateFlow<Boolean?>
@@ -341,6 +374,16 @@ interface PlayerSettingsSource {
     fun importDeckSkinJson(jsonText: String): DeckSkinParseResult = DeckSkinReader.parse(jsonText)
     fun removeCustomDeckSkin(skinId: String) = Unit
     fun resetAppearanceToClassic() = Unit
+    fun setPosterVisualizer(value: Boolean) = Unit
+    fun setIpodTheme(value: IpodTheme) = Unit
+    fun setIpodWheelColor(value: IpodWheelColor) = Unit
+    fun setIpodTallScreen(value: Boolean) = Unit
+    fun setBedsideClockFace(value: BedsideClockFace) = Unit
+    fun setBedsideNightTint(value: BedsideNightTint) = Unit
+    fun setBedsideKeepAwake(value: Boolean) = Unit
+    fun setLyricsMotionStyle(value: LyricsMotionStyle) = Unit
+    fun setLyricsGlow(value: Boolean) = Unit
+    fun setLyricsTinted(value: Boolean) = Unit
 }
 
 /** The player's name for the installed host's settings, read where AppSettings used to be. */
@@ -353,6 +396,22 @@ private val defaultDeckThemeId: StateFlow<String> = MutableStateFlow(DeckSkin.Fa
 private val defaultDeckColorMode: StateFlow<DeckColorMode> = MutableStateFlow(DeckColorMode.ALBUM_ART)
 private val defaultDeckCustomAccent: StateFlow<Int?> = MutableStateFlow(null)
 private val defaultDeckCustomSkins: StateFlow<List<DeckSkin>> = MutableStateFlow(emptyList())
+private val defaultLyricsMotionStyle: StateFlow<LyricsMotionStyle> = MutableStateFlow(LyricsMotionStyle.MOTION)
+private val defaultTrueState: StateFlow<Boolean> = MutableStateFlow(true)
+private val defaultFalseState: StateFlow<Boolean> = MutableStateFlow(false)
+private val defaultLyricsTextScale: StateFlow<Float> = MutableStateFlow(CustomizationDefaults.LYRICS_TEXT_SCALE)
+private val defaultLyricsLineSpacingScale: StateFlow<Float> = MutableStateFlow(CustomizationDefaults.LYRICS_LINE_SPACING_SCALE)
+private val defaultCoverCornerRadiusDp: StateFlow<Float> = MutableStateFlow(CustomizationDefaults.COVER_CORNER_RADIUS_DP)
+private val defaultHomeStyle: StateFlow<HomeStyle> = MutableStateFlow(HomeStyle.LISTEN_NOW)
+private val defaultPlaylistStyle: StateFlow<PlaylistStyle> = MutableStateFlow(PlaylistStyle.CLASSIC)
+private val defaultBlurStrengthDp: StateFlow<Float> = MutableStateFlow(CustomizationDefaults.BLUR_STRENGTH_DP)
+private val defaultBlurQuality: StateFlow<BlurQuality> = MutableStateFlow(BlurQuality.HIGH)
+private val defaultAnimationSpeed: StateFlow<Float> = MutableStateFlow(CustomizationDefaults.ANIMATION_SPEED)
+private val defaultIpodTheme: StateFlow<IpodTheme> = MutableStateFlow(IpodTheme.SILVER)
+private val defaultIpodWheelColor: StateFlow<IpodWheelColor> = MutableStateFlow(IpodWheelColor.THEME)
+private val defaultBedsideClockFace: StateFlow<BedsideClockFace> = MutableStateFlow(BedsideClockFace.BIG)
+private val defaultBedsideNightTint: StateFlow<BedsideNightTint> = MutableStateFlow(BedsideNightTint.ORANGE)
+private val defaultSwipeAction: StateFlow<SongSwipeAction> = MutableStateFlow(SongSwipeAction.QUEUE)
 
 /** The lyric offset sheet's range, in milliseconds either way. */
 const val MIN_LYRICS_OFFSET_MS = -5_000

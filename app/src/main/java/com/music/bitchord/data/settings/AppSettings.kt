@@ -10,11 +10,21 @@ import android.net.NetworkCapabilities
 import androidx.media3.common.Player
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.auth.AuthStore
+import com.music.bitchord.data.appearance.BedsideClockFace
+import com.music.bitchord.data.appearance.BedsideNightTint
+import com.music.bitchord.data.appearance.BlurQuality
+import com.music.bitchord.data.appearance.CustomizationDefaults
 import com.music.bitchord.data.appearance.DeckColorMode
 import com.music.bitchord.data.appearance.DeckSkin
 import com.music.bitchord.data.appearance.DeckSkinParseResult
 import com.music.bitchord.data.appearance.DeckSkinReader
+import com.music.bitchord.data.appearance.HomeStyle
+import com.music.bitchord.data.appearance.IpodTheme
+import com.music.bitchord.data.appearance.IpodWheelColor
+import com.music.bitchord.data.appearance.LyricsMotionStyle
 import com.music.bitchord.data.appearance.PlayerAppearanceLayout
+import com.music.bitchord.data.appearance.PlaylistStyle
+import com.music.bitchord.data.appearance.SongSwipeAction
 import com.music.bitchord.data.scrobbling.ScrobbleRetry
 import com.music.bitchord.data.canvas.SpotifyToken
 import com.music.bitchord.data.innertube.StreamResolver
@@ -138,11 +148,19 @@ enum class ThemeMode(val label: String) {
 }
 
 /**
- * How the app's SF Pro Display is set. [DEFAULT] draws each weight one cut
- * lighter and spaces it to Apple Music's own screens; [LEGACY] is the cut the
- * app shipped with before that, every weight its own and spaced tight.
+ * Typeface choices for OpenChord's UI, combining SF Pro Display variants,
+ * Mochy-Music bundled typefaces, system sans-serif, and user-imported fonts.
  */
-enum class AppFont { DEFAULT, LEGACY }
+enum class AppFont {
+    DEFAULT,
+    LEGACY,
+    OUTFIT,
+    SPACE_MONO,
+    IBM_PLEX,
+    BELLOTA,
+    SYSTEM,
+    CUSTOM,
+}
 
 /**
  * Which of the equaliser's two tabs is driving the sound.
@@ -683,6 +701,65 @@ object AppSettings {
     /** User-imported `.deckskin.json` (version 1) skins. */
     val playerDeckCustomSkins = MutableStateFlow<List<DeckSkin>>(emptyList())
 
+    /** Custom imported font file inside app filesDir (when [appFont] == [AppFont.CUSTOM]). */
+    val customFontPath = MutableStateFlow("")
+    val customFontName = MutableStateFlow("")
+
+    /** Global cover artwork corner rounding in dp (0..32, default 12). */
+    val coverCornerRadiusDp = MutableStateFlow(CustomizationDefaults.COVER_CORNER_RADIUS_DP)
+
+    /** Album / playlist detail header style. */
+    val playlistStyle = MutableStateFlow(PlaylistStyle.CLASSIC)
+
+    /** Home feed top-section style. */
+    val homeStyle = MutableStateFlow(HomeStyle.LISTEN_NOW)
+
+    /** Backdrop & liquid glass blur strength in dp (8..50, default 25). */
+    val blurStrengthDp = MutableStateFlow(CustomizationDefaults.BLUR_STRENGTH_DP)
+
+    /** Sampling resolution mode for dynamic blur surfaces. */
+    val blurQuality = MutableStateFlow(BlurQuality.HIGH)
+
+    /** Live blur behind floating sheets, drawers, and unfocused synced lyrics lines. */
+    val elementBlur = MutableStateFlow(true)
+
+    /** Global motion speed multiplier (0.4f..2.0f, default 1.0f). */
+    val animationSpeed = MutableStateFlow(CustomizationDefaults.ANIMATION_SPEED)
+
+    /** Synced lyrics active-line animation style. */
+    val lyricsMotionStyle = MutableStateFlow(LyricsMotionStyle.MOTION)
+
+    /** Optical bloom glow behind active karaoke words. */
+    val lyricsGlow = MutableStateFlow(true)
+
+    /** Tints active lyrics & washes with soft album color. */
+    val lyricsTinted = MutableStateFlow(true)
+
+    /** Synced lyrics text size multiplier (0.75..1.45, default 1.0). */
+    val lyricsTextScale = MutableStateFlow(CustomizationDefaults.LYRICS_TEXT_SCALE)
+
+    /** Synced lyrics vertical spacing multiplier (0.75..1.5, default 1.0). */
+    val lyricsLineSpacingScale = MutableStateFlow(CustomizationDefaults.LYRICS_LINE_SPACING_SCALE)
+
+    /** Hides system navigation bar hints inside the expanded player where supported. */
+    val hideNavBarInPlayer = MutableStateFlow(false)
+
+    /** Allows swiping down from anywhere in Now Playing to collapse the sheet. */
+    val swipeDownAnywhereToClose = MutableStateFlow(false)
+
+    /** Configurable song-row swipe actions. */
+    val swipeRightAction = MutableStateFlow(SongSwipeAction.QUEUE)
+    val swipeLeftAction = MutableStateFlow(SongSwipeAction.QUEUE)
+
+    /** Modern player sub-options (Poster, iPod Classic, Bedside). */
+    val posterVisualizer = MutableStateFlow(true)
+    val ipodTheme = MutableStateFlow(IpodTheme.SILVER)
+    val ipodWheelColor = MutableStateFlow(IpodWheelColor.THEME)
+    val ipodTallScreen = MutableStateFlow(false)
+    val bedsideClockFace = MutableStateFlow(BedsideClockFace.BIG)
+    val bedsideNightTint = MutableStateFlow(BedsideNightTint.ORANGE)
+    val bedsideKeepAwake = MutableStateFlow(true)
+
     /** Restores the expanded player to the surface the listener left open. */
     val lastPlayerScreen = MutableStateFlow(LastPlayerScreen.MAIN)
 
@@ -1197,6 +1274,51 @@ object AppSettings {
             null
         }
         playerDeckCustomSkins.value = readCustomDeckSkins()
+        customFontPath.value = prefs.getString(KEY_CUSTOM_FONT_PATH, "").orEmpty()
+        customFontName.value = prefs.getString(KEY_CUSTOM_FONT_NAME, "").orEmpty()
+        if (appFont.value == AppFont.CUSTOM && customFontPath.value.isBlank()) {
+            appFont.value = AppFont.DEFAULT
+        }
+        coverCornerRadiusDp.value = CustomizationDefaults.clampCoverCornerRadius(
+            prefs.getFloat(KEY_COVER_CORNER_RADIUS_DP, CustomizationDefaults.COVER_CORNER_RADIUS_DP),
+        )
+        playlistStyle.value = PlaylistStyle.fromWireName(prefs.getString(KEY_PLAYLIST_STYLE, null))
+        homeStyle.value = HomeStyle.fromWireName(prefs.getString(KEY_HOME_STYLE, null))
+        blurStrengthDp.value = CustomizationDefaults.clampBlurStrength(
+            prefs.getFloat(KEY_BLUR_STRENGTH_DP, CustomizationDefaults.BLUR_STRENGTH_DP),
+        )
+        blurQuality.value = BlurQuality.fromWireName(prefs.getString(KEY_BLUR_QUALITY, null))
+        elementBlur.value = prefs.getBoolean(KEY_ELEMENT_BLUR, true)
+        animationSpeed.value = CustomizationDefaults.clampAnimationSpeed(
+            prefs.getFloat(KEY_ANIMATION_SPEED, CustomizationDefaults.ANIMATION_SPEED),
+        )
+        lyricsMotionStyle.value = LyricsMotionStyle.fromWireName(prefs.getString(KEY_LYRICS_MOTION_STYLE, null))
+        lyricsGlow.value = prefs.getBoolean(KEY_LYRICS_GLOW, true)
+        lyricsTinted.value = prefs.getBoolean(KEY_LYRICS_TINTED, true)
+        lyricsTextScale.value = CustomizationDefaults.clampLyricsTextScale(
+            prefs.getFloat(KEY_LYRICS_TEXT_SCALE, CustomizationDefaults.LYRICS_TEXT_SCALE),
+        )
+        lyricsLineSpacingScale.value = CustomizationDefaults.clampLyricsLineSpacingScale(
+            prefs.getFloat(KEY_LYRICS_LINE_SPACING_SCALE, CustomizationDefaults.LYRICS_LINE_SPACING_SCALE),
+        )
+        hideNavBarInPlayer.value = prefs.getBoolean(KEY_HIDE_NAV_BAR_IN_PLAYER, false)
+        swipeDownAnywhereToClose.value = prefs.getBoolean(KEY_SWIPE_DOWN_ANYWHERE, false)
+        val defaultRightSwipe = if (swipeToPlayNext.value) SongSwipeAction.PLAY_NEXT else SongSwipeAction.QUEUE
+        swipeRightAction.value = SongSwipeAction.fromWireName(
+            prefs.getString(KEY_SWIPE_RIGHT_ACTION, null),
+            fallback = defaultRightSwipe,
+        )
+        swipeLeftAction.value = SongSwipeAction.fromWireName(
+            prefs.getString(KEY_SWIPE_LEFT_ACTION, null),
+            fallback = defaultRightSwipe,
+        )
+        posterVisualizer.value = prefs.getBoolean(KEY_POSTER_VISUALIZER, true)
+        ipodTheme.value = IpodTheme.fromWireName(prefs.getString(KEY_IPOD_THEME, null))
+        ipodWheelColor.value = IpodWheelColor.fromWireName(prefs.getString(KEY_IPOD_WHEEL_COLOR, null))
+        ipodTallScreen.value = prefs.getBoolean(KEY_IPOD_TALL_SCREEN, false)
+        bedsideClockFace.value = BedsideClockFace.fromWireName(prefs.getString(KEY_BEDSIDE_CLOCK_FACE, null))
+        bedsideNightTint.value = BedsideNightTint.fromWireName(prefs.getString(KEY_BEDSIDE_NIGHT_TINT, null))
+        bedsideKeepAwake.value = prefs.getBoolean(KEY_BEDSIDE_KEEP_AWAKE, true)
         lastPlayerScreen.value = runCatching {
             LastPlayerScreen.valueOf(
                 prefs.getString(KEY_LAST_PLAYER_SCREEN, null) ?: LastPlayerScreen.MAIN.name,
@@ -1637,7 +1759,12 @@ object AppSettings {
 
     fun setSwipeToPlayNext(value: Boolean) {
         swipeToPlayNext.value = value
-        prefs.edit().putBoolean(KEY_SWIPE_TO_PLAY_NEXT, value).apply()
+        val mapped = if (value) SongSwipeAction.PLAY_NEXT else SongSwipeAction.QUEUE
+        swipeRightAction.value = mapped
+        prefs.edit()
+            .putBoolean(KEY_SWIPE_TO_PLAY_NEXT, value)
+            .putString(KEY_SWIPE_RIGHT_ACTION, mapped.wireName)
+            .apply()
     }
 
     fun setDontRepeatSuggestions(value: Boolean) {
@@ -1965,6 +2092,203 @@ object AppSettings {
     fun resetPlayerAppearanceToClassic() {
         setPlayerDeckLayout(PlayerAppearanceLayout.CLASSIC)
         setPlayerDeckColorMode(DeckColorMode.ALBUM_ART)
+    }
+
+    fun setCustomFont(path: String, name: String) {
+        customFontPath.value = path
+        customFontName.value = name
+        if (::prefs.isInitialized) {
+            prefs.edit()
+                .putString(KEY_CUSTOM_FONT_PATH, path)
+                .putString(KEY_CUSTOM_FONT_NAME, name)
+                .apply()
+        }
+    }
+
+    fun clearCustomFont() {
+        customFontPath.value = ""
+        customFontName.value = ""
+        if (::prefs.isInitialized) {
+            prefs.edit()
+                .remove(KEY_CUSTOM_FONT_PATH)
+                .remove(KEY_CUSTOM_FONT_NAME)
+                .apply()
+        }
+        if (appFont.value == AppFont.CUSTOM) {
+            setAppFont(AppFont.DEFAULT)
+        }
+    }
+
+    fun setCoverCornerRadiusDp(value: Float) {
+        val clamped = CustomizationDefaults.clampCoverCornerRadius(value)
+        coverCornerRadiusDp.value = clamped
+        if (::prefs.isInitialized) {
+            prefs.edit().putFloat(KEY_COVER_CORNER_RADIUS_DP, clamped).apply()
+        }
+    }
+
+    fun setPlaylistStyle(value: PlaylistStyle) {
+        playlistStyle.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putString(KEY_PLAYLIST_STYLE, value.wireName).apply()
+        }
+    }
+
+    fun setHomeStyle(value: HomeStyle) {
+        homeStyle.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putString(KEY_HOME_STYLE, value.wireName).apply()
+        }
+    }
+
+    fun setBlurStrengthDp(value: Float) {
+        val clamped = CustomizationDefaults.clampBlurStrength(value)
+        blurStrengthDp.value = clamped
+        if (::prefs.isInitialized) {
+            prefs.edit().putFloat(KEY_BLUR_STRENGTH_DP, clamped).apply()
+        }
+    }
+
+    fun setBlurQuality(value: BlurQuality) {
+        blurQuality.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putString(KEY_BLUR_QUALITY, value.wireName).apply()
+        }
+    }
+
+    fun setElementBlur(value: Boolean) {
+        elementBlur.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putBoolean(KEY_ELEMENT_BLUR, value).apply()
+        }
+    }
+
+    fun setAnimationSpeed(value: Float) {
+        val clamped = CustomizationDefaults.clampAnimationSpeed(value)
+        animationSpeed.value = clamped
+        if (::prefs.isInitialized) {
+            prefs.edit().putFloat(KEY_ANIMATION_SPEED, clamped).apply()
+        }
+    }
+
+    fun setLyricsMotionStyle(value: LyricsMotionStyle) {
+        lyricsMotionStyle.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putString(KEY_LYRICS_MOTION_STYLE, value.wireName).apply()
+        }
+    }
+
+    fun setLyricsGlow(value: Boolean) {
+        lyricsGlow.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putBoolean(KEY_LYRICS_GLOW, value).apply()
+        }
+    }
+
+    fun setLyricsTinted(value: Boolean) {
+        lyricsTinted.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putBoolean(KEY_LYRICS_TINTED, value).apply()
+        }
+    }
+
+    fun setLyricsTextScale(value: Float) {
+        val clamped = CustomizationDefaults.clampLyricsTextScale(value)
+        lyricsTextScale.value = clamped
+        if (::prefs.isInitialized) {
+            prefs.edit().putFloat(KEY_LYRICS_TEXT_SCALE, clamped).apply()
+        }
+    }
+
+    fun setLyricsLineSpacingScale(value: Float) {
+        val clamped = CustomizationDefaults.clampLyricsLineSpacingScale(value)
+        lyricsLineSpacingScale.value = clamped
+        if (::prefs.isInitialized) {
+            prefs.edit().putFloat(KEY_LYRICS_LINE_SPACING_SCALE, clamped).apply()
+        }
+    }
+
+    fun setHideNavBarInPlayer(value: Boolean) {
+        hideNavBarInPlayer.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putBoolean(KEY_HIDE_NAV_BAR_IN_PLAYER, value).apply()
+        }
+    }
+
+    fun setSwipeDownAnywhereToClose(value: Boolean) {
+        swipeDownAnywhereToClose.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putBoolean(KEY_SWIPE_DOWN_ANYWHERE, value).apply()
+        }
+    }
+
+    fun setSwipeRightAction(value: SongSwipeAction) {
+        swipeRightAction.value = value
+        if (value == SongSwipeAction.PLAY_NEXT || value == SongSwipeAction.QUEUE) {
+            swipeToPlayNext.value = value == SongSwipeAction.PLAY_NEXT
+        }
+        if (::prefs.isInitialized) {
+            prefs.edit()
+                .putString(KEY_SWIPE_RIGHT_ACTION, value.wireName)
+                .putBoolean(KEY_SWIPE_TO_PLAY_NEXT, swipeToPlayNext.value)
+                .apply()
+        }
+    }
+
+    fun setSwipeLeftAction(value: SongSwipeAction) {
+        swipeLeftAction.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putString(KEY_SWIPE_LEFT_ACTION, value.wireName).apply()
+        }
+    }
+
+    fun setPosterVisualizer(value: Boolean) {
+        posterVisualizer.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putBoolean(KEY_POSTER_VISUALIZER, value).apply()
+        }
+    }
+
+    fun setIpodTheme(value: IpodTheme) {
+        ipodTheme.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putString(KEY_IPOD_THEME, value.wireName).apply()
+        }
+    }
+
+    fun setIpodWheelColor(value: IpodWheelColor) {
+        ipodWheelColor.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putString(KEY_IPOD_WHEEL_COLOR, value.wireName).apply()
+        }
+    }
+
+    fun setIpodTallScreen(value: Boolean) {
+        ipodTallScreen.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putBoolean(KEY_IPOD_TALL_SCREEN, value).apply()
+        }
+    }
+
+    fun setBedsideClockFace(value: BedsideClockFace) {
+        bedsideClockFace.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putString(KEY_BEDSIDE_CLOCK_FACE, value.wireName).apply()
+        }
+    }
+
+    fun setBedsideNightTint(value: BedsideNightTint) {
+        bedsideNightTint.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putString(KEY_BEDSIDE_NIGHT_TINT, value.wireName).apply()
+        }
+    }
+
+    fun setBedsideKeepAwake(value: Boolean) {
+        bedsideKeepAwake.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putBoolean(KEY_BEDSIDE_KEEP_AWAKE, value).apply()
+        }
     }
 
     private fun readCustomDeckSkins(): List<DeckSkin> {
@@ -2601,6 +2925,31 @@ object AppSettings {
     private const val KEY_PLAYER_DECK_COLOR_MODE = "player_deck_color_mode"
     private const val KEY_PLAYER_DECK_CUSTOM_ACCENT = "player_deck_custom_accent"
     private const val KEY_PLAYER_DECK_CUSTOM_SKINS = "player_deck_custom_skins"
+    private const val KEY_CUSTOM_FONT_PATH = "custom_font_path"
+    private const val KEY_CUSTOM_FONT_NAME = "custom_font_name"
+    private const val KEY_COVER_CORNER_RADIUS_DP = "cover_corner_radius_dp"
+    private const val KEY_PLAYLIST_STYLE = "playlist_style"
+    private const val KEY_HOME_STYLE = "home_style"
+    private const val KEY_BLUR_STRENGTH_DP = "blur_strength_dp"
+    private const val KEY_BLUR_QUALITY = "blur_quality"
+    private const val KEY_ELEMENT_BLUR = "element_blur"
+    private const val KEY_ANIMATION_SPEED = "animation_speed"
+    private const val KEY_LYRICS_MOTION_STYLE = "lyrics_motion_style"
+    private const val KEY_LYRICS_GLOW = "lyrics_glow"
+    private const val KEY_LYRICS_TINTED = "lyrics_tinted"
+    private const val KEY_LYRICS_TEXT_SCALE = "lyrics_text_scale"
+    private const val KEY_LYRICS_LINE_SPACING_SCALE = "lyrics_line_spacing_scale"
+    private const val KEY_HIDE_NAV_BAR_IN_PLAYER = "hide_nav_bar_in_player"
+    private const val KEY_SWIPE_DOWN_ANYWHERE = "swipe_down_anywhere_to_close"
+    private const val KEY_SWIPE_RIGHT_ACTION = "swipe_right_action"
+    private const val KEY_SWIPE_LEFT_ACTION = "swipe_left_action"
+    private const val KEY_POSTER_VISUALIZER = "poster_visualizer"
+    private const val KEY_IPOD_THEME = "ipod_theme"
+    private const val KEY_IPOD_WHEEL_COLOR = "ipod_wheel_color"
+    private const val KEY_IPOD_TALL_SCREEN = "ipod_tall_screen"
+    private const val KEY_BEDSIDE_CLOCK_FACE = "bedside_clock_face"
+    private const val KEY_BEDSIDE_NIGHT_TINT = "bedside_night_tint"
+    private const val KEY_BEDSIDE_KEEP_AWAKE = "bedside_keep_awake"
     private const val KEY_LEGACY_MESH_GRADIENT = "legacy_mesh_gradient"
     private const val KEY_LAST_PLAYER_SCREEN = "last_player_screen"
     private const val KEY_SYNCED_LYRICS = "synced_lyrics"

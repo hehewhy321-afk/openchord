@@ -1138,7 +1138,7 @@ fun SettingsScreen(
                 )
             }
             val fontTitle = stringResource(R.string.font)
-            row(fontTitle, "typeface", "sf pro", "legacy") {
+            row(fontTitle, "typeface", "sf pro", "legacy", "outfit", "mono", "ibm", "bellota", "custom font", "ttf", "otf") {
                 SettingsRow(
                     icon = SfIcons.Font,
                     title = fontTitle,
@@ -1146,9 +1146,47 @@ fun SettingsScreen(
                     value = appFont.localizedLabel(),
                     onClick = { onOpenChoice(SettingsChoiceKind.FONT) },
                 )
+                CustomFontImportBanner()
+            }
+            val playerDeckTitle = stringResource(R.string.player_appearance_settings)
+            val deckSummaryValue = remember(playerDeckLayout, playerDeckThemeId, deckCatalog, playerDeckCustomSkins) {
+                when {
+                    playerDeckLayout == PlayerAppearanceLayout.CLASSIC -> playerDeckLayout.displayName
+                    playerDeckLayout.isModernStyle -> playerDeckLayout.displayName
+                    else -> {
+                        val themeName = playerDeckCustomSkins.firstOrNull { it.id == playerDeckThemeId }?.name
+                            ?: deckCatalog.findById(playerDeckThemeId)?.name
+                            ?: "Cream"
+                        "${playerDeckLayout.displayName} \u00B7 $themeName"
+                    }
+                }
+            }
+            row(playerDeckTitle, "player style", "turntable", "poster", "timeline", "lyrics stage", "bedside", "ipod", "opendeck", "walkman", "cassette", "vinyl", "floppy", "cd", "boombox", "hifi", "deck", "layout", "skin") {
+                SettingsRow(
+                    icon = Icons.Rounded.Palette,
+                    title = playerDeckTitle,
+                    subtitle = "Choose Modern Player styles or OpenDeck hardware decks",
+                    badge = if (playerDeckLayout.isModernStyle) "Modern" else if (playerDeckLayout.isDeckLayout) "OpenDeck" else null,
+                    value = deckSummaryValue,
+                    onClick = { showDeckAppearanceSheet = true },
+                )
+                PlayerStyleQuickStrip(
+                    activeLayout = playerDeckLayout,
+                    onSelectLayout = AppSettings::setPlayerDeckLayout,
+                    onOpenStudio = { showDeckAppearanceSheet = true },
+                )
+            }
+            row("Home Style", "home", "listen now", "hero", "hop in", "showcase", "grid") {
+                HomeStyleCustomizationRow()
+            }
+            row("Playlist & Album Style", "playlist style", "flow", "minimal", "classic", "header") {
+                PlaylistStyleCustomizationRow()
+            }
+            row("Cover Rounding", "corner", "radius", "rounding", "artwork", "squircle") {
+                CoverRoundingCustomizationRow()
             }
             val reduceAnimationTitle = stringResource(R.string.reduce_animation)
-            row(reduceAnimationTitle, "motion") {
+            row(reduceAnimationTitle, "motion", "speed", "animation") {
                 SettingsRow(
                     icon = SfIcons.MotionPhotosOff,
                     title = reduceAnimationTitle,
@@ -1161,9 +1199,13 @@ fun SettingsScreen(
                     },
                     onClick = { AppSettings.setReduceAnimation(!reduceAnimation) },
                 )
+                AnimationSpeedCustomizationRow()
+            }
+            row("Lyrics Animation", "lyrics animation", "motion", "glow", "tint", "text size", "spacing", "wave") {
+                LyricsAnimationCustomizationRow()
             }
             val reduceDynamicBlurTitle = stringResource(R.string.reduce_dynamic_blur)
-            row(reduceDynamicBlurTitle, "blur", "performance") {
+            row(reduceDynamicBlurTitle, "blur", "performance", "element blur", "blur strength", "blur quality") {
                 SettingsRow(
                     icon = SfIcons.BlurOff,
                     title = reduceDynamicBlurTitle,
@@ -1176,6 +1218,10 @@ fun SettingsScreen(
                     },
                     onClick = { AppSettings.setReduceDynamicBlur(!reduceDynamicBlur) },
                 )
+                BlurControlsSectionRows()
+            }
+            row("Gestures & Player Bars", "swipe", "gesture", "nav bar", "swipe down") {
+                GesturesCustomizationRow()
             }
             val disableBlendEffectsTitle = stringResource(R.string.disable_blend_effects)
             row(disableBlendEffectsTitle, "blend", "blending", "colour", "color", "tint", "player", "menu") {
@@ -1303,27 +1349,6 @@ fun SettingsScreen(
                     selectedIndex = PlayerTheme.entries.indexOf(playerTheme),
                     onSelect = { AppSettings.setPlayerTheme(PlayerTheme.entries[it]) },
                     modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
-                )
-            }
-            val playerDeckTitle = stringResource(R.string.player_appearance_settings)
-            val deckSummaryValue = remember(playerDeckLayout, playerDeckThemeId, deckCatalog, playerDeckCustomSkins) {
-                if (playerDeckLayout == PlayerAppearanceLayout.CLASSIC) {
-                    playerDeckLayout.displayName
-                } else {
-                    val themeName = playerDeckCustomSkins.firstOrNull { it.id == playerDeckThemeId }?.name
-                        ?: deckCatalog.findById(playerDeckThemeId)?.name
-                        ?: "Cream"
-                    "${playerDeckLayout.displayName} \u00B7 $themeName"
-                }
-            }
-            row(playerDeckTitle, "opendeck", "walkman", "cassette", "vinyl", "floppy", "cd", "boombox", "hifi", "deck", "layout", "skin") {
-                SettingsRow(
-                    icon = Icons.Rounded.Palette,
-                    title = playerDeckTitle,
-                    subtitle = stringResource(R.string.player_appearance_settings_subtitle),
-                    badge = "OpenDeck",
-                    value = deckSummaryValue,
-                    onClick = { showDeckAppearanceSheet = true },
                 )
             }
             val animatedCoverArtTitle = stringResource(R.string.animated_cover_art)
@@ -1894,7 +1919,7 @@ fun SettingsScreen(
                 )
             }
             val appIconTitle = stringResource(R.string.app_icon)
-            row(appIconTitle, "icon", "launcher", "logo") {
+            row(appIconTitle, "icon", "launcher", "logo", "glass", "samsung", "pixel", "neon", "monochrome", "cassette") {
                 var selectedIcon by remember { mutableStateOf(AppIcon.current(context)) }
                 SettingsRow(icon = SfIcons.Apps, title = appIconTitle)
                 Row(
@@ -2320,21 +2345,29 @@ private fun PlayerTheme.description(): String = stringResource(
 )
 
 @Composable
-private fun AppFont.localizedLabel(): String = stringResource(
-    when (this) {
-        AppFont.DEFAULT -> R.string.font_default
-        AppFont.LEGACY -> R.string.font_legacy
-    },
-)
+private fun AppFont.localizedLabel(): String = when (this) {
+    AppFont.DEFAULT -> stringResource(R.string.font_default)
+    AppFont.LEGACY -> stringResource(R.string.font_legacy)
+    AppFont.OUTFIT -> "Outfit"
+    AppFont.SPACE_MONO -> "Space Mono"
+    AppFont.IBM_PLEX -> "IBM Plex Sans"
+    AppFont.BELLOTA -> "Bellota"
+    AppFont.SYSTEM -> "System Default"
+    AppFont.CUSTOM -> AppSettings.customFontName.collectAsStateWithLifecycle().value.ifBlank { "Custom Font" }
+}
 
 /** The typeface each [AppFont] sets, named under its label. */
 @Composable
-private fun AppFont.description(): String = stringResource(
-    when (this) {
-        AppFont.DEFAULT -> R.string.font_default_subtitle
-        AppFont.LEGACY -> R.string.font_legacy_subtitle
-    },
-)
+private fun AppFont.description(): String = when (this) {
+    AppFont.DEFAULT -> stringResource(R.string.font_default_subtitle)
+    AppFont.LEGACY -> stringResource(R.string.font_legacy_subtitle)
+    AppFont.OUTFIT -> "Modern geometric display typeface"
+    AppFont.SPACE_MONO -> "Technical fixed-width monospace"
+    AppFont.IBM_PLEX -> "Clean neutral neo-grotesque"
+    AppFont.BELLOTA -> "Soft organic rounded serif feel"
+    AppFont.SYSTEM -> "Device default Android sans-serif"
+    AppFont.CUSTOM -> "Imported custom .ttf / .otf font"
+}
 
 @Composable
 private fun AutomixPerformanceMode.localizedLabel(): String = stringResource(
@@ -3252,8 +3285,12 @@ fun SettingsChoicePage(
 
             SettingsChoiceKind.FONT -> {
                 val selected by AppSettings.appFont.collectAsStateWithLifecycle()
+                val customPath by AppSettings.customFontPath.collectAsStateWithLifecycle()
+                val fontOptions = remember(customPath) {
+                    if (customPath.isNotBlank()) AppFont.entries else AppFont.entries.filter { it != AppFont.CUSTOM }
+                }
                 ChoiceGroup(
-                    options = AppFont.entries,
+                    options = fontOptions,
                     selected = selected,
                     label = { it.localizedLabel() },
                     detail = { it.description() },
@@ -3261,6 +3298,10 @@ fun SettingsChoicePage(
                 ) { font ->
                     AppSettings.setAppFont(font)
                     onChosen()
+                }
+                Spacer(Modifier.height(12.dp))
+                SettingsGroup(header = "Custom Typeface", topSpacing = 0.dp) {
+                    CustomFontImportBanner()
                 }
             }
         }

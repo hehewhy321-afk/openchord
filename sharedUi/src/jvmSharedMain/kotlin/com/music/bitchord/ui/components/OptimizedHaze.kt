@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.components
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -32,6 +33,33 @@ fun Modifier.optimizedHazeEffect(
 ): Modifier = hazeEffect(state, style) {
     inputScale = HazeInputScale.Fixed(0.33f)
     block?.invoke(this)
+}
+
+/**
+ * Variant of [optimizedHazeEffect] that honors the user's [LocalBlurStrengthDp]
+ * and [LocalBlurQuality] settings when [blurEnabled] is true.
+ */
+@OptIn(ExperimentalHazeApi::class)
+@Composable
+fun Modifier.adaptiveHazeEffect(
+    state: HazeState,
+    style: HazeStyle = HazeStyle.Unspecified,
+    blurEnabled: Boolean = LocalElementBlurEnabled.current,
+    block: (HazeEffectScope.() -> Unit)? = null,
+): Modifier {
+    val strengthDp = LocalBlurStrengthDp.current
+    val quality = LocalBlurQuality.current
+    val effectiveStyle = if (!blurEnabled) {
+        style.copy(blurRadius = 0.dp)
+    } else if (style.blurRadius.value.isNaN()) {
+        style.copy(blurRadius = strengthDp.dp)
+    } else {
+        style.copy(blurRadius = (style.blurRadius.value * (strengthDp / 25f)).coerceIn(4f, 60f).dp)
+    }
+    return hazeEffect(state, effectiveStyle) {
+        inputScale = HazeInputScale.Fixed(quality.inputScale)
+        block?.invoke(this)
+    }
 }
 
 /**

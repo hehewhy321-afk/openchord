@@ -97,4 +97,41 @@ class PlayerAppearanceResolverTest {
         )
         assertEquals(DeckSkin.FallbackCream.colors.accent, themeModeResolved.colors.accent)
     }
+
+    @Test
+    fun modernPlayerStylesRoundTripAndClassifyCorrectly() {
+        val modern = PlayerAppearanceLayout.modernEntries
+        assertEquals(7, modern.size)
+        for (style in modern) {
+            assertNull(style.toDeckLayoutId())
+            assertEquals(PlayerStyleFamily.MODERN, style.family)
+            assertEquals(style, PlayerAppearanceLayout.fromWireName(style.wireName))
+        }
+        assertEquals(PlayerStyleFamily.CLASSIC, PlayerAppearanceLayout.CLASSIC.family)
+        assertEquals(PlayerStyleFamily.HARDWARE_DECK, PlayerAppearanceLayout.CLASSIC_WALKMAN.family)
+    }
+
+    @Test
+    fun customizationEnumsAndClampsFallbackSafely() {
+        assertEquals(HomeStyle.LISTEN_NOW, HomeStyle.fromWireName("unknown"))
+        assertEquals(PlaylistStyle.CLASSIC, PlaylistStyle.fromWireName("unknown"))
+        assertEquals(BlurQuality.HIGH, BlurQuality.fromWireName("unknown"))
+        assertEquals(LyricsMotionStyle.MOTION, LyricsMotionStyle.fromWireName("unknown"))
+        assertEquals(SongSwipeAction.QUEUE, SongSwipeAction.fromWireName("unknown"))
+        assertEquals(IpodTheme.SILVER, IpodTheme.fromWireName("unknown"))
+        assertEquals(BedsideClockFace.BIG, BedsideClockFace.fromWireName("unknown"))
+        assertEquals(BedsideNightTint.ORANGE, BedsideNightTint.fromWireName("unknown"))
+
+        for (style in HomeStyle.entries) assertEquals(style, HomeStyle.fromWireName(style.wireName))
+        for (style in PlaylistStyle.entries) assertEquals(style, PlaylistStyle.fromWireName(style.wireName))
+        for (style in LyricsMotionStyle.entries) assertEquals(style, LyricsMotionStyle.fromWireName(style.wireName))
+
+        assertEquals(0f, CustomizationDefaults.clampCoverCornerRadius(-10f))
+        assertEquals(32f, CustomizationDefaults.clampCoverCornerRadius(99f))
+        assertEquals(CustomizationDefaults.COVER_CORNER_RADIUS_DP, CustomizationDefaults.clampCoverCornerRadius(Float.NaN))
+        assertEquals(8f, CustomizationDefaults.clampBlurStrength(1f))
+        assertEquals(50f, CustomizationDefaults.clampBlurStrength(100f))
+        assertEquals(0.4f, CustomizationDefaults.clampAnimationSpeed(0f))
+        assertEquals(2.0f, CustomizationDefaults.clampAnimationSpeed(5f))
+    }
 }

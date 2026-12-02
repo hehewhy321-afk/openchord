@@ -224,11 +224,24 @@ fun Modifier.liquidGlass(
             .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, shape)
     }
     val glassPerformance by AppSettings.glassPerformance.collectAsStateWithLifecycle()
+    val blurStrengthDp by AppSettings.blurStrengthDp.collectAsStateWithLifecycle()
+    val blurQuality by AppSettings.blurQuality.collectAsStateWithLifecycle()
+    val elementBlur by AppSettings.elementBlur.collectAsStateWithLifecycle()
     val backdrop = LocalAppBackdrop.current
     val exportedBackdrop = LocalGlassExport.current
     val density = LocalDensity.current
-    val resolutionScale = if (glassPerformance) FROST_RESOLUTION_SCALE else GLASS_RESOLUTION_SCALE
-    val blurRadiusDp = if (glassPerformance) FROST_BLUR_RADIUS_DP else BLUR_RADIUS_DP
+    val resolutionScale = when {
+        glassPerformance -> FROST_RESOLUTION_SCALE
+        blurQuality.inputScale < GLASS_RESOLUTION_SCALE -> blurQuality.inputScale
+        else -> GLASS_RESOLUTION_SCALE
+    }
+    val blurRadiusDp = if (!elementBlur) {
+        0f
+    } else if (glassPerformance) {
+        (FROST_BLUR_RADIUS_DP * (blurStrengthDp / 25f)).coerceIn(6f, 60f)
+    } else {
+        blurStrengthDp
+    }
     val blurPx = with(density) { blurRadiusDp.dp.toPx() } * resolutionScale
     val lensHeightPx = with(density) { (LENS_HEIGHT * LENS_MAX_DP).dp.toPx() } * resolutionScale
     val lensAmountPx = with(density) { (LENS_AMOUNT * LENS_MAX_DP).dp.toPx() } * resolutionScale

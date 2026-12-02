@@ -1,5 +1,8 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.data.appearance.HomeStyle
+import com.music.bitchord.ui.components.LocalHomeStyle
+import com.music.bitchord.ui.components.coverCornerShape
 import com.music.bitchord.ui.components.trackArtSize
 import com.music.bitchord.ui.components.contextClick
 import com.music.bitchord.ui.AppUi
@@ -166,6 +169,17 @@ fun HomeScreen(
     // LocalArtworkScrolling for why that is asked rather than provided.
     PausedWhileScrolling(listState) {
 
+    val homeStyle = LocalHomeStyle.current
+    val heroPick = remember(topPicks, state) {
+        topPicks?.firstOrNull() ?: (state as? UiState.Success)?.data?.firstOrNull()?.items?.firstOrNull()
+    }
+    val hopInItems = remember(state) {
+        (state as? UiState.Success)?.data
+            ?.flatMap { it.items }
+            ?.distinctBy { it.title + (it.browseId ?: it.videoId) }
+            ?.take(4)
+            .orEmpty()
+    }
     PullToRefresh(
         refreshing = refreshing,
         onRefresh = onRefresh,
@@ -197,6 +211,31 @@ fun HomeScreen(
                         onSignIn = onSignIn,
                         modifier = Modifier.padding(bottom = 8.dp),
                         motion = LocalArtworkMotion.current && !listState.isScrollInProgress,
+                    )
+                }
+            }
+            if (homeStyle == HomeStyle.MOCHY_HERO && heroPick != null) {
+                item(key = "home-mochy-hero") {
+                    when (heroPick) {
+                        is TopPick -> HomeHeroPickCard(
+                            pick = heroPick,
+                            onClick = { onTopPickClick?.invoke(heroPick, heroPick.title) },
+                            onLongPress = onTopPickLongPress?.let { { it(heroPick) } },
+                        )
+                        is ShelfItem -> HomeHeroShelfCard(
+                            item = heroPick,
+                            onClick = { onItemClick(heroPick, "Featured") },
+                            onLongPress = onItemLongPress?.let { { it(heroPick) } },
+                        )
+                    }
+                }
+            }
+            if (homeStyle == HomeStyle.HOP_IN && hopInItems.isNotEmpty()) {
+                item(key = "home-hop-in") {
+                    HomeHopInSection(
+                        items = hopInItems,
+                        onItemClick = { onItemClick(it, "Hop In") },
+                        onItemLongPress = onItemLongPress,
                     )
                 }
             }
@@ -414,6 +453,7 @@ fun CompactTrackRow(
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val rowShape = coverCornerShape(7.dp)
         Box(Modifier.trackArtSize(48.dp, isVideo)) {
             AsyncImage(
                 model = thumbnailUrl.artworkAt(ROW_ART_PX),
@@ -421,8 +461,8 @@ fun CompactTrackRow(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .matchParentSize()
-                    .clip(RoundedCornerShape(7.dp))
-                    .thumbnailBorder(RoundedCornerShape(7.dp))
+                    .clip(rowShape)
+                    .thumbnailBorder(rowShape)
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             )
             if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
@@ -790,12 +830,13 @@ fun VideoShelfCard(
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
             .contextClick(onLongPress),
     ) {
+        val cardShape = coverCornerShape(12.dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(VIDEO_ASPECT)
-                .clip(RoundedCornerShape(12.dp))
-                .thumbnailBorder(RoundedCornerShape(12.dp))
+                .clip(cardShape)
+                .thumbnailBorder(cardShape)
                 .background(placeholderColor),
         ) {
             AsyncImage(
@@ -941,6 +982,7 @@ internal fun ShelfCard(
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
             .contextClick(onLongPress),
     ) {
+        val cardShape = coverCornerShape(12.dp)
         when (item.browseId) {
             "local:downloads" -> {
                 val palette = remember { MeshPalette(listOf(Color(0xFF1E3C72), Color(0xFF2A5298))) }
@@ -948,7 +990,7 @@ internal fun ShelfCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(12.dp)),
+                        .clip(cardShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     MeshGradientBackground(
@@ -990,8 +1032,8 @@ internal fun ShelfCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .thumbnailBorder(RoundedCornerShape(12.dp))
+                        .clip(cardShape)
+                        .thumbnailBorder(cardShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 ) {
                     AsyncImage(
@@ -1035,5 +1077,211 @@ internal fun ShelfCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/** Spotlight hero card shown at the top of Home when [HomeStyle.MOCHY_HERO] is active. */
+@Composable
+private fun HomeHeroPickCard(
+    pick: TopPick,
+    onClick: () -> Unit,
+    onLongPress: (() -> Unit)?,
+) {
+    val shape = coverCornerShape(16.dp)
+    val thumb = pick.images.firstOrNull()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PAGE_GUTTER)
+            .padding(bottom = 22.dp)
+            .clip(shape)
+            .thumbnailBorder(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
+            .contextClick(onLongPress)
+            .padding(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(88.dp)
+                    .clip(coverCornerShape(12.dp))
+                    .thumbnailBorder(coverCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surface),
+            ) {
+                AsyncImage(
+                    model = thumb.artworkAt(CARD_ART_PX),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "FEATURED MIX",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = pick.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                pick.artistName?.takeIf { it.isNotBlank() }?.let { credit ->
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = credit,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Fallback hero card when Home only has shelf items loaded. */
+@Composable
+private fun HomeHeroShelfCard(
+    item: ShelfItem,
+    onClick: () -> Unit,
+    onLongPress: (() -> Unit)?,
+) {
+    val shape = coverCornerShape(16.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PAGE_GUTTER)
+            .padding(bottom = 22.dp)
+            .clip(shape)
+            .thumbnailBorder(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
+            .contextClick(onLongPress)
+            .padding(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(88.dp)
+                    .clip(coverCornerShape(12.dp))
+                    .thumbnailBorder(coverCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surface),
+            ) {
+                AsyncImage(
+                    model = item.thumbnailUrl.artworkAt(CARD_ART_PX),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "SPOTLIGHT",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (item.subtitle.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = localizeCardSubtitle(item.subtitle),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Compact 2-column quick-launch grid shown at the top of Home when [HomeStyle.HOP_IN] is active. */
+@Composable
+private fun HomeHopInSection(
+    items: List<ShelfItem>,
+    onItemClick: (ShelfItem) -> Unit,
+    onItemLongPress: ((ShelfItem) -> Unit)?,
+) {
+    val pillShape = coverCornerShape(12.dp)
+    val artShape = coverCornerShape(8.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PAGE_GUTTER)
+            .padding(bottom = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = "Hop Back In",
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        items.chunked(2).forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                pair.forEach { item ->
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(pillShape)
+                            .thumbnailBorder(pillShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+                            .longPressMenuClickable(
+                                onClick = { onItemClick(item) },
+                                onLongClick = onItemLongPress?.let { { it(item) } },
+                            )
+                            .contextClick(onItemLongPress?.let { { it(item) } })
+                            .padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        AsyncImage(
+                            model = item.thumbnailUrl.artworkAt(ROW_ART_PX),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(artShape)
+                                .background(MaterialTheme.colorScheme.surface),
+                        )
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                if (pair.size == 1) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
     }
 }

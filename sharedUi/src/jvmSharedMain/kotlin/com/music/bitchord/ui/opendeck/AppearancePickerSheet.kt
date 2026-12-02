@@ -74,12 +74,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.data.appearance.BedsideClockFace
+import com.music.bitchord.data.appearance.BedsideNightTint
 import com.music.bitchord.data.appearance.DeckColorContrast
 import com.music.bitchord.data.appearance.DeckColorMode
 import com.music.bitchord.data.appearance.DeckFamilyId
 import com.music.bitchord.data.appearance.DeckLayoutId
 import com.music.bitchord.data.appearance.DeckSkin
 import com.music.bitchord.data.appearance.DeckSkinParseResult
+import com.music.bitchord.data.appearance.IpodTheme
+import com.music.bitchord.data.appearance.IpodWheelColor
 import com.music.bitchord.data.appearance.PlayerAppearanceLayout
 import com.music.bitchord.data.appearance.PlayerAppearanceState
 import com.music.bitchord.data.appearance.resolveActiveDeckSkin
@@ -247,10 +251,10 @@ fun AppearancePickerSheetBody(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                val activeTitle = if (deckLayout == PlayerAppearanceLayout.CLASSIC) {
-                    "OpenChord Classic"
-                } else {
-                    "${deckLayout.displayName} \u00B7 ${resolvedSkin.name}"
+                val activeTitle = when {
+                    deckLayout == PlayerAppearanceLayout.CLASSIC -> "OpenChord Classic"
+                    deckLayout.isModernStyle -> deckLayout.displayName
+                    else -> "${deckLayout.displayName} \u00B7 ${resolvedSkin.name}"
                 }
                 Text(
                     text = activeTitle,
@@ -378,6 +382,7 @@ fun AppearancePickerSheetBody(
                     cardBorder = cardBorder,
                     activeBorder = activeBorder,
                     onSelectClassic = { PlayerSettings.setDeckLayout(PlayerAppearanceLayout.CLASSIC) },
+                    onSelectModern = { style -> PlayerSettings.setDeckLayout(style) },
                     onSelectDeck = { deckId ->
                         PlayerSettings.setDeckLayout(PlayerAppearanceLayout.fromDeckLayoutId(deckId))
                     },
@@ -456,6 +461,7 @@ private fun LayoutTabContent(
     cardBorder: Color,
     activeBorder: Color,
     onSelectClassic: () -> Unit,
+    onSelectModern: (PlayerAppearanceLayout) -> Unit,
     onSelectDeck: (DeckLayoutId) -> Unit,
 ) {
     // Live visual preview card showing active layout + colorway
@@ -492,10 +498,13 @@ private fun LayoutTabContent(
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = if (activeLayout == PlayerAppearanceLayout.CLASSIC) {
-                    "Full-bleed dynamic album palette, frosted bars & classic swipe controls."
-                } else {
-                    "${activeLayout.toDeckLayoutId()?.subtitle ?: ""} \u00B7 Double-tap art for lyrics."
+                text = when {
+                    activeLayout == PlayerAppearanceLayout.CLASSIC ->
+                        "Full-bleed dynamic album palette, frosted bars & classic swipe controls."
+                    activeLayout.isModernStyle ->
+                        "${activeLayout.subtitle} · Mochy-Music inspired style."
+                    else ->
+                        "${activeLayout.toDeckLayoutId()?.subtitle ?: ""} · Double-tap art for lyrics."
                 },
                 color = mutedText,
                 style = MaterialTheme.typography.bodySmall,
@@ -567,6 +576,101 @@ private fun LayoutTabContent(
                 tint = activeBorder,
             )
         }
+    }
+
+    // 2-column grid of all 7 Mochy-Music modern player styles
+    Text(
+        text = "Modern Player Styles",
+        color = mutedText,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 4.dp),
+    )
+    val modernRows = remember { PlayerAppearanceLayout.modernEntries.chunked(2) }
+    for (pair in modernRows) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            for (style in pair) {
+                val isSelected = activeLayout == style
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 126.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isSelected) selectedCardBg else cardBg)
+                        .border(
+                            width = if (isSelected) 1.8.dp else 1.dp,
+                            color = if (isSelected) activeBorder else cardBorder,
+                            shape = RoundedCornerShape(16.dp),
+                        )
+                        .clickable(role = Role.Button) { onSelectModern(style) }
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        LayoutSilhouettePreview(
+                            layout = style,
+                            skin = previewSkin,
+                            modifier = Modifier.size(width = 44.dp, height = 54.dp),
+                        )
+                        if (isSelected) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(activeBorder),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Selected",
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = style.displayName,
+                        color = primaryText,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = style.subtitle,
+                        color = mutedText,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (pair.size == 1) {
+                Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+
+    // Per-style quick options for active Modern Player
+    if (activeLayout.isModernStyle) {
+        ModernPlayerQuickOptionsCard(
+            activeLayout = activeLayout,
+            primaryText = primaryText,
+            mutedText = mutedText,
+            cardBg = cardBg,
+            selectedBg = selectedCardBg,
+            cardBorder = cardBorder,
+            activeBorder = activeBorder,
+        )
     }
 
     // 2-column grid of all 9 OpenDeck hardware layouts
@@ -1406,6 +1510,56 @@ private fun LayoutSilhouettePreview(
             return@Canvas
         }
 
+        if (layout.isModernStyle) {
+            when (layout) {
+                PlayerAppearanceLayout.TURNTABLE -> {
+                    drawRect(Color(0xFF141418))
+                    drawCircle(Color(0xFF0A0A0C), radius = w * 0.36f, center = Offset(w * 0.46f, h * 0.46f))
+                    drawCircle(accent, radius = w * 0.14f, center = Offset(w * 0.46f, h * 0.46f))
+                    drawLine(Color(0xFFE5E7EB), Offset(w * 0.84f, h * 0.16f), Offset(w * 0.62f, h * 0.56f), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+                }
+                PlayerAppearanceLayout.POSTER -> {
+                    drawRect(brush = Brush.verticalGradient(listOf(accent.copy(alpha = 0.8f), Color(0xFF141419))))
+                    drawCircle(Color.White.copy(alpha = 0.88f), radius = w * 0.38f, center = Offset(w * 0.25f, h * 0.22f))
+                    drawRoundRect(Color.White, Offset(w * 0.12f, h * 0.60f), Size(w * 0.65f, 4.dp.toPx()), CornerRadius(2.dp.toPx()))
+                    drawRoundRect(Color.White.copy(alpha = 0.55f), Offset(w * 0.12f, h * 0.72f), Size(w * 0.48f, 3.dp.toPx()), CornerRadius(1.5.dp.toPx()))
+                }
+                PlayerAppearanceLayout.TIMELINE -> {
+                    drawRect(Color(0xFF121216))
+                    drawRect(accent.copy(alpha = 0.75f), size = Size(w, h * 0.48f))
+                    drawLine(Color.White, Offset(0f, h * 0.48f), Offset(w, h * 0.48f), strokeWidth = 1.5.dp.toPx())
+                    drawRoundRect(Color.White, Offset(w * 0.14f, h * 0.34f), Size(w * 0.44f, 5.dp.toPx()), CornerRadius(2.dp.toPx()))
+                    drawRoundRect(Color.White.copy(alpha = 0.6f), Offset(w * 0.14f, h * 0.54f), Size(w * 0.44f, 5.dp.toPx()), CornerRadius(2.dp.toPx()))
+                }
+                PlayerAppearanceLayout.LYRICS_STAGE -> {
+                    drawRect(brush = Brush.verticalGradient(listOf(accent.copy(alpha = 0.5f), Color(0xFF111116))))
+                    drawRoundRect(Color.White.copy(alpha = 0.4f), Offset(w * 0.14f, h * 0.26f), Size(w * 0.62f, 3.dp.toPx()), CornerRadius(1.5.dp.toPx()))
+                    drawRoundRect(Color.White, Offset(w * 0.14f, h * 0.42f), Size(w * 0.74f, 4.5.dp.toPx()), CornerRadius(2.dp.toPx()))
+                    drawRoundRect(Color.White.copy(alpha = 0.35f), Offset(w * 0.14f, h * 0.58f), Size(w * 0.54f, 3.dp.toPx()), CornerRadius(1.5.dp.toPx()))
+                }
+                PlayerAppearanceLayout.BEDSIDE_CLOCK -> {
+                    drawRect(Color.Black)
+                    drawRoundRect(Color(0xFFFF9843), Offset(w * 0.18f, h * 0.36f), Size(w * 0.26f, h * 0.22f), CornerRadius(3.dp.toPx()))
+                    drawRoundRect(Color(0xFFFF9843), Offset(w * 0.54f, h * 0.36f), Size(w * 0.26f, h * 0.22f), CornerRadius(3.dp.toPx()))
+                }
+                PlayerAppearanceLayout.BEDSIDE_TILES -> {
+                    drawRect(Color.Black)
+                    drawRoundRect(Color(0xFF1A1A1F), Offset(w * 0.10f, h * 0.12f), Size(w * 0.80f, h * 0.36f), CornerRadius(5.dp.toPx()))
+                    drawRoundRect(Color(0xFF1A1A1F), Offset(w * 0.10f, h * 0.54f), Size(w * 0.80f, h * 0.34f), CornerRadius(5.dp.toPx()))
+                    drawCircle(accent, radius = w * 0.10f, center = Offset(w * 0.26f, h * 0.30f))
+                }
+                PlayerAppearanceLayout.IPOD_CLASSIC -> {
+                    drawRect(Color(0xFFD8DCE0))
+                    drawRoundRect(Color(0xFF1A1B1F), Offset(w * 0.12f, h * 0.10f), Size(w * 0.76f, h * 0.34f), CornerRadius(3.dp.toPx()))
+                    drawRoundRect(Color(0xFFF3F4F6), Offset(w * 0.16f, h * 0.14f), Size(w * 0.68f, h * 0.26f), CornerRadius(2.dp.toPx()))
+                    drawCircle(Color(0xFFF3F4F6), radius = w * 0.26f, center = Offset(w * 0.50f, h * 0.68f))
+                    drawCircle(Color(0xFFD1D5DB), radius = w * 0.09f, center = Offset(w * 0.50f, h * 0.68f))
+                }
+                else -> Unit
+            }
+            return@Canvas
+        }
+
         drawRect(color = pageBg)
         val deck = layout.toDeckLayoutId() ?: DeckLayoutId.CLASSIC
 
@@ -1501,4 +1655,159 @@ private fun argbToHueFraction(argb: Int): Float {
     } * 60f
     val normalized = ((hue + 360f) % 360f) / 360f
     return normalized.coerceIn(0f, 1f)
+}
+
+@Composable
+private fun ModernPlayerQuickOptionsCard(
+    activeLayout: PlayerAppearanceLayout,
+    primaryText: Color,
+    mutedText: Color,
+    cardBg: Color,
+    selectedBg: Color,
+    cardBorder: Color,
+    activeBorder: Color,
+) {
+    val showPosterViz by PlayerSettings.posterVisualizer.collectAsStateWithLifecycle()
+    val ipodTheme by PlayerSettings.ipodTheme.collectAsStateWithLifecycle()
+    val ipodWheelColor by PlayerSettings.ipodWheelColor.collectAsStateWithLifecycle()
+    val ipodTall by PlayerSettings.ipodTallScreen.collectAsStateWithLifecycle()
+    val bedsideFace by PlayerSettings.bedsideClockFace.collectAsStateWithLifecycle()
+    val bedsideTint by PlayerSettings.bedsideNightTint.collectAsStateWithLifecycle()
+
+    if (activeLayout != PlayerAppearanceLayout.POSTER &&
+        activeLayout != PlayerAppearanceLayout.IPOD_CLASSIC &&
+        activeLayout != PlayerAppearanceLayout.BEDSIDE_CLOCK &&
+        activeLayout != PlayerAppearanceLayout.BEDSIDE_TILES
+    ) return
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(cardBg)
+            .border(1.dp, cardBorder, RoundedCornerShape(16.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = "${activeLayout.displayName} Options",
+            color = primaryText,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+        )
+        when (activeLayout) {
+            PlayerAppearanceLayout.POSTER -> {
+                QuickOptionChipRow(
+                    title = "Visualizer rim",
+                    options = listOf("Off" to false, "On" to true),
+                    selected = showPosterViz,
+                    onSelect = { PlayerSettings.setPosterVisualizer(it) },
+                    primaryText = primaryText,
+                    mutedText = mutedText,
+                    cardBg = cardBg,
+                    selectedBg = selectedBg,
+                    activeBorder = activeBorder,
+                )
+            }
+            PlayerAppearanceLayout.IPOD_CLASSIC -> {
+                QuickOptionChipRow(
+                    title = "Body Finish",
+                    options = IpodTheme.entries.map { it.displayName to it },
+                    selected = ipodTheme,
+                    onSelect = { PlayerSettings.setIpodTheme(it) },
+                    primaryText = primaryText,
+                    mutedText = mutedText,
+                    cardBg = cardBg,
+                    selectedBg = selectedBg,
+                    activeBorder = activeBorder,
+                )
+                QuickOptionChipRow(
+                    title = "Click Wheel",
+                    options = IpodWheelColor.entries.map { it.displayName to it },
+                    selected = ipodWheelColor,
+                    onSelect = { PlayerSettings.setIpodWheelColor(it) },
+                    primaryText = primaryText,
+                    mutedText = mutedText,
+                    cardBg = cardBg,
+                    selectedBg = selectedBg,
+                    activeBorder = activeBorder,
+                )
+                QuickOptionChipRow(
+                    title = "LCD Ratio",
+                    options = listOf("Classic" to false, "Tall Screen" to true),
+                    selected = ipodTall,
+                    onSelect = { PlayerSettings.setIpodTallScreen(it) },
+                    primaryText = primaryText,
+                    mutedText = mutedText,
+                    cardBg = cardBg,
+                    selectedBg = selectedBg,
+                    activeBorder = activeBorder,
+                )
+            }
+            PlayerAppearanceLayout.BEDSIDE_CLOCK, PlayerAppearanceLayout.BEDSIDE_TILES -> {
+                if (activeLayout == PlayerAppearanceLayout.BEDSIDE_CLOCK) {
+                    QuickOptionChipRow(
+                        title = "Clock Face",
+                        options = BedsideClockFace.entries.map { it.displayName to it },
+                        selected = bedsideFace,
+                        onSelect = { PlayerSettings.setBedsideClockFace(it) },
+                        primaryText = primaryText,
+                        mutedText = mutedText,
+                        cardBg = cardBg,
+                        selectedBg = selectedBg,
+                        activeBorder = activeBorder,
+                    )
+                }
+                QuickOptionChipRow(
+                    title = "Night Tint",
+                    options = BedsideNightTint.entries.map { it.displayName to it },
+                    selected = bedsideTint,
+                    onSelect = { PlayerSettings.setBedsideNightTint(it) },
+                    primaryText = primaryText,
+                    mutedText = mutedText,
+                    cardBg = cardBg,
+                    selectedBg = selectedBg,
+                    activeBorder = activeBorder,
+                )
+            }
+            else -> Unit
+        }
+    }
+}
+
+@Composable
+private fun <T> QuickOptionChipRow(
+    title: String,
+    options: List<Pair<String, T>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    primaryText: Color,
+    mutedText: Color,
+    cardBg: Color,
+    selectedBg: Color,
+    activeBorder: Color,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(text = title, color = mutedText, style = MaterialTheme.typography.labelSmall)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            options.forEach { (label, value) ->
+                val isSelected = value == selected
+                Text(
+                    text = label,
+                    color = if (isSelected) primaryText else mutedText,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isSelected) selectedBg else cardBg)
+                        .border(1.dp, if (isSelected) activeBorder else Color.Transparent, RoundedCornerShape(10.dp))
+                        .clickable { onSelect(value) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
 }

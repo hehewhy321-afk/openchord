@@ -142,14 +142,20 @@ private fun Typography.withFamily(family: FontFamily) = Typography(
 fun BitChordTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     font: AppFont = AppFont.DEFAULT,
+    customFontPath: String = "",
     content: @Composable () -> Unit,
 ) {
+    val resolvedTypography = when (font) {
+        AppFont.DEFAULT -> BitChordTypography
+        AppFont.LEGACY -> LegacyTypography
+        else -> {
+            val family = rememberResolvedFontFamily(appFont = font, customFontPath = customFontPath)
+            BitChordTypography.withFamily(family)
+        }
+    }
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColors else LightColors,
-        typography = when (font) {
-            AppFont.DEFAULT -> BitChordTypography
-            AppFont.LEGACY -> LegacyTypography
-        },
+        typography = resolvedTypography,
         content = content,
     )
 }

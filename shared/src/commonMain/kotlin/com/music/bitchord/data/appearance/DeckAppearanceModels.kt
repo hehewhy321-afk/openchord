@@ -339,7 +339,55 @@ enum class PlayerAppearanceLayout(
         displayName = DeckLayoutId.HIFI_RACK.displayName,
         subtitle = DeckLayoutId.HIFI_RACK.subtitle,
     ),
+    TURNTABLE(
+        wireName = "mochy_turntable",
+        displayName = "Turntable",
+        subtitle = "Spinning vinyl platter & interactive tonearm",
+    ),
+    POSTER(
+        wireName = "mochy_poster",
+        displayName = "Poster",
+        subtitle = "Editorial type, circular art & radial visualizer",
+    ),
+    TIMELINE(
+        wireName = "mochy_timeline",
+        displayName = "Timeline",
+        subtitle = "Oversized elapsed split timeline & lyrics strip",
+    ),
+    LYRICS_STAGE(
+        wireName = "mochy_lyrics",
+        displayName = "Lyrics Stage",
+        subtitle = "Full-stage expressive word-by-word lyrics",
+    ),
+    BEDSIDE_CLOCK(
+        wireName = "mochy_bedside_clock",
+        displayName = "Bedside Clock",
+        subtitle = "OLED nightstand clock & dimmable controls",
+    ),
+    BEDSIDE_TILES(
+        wireName = "mochy_bedside_tiles",
+        displayName = "Bedside Tiles",
+        subtitle = "Two-pane nightstand tiles for art, lyrics & clock",
+    ),
+    IPOD_CLASSIC(
+        wireName = "mochy_ipod",
+        displayName = "iPod Classic",
+        subtitle = "Interactive Click Wheel & classic LCD screen",
+    ),
     ;
+
+    val family: PlayerStyleFamily
+        get() = when {
+            this == CLASSIC -> PlayerStyleFamily.CLASSIC
+            toDeckLayoutId() != null -> PlayerStyleFamily.HARDWARE_DECK
+            else -> PlayerStyleFamily.MODERN
+        }
+
+    val isModernStyle: Boolean
+        get() = family == PlayerStyleFamily.MODERN
+
+    val isDeckLayout: Boolean
+        get() = family == PlayerStyleFamily.HARDWARE_DECK
 
     fun toDeckLayoutId(): DeckLayoutId? = when (this) {
         CLASSIC -> null
@@ -352,13 +400,22 @@ enum class PlayerAppearanceLayout(
         REEL_DECK -> DeckLayoutId.REEL_DECK
         BOOM_BOX -> DeckLayoutId.BOOM_BOX
         HIFI_RACK -> DeckLayoutId.HIFI_RACK
+        TURNTABLE, POSTER, TIMELINE, LYRICS_STAGE, BEDSIDE_CLOCK, BEDSIDE_TILES, IPOD_CLASSIC -> null
     }
 
     companion object {
+        val modernEntries: List<PlayerAppearanceLayout>
+            get() = entries.filter { it.isModernStyle }
+
+        val deckEntries: List<PlayerAppearanceLayout>
+            get() = entries.filter { it.isDeckLayout }
+
         fun fromWireName(raw: String?): PlayerAppearanceLayout {
             if (raw.isNullOrBlank()) return CLASSIC
             if (raw == "openchord_classic") return CLASSIC
-            return entries.firstOrNull { it.wireName == raw } ?: CLASSIC
+            return entries.firstOrNull { it.wireName == raw }
+                ?: entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+                ?: CLASSIC
         }
 
         fun fromDeckLayoutId(layoutId: DeckLayoutId?): PlayerAppearanceLayout = when (layoutId) {

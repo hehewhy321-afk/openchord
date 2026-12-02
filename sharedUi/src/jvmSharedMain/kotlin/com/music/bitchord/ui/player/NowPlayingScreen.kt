@@ -41,6 +41,7 @@ import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -182,6 +183,8 @@ import com.music.bitchord.ui.opendeck.AppearancePickerRequest
 import com.music.bitchord.ui.opendeck.AppearancePickerSheetBody
 import com.music.bitchord.ui.opendeck.OpenDeckNowPlayingHost
 import com.music.bitchord.ui.opendeck.rememberOpenDeckThemeCatalog
+import com.music.bitchord.ui.player.styles.ModernPlayerHost
+import com.music.bitchord.ui.player.styles.ModernPlayerParams
 import com.music.bitchord.ui.theme.rememberArtworkPalette
 import androidx.compose.ui.graphics.toArgb
 import dev.chrisbanes.haze.HazeState
@@ -986,6 +989,7 @@ fun NowPlayingScreen(
      * rather than a still of it.
      */
     onLiveCanvasChanged: (Boolean) -> Unit = {},
+    onRequestCollapse: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -2382,6 +2386,127 @@ fun NowPlayingScreen(
                         )
                     },
                 )
+            }
+        } else if (deckLayoutSetting.isModernStyle) {
+            Box(modifier = Modifier.fillMaxSize().then(dockHost)) {
+                ModernPlayerHost(
+                    params = ModernPlayerParams(
+                        layout = deckLayoutSetting,
+                        song = song,
+                        remoteArtUrl = remoteArt,
+                        isPlaying = isPlaying,
+                        isLoading = isLoading || audioVersionSwitching,
+                        positionMs = position.positionMs,
+                        durationMs = durationMs,
+                        queue = queue,
+                        queueIndex = queueIndex,
+                        hasPrevious = hasPrevious,
+                        hasNext = hasNext,
+                        likeStatus = likeStatus,
+                        lyrics = lyrics,
+                        controlsLocked = controlsLocked,
+                        onPlayPause = onPlayPause,
+                        onNext = onNext,
+                        onPrevious = onPrevious,
+                        onSeekMs = onSeek,
+                        onSeekFraction = onSeekFraction,
+                        onToggleLike = onToggleLike,
+                        onOpenLyrics = openLyrics,
+                        onOpenQueue = toggleQueue,
+                        onOpenAppearance = { AppearancePickerRequest.open = true },
+                        onOpenMenu = onOpenMenu,
+                        onClose = onRequestCollapse,
+                        onJumpToQueueIndex = onJumpTo,
+                    ),
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (lyricsOpen || queueOpen) {
+                    PlayerBackHandler(enabled = true) {
+                        queueOpen = false
+                        closeLyrics()
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0xEE0D0D11))
+                            .windowInsetsPadding(stableStatusBarInsets())
+                            .navigationBarsPadding(),
+                    ) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (queueOpen) "Queue" else "Lyrics",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = "Done",
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color.White.copy(alpha = 0.14f))
+                                        .clickable {
+                                            queueOpen = false
+                                            closeLyrics()
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
+                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                if (queueOpen) {
+                                    InlineQueue(
+                                        queue = queue,
+                                        currentIndex = queueIndex,
+                                        autoplayEnabled = autoplayEnabled,
+                                        controlsLocked = controlsLocked,
+                                        hazeState = queueHaze,
+                                        onJumpTo = onJumpTo,
+                                        onRemove = onRemoveFromQueue,
+                                        onMove = onMoveInQueue,
+                                        onClear = onClearQueue,
+                                        onSongMenu = onQueueSongMenu,
+                                        onDragActiveChange = onQueueDragActiveChange,
+                                        onSwipeToQueue = onQueueSwipeToQueue,
+                                        gesturesEnabled = true,
+                                        undoNotice = queueUndoNotice,
+                                        selection = queueSelection,
+                                        onBulkAction = onQueueBulkAction,
+                                        onRemoveSelected = onQueueRemoveEntries,
+                                        modifier = Modifier.fillMaxSize(),
+                                        onAddAllToPlaylist = onQueueAddAllToPlaylist,
+                                    )
+                                } else {
+                                    LyricsPanel(
+                                        lines = lyrics.orEmpty(),
+                                        subLines = lyricsTranslation.subLines,
+                                        trackKey = song.videoId,
+                                        playhead = lyricsPlayhead,
+                                        looking = !lyricsUnavailable,
+                                        isPlaying = isPlaying && position.advancing,
+                                        onSeekToLine = seekToLyric,
+                                        controlsOpen = true,
+                                        onRevealControls = {},
+                                        onHideControls = {},
+                                        canPick = lyricsShareEnabled,
+                                        picking = lyricPicker.picking,
+                                        picked = lyricPicker.picks,
+                                        onPickLine = lyricPicker.pick,
+                                        onTogglePick = lyricPicker.toggle,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         } else if (activeDeckLayout != null && activeDeckSkin != null) {
             OpenDeckNowPlayingHost(

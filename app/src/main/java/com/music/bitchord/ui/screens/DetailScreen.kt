@@ -1,5 +1,8 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.data.appearance.PlaylistStyle
+import com.music.bitchord.ui.components.LocalPlaylistStyle
+import com.music.bitchord.ui.components.coverCornerShape
 import com.music.bitchord.ui.components.trackArtSize
 import android.os.Build
 import com.music.bitchord.R
@@ -943,9 +946,22 @@ private fun ReleaseHeader(
     // own long-press "Open artist" already reads from.
     val artist = songs.firstOrNull()
     var artFailed by remember(page.thumbnailUrl) { mutableStateOf(false) }
+    val playlistStyle = LocalPlaylistStyle.current
     // A placeholder is a sleeve or it is nothing, as on the player: blown out
     // to the page's width it would only tint the top of the screen.
-    val bleed = fullBleed && page.thumbnailUrl != null && !artFailed
+    val bleed = (fullBleed || playlistStyle == PlaylistStyle.FLOW) &&
+        playlistStyle != PlaylistStyle.MINIMAL &&
+        page.thumbnailUrl != null && !artFailed
+    val sleeveShape = if (playlistStyle == PlaylistStyle.MINIMAL) {
+        CircleShape
+    } else {
+        coverCornerShape(12.dp)
+    }
+    val effectiveSleeveSize = if (playlistStyle == PlaylistStyle.MINIMAL) {
+        (sleeveSize * 0.72f).coerceAtLeast(132.dp)
+    } else {
+        sleeveSize
+    }
 
     Column(
         modifier = Modifier
@@ -1016,10 +1032,11 @@ private fun ReleaseHeader(
             }
         } else Box(
             Modifier
-                .size(sleeveSize)
-                .shadow(SLEEVE_SHADOW, SLEEVE_SHAPE)
+                .size(effectiveSleeveSize)
+                .shadow(SLEEVE_SHADOW, sleeveShape)
+                .clip(sleeveShape)
                 .background(palette.elevated)
-                .thumbnailBorder(SLEEVE_SHAPE),
+                .thumbnailBorder(sleeveShape),
         ) {
             // A cover that isn't there, or wouldn't load — a device folder, a
             // playlist with nothing on it yet, files with no picture — gets a
