@@ -403,20 +403,22 @@ internal fun BoxScope.StyleMenu(
         ) {
             rows.forEachIndexed { index, item ->
                 val order = if (atBottom) rows.size - 1 - index else index
+                val currentItemOnClick by rememberUpdatedState(item.onClick)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.graphicsLayer {
-                        val delay = order * 0.12f
-                        val p = ((reveal.value - delay) / (1f - delay)).coerceIn(0f, 1.2f)
-                        alpha = p.coerceIn(0f, 1f)
-                        val away = if (atBottom) 1f else -1f
-                        translationY = (1f - p) * 28.dp.toPx() * away
-                        val s = 0.7f + 0.3f * p
-                        scaleX = s
-                        scaleY = s
-                        transformOrigin = TransformOrigin(if (atStart) 0f else 1f, 0.5f)
-                    },
+                    modifier = Modifier
+                        .graphicsLayer {
+                            val delay = order * 0.12f
+                            val p = ((reveal.value - delay) / (1f - delay)).coerceIn(0f, 1.2f)
+                            alpha = p.coerceIn(0f, 1f)
+                            val away = if (atBottom) 1f else -1f
+                            translationY = (1f - p) * 28.dp.toPx() * away
+                            val s = 0.7f + 0.3f * p
+                            scaleX = s
+                            scaleY = s
+                            transformOrigin = TransformOrigin(if (atStart) 0f else 1f, 0.5f)
+                        },
                 ) {
                     val label = @Composable {
                         Text(
@@ -428,6 +430,11 @@ internal fun BoxScope.StyleMenu(
                                 letterSpacing = (-0.01).em,
                                 color = if (pill) Color.White else tones.ink,
                             ),
+                            modifier = Modifier
+                                .pointerInput(Unit) {
+                                    detectTapGestures { currentItemOnClick() }
+                                }
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
                         )
                     }
                     if (!atStart) label()

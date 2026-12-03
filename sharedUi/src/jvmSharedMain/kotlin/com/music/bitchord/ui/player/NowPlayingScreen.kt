@@ -1039,13 +1039,6 @@ fun NowPlayingScreen(
         null
     }
 
-    // Media-player convention: the Classic player always owns light status icons.
-    // OpenDeck skins adapt status icon contrast to the deck's chassis color.
-    StatusBarIcons(
-        dark = activeDeckSkin?.let {
-            DeckColorContrast.relativeLuminance(it.colors.pageBg) > 0.5
-        } ?: false,
-    )
     // Composed only while the player is, so closing it brings the bar back.
     // The layout below reads [stableStatusBarInsets] and keeps its place.
     val hideStatusBar by PlayerSettings.hideStatusBar.collectAsStateWithLifecycle()
@@ -1241,6 +1234,17 @@ fun NowPlayingScreen(
     var lyricsOpen by remember {
         mutableStateOf(restoredPlayerScreen == LastPlayerScreen.LYRICS)
     }
+    // Media-player convention: the Classic player (and default Lyrics view)
+    // always owns light status icons; OpenDeck skins adapt to chassis color.
+    StatusBarIcons(
+        dark = if (lyricsOpen) {
+            false
+        } else {
+            activeDeckSkin?.let {
+                DeckColorContrast.relativeLuminance(it.colors.pageBg) > 0.5
+            } ?: false
+        },
+    )
     val queueSlide = remember { mutableFloatStateOf(0f) }
     // Expensive, song-scoped preparation is deliberately staggered. The small
     // backdrop decode runs after the track hand-off has settled; lyrics and
@@ -2387,7 +2391,7 @@ fun NowPlayingScreen(
                     },
                 )
             }
-        } else if (deckLayoutSetting.isModernStyle) {
+        } else if (deckLayoutSetting.isModernStyle && !lyricsOpen) {
             Box(modifier = Modifier.fillMaxSize().then(dockHost)) {
                 ModernPlayerHost(
                     params = ModernPlayerParams(
@@ -2427,10 +2431,9 @@ fun NowPlayingScreen(
                     ),
                     modifier = Modifier.fillMaxSize(),
                 )
-                if (lyricsOpen || queueOpen) {
+                if (queueOpen) {
                     PlayerBackHandler(enabled = true) {
                         queueOpen = false
-                        closeLyrics()
                     }
                     Box(
                         modifier = Modifier
@@ -2448,7 +2451,7 @@ fun NowPlayingScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = if (queueOpen) "Queue" else "Lyrics",
+                                    text = "Queue",
                                     color = Color.White,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
@@ -2460,62 +2463,38 @@ fun NowPlayingScreen(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(Color.White.copy(alpha = 0.14f))
-                                        .clickable {
-                                            queueOpen = false
-                                            closeLyrics()
-                                        }
+                                        .clickable { queueOpen = false }
                                         .padding(horizontal = 12.dp, vertical = 6.dp),
                                 )
                             }
                             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                if (queueOpen) {
-                                    InlineQueue(
-                                        queue = queue,
-                                        currentIndex = queueIndex,
-                                        autoplayEnabled = autoplayEnabled,
-                                        controlsLocked = controlsLocked,
-                                        hazeState = queueHaze,
-                                        onJumpTo = onJumpTo,
-                                        onRemove = onRemoveFromQueue,
-                                        onMove = onMoveInQueue,
-                                        onClear = onClearQueue,
-                                        onSongMenu = onQueueSongMenu,
-                                        onDragActiveChange = onQueueDragActiveChange,
-                                        onSwipeToQueue = onQueueSwipeToQueue,
-                                        gesturesEnabled = true,
-                                        undoNotice = queueUndoNotice,
-                                        selection = queueSelection,
-                                        onBulkAction = onQueueBulkAction,
-                                        onRemoveSelected = onQueueRemoveEntries,
-                                        modifier = Modifier.fillMaxSize(),
-                                        onAddAllToPlaylist = onQueueAddAllToPlaylist,
-                                    )
-                                } else {
-                                    LyricsPanel(
-                                        lines = lyrics.orEmpty(),
-                                        subLines = lyricsTranslation.subLines,
-                                        trackKey = song.videoId,
-                                        playhead = lyricsPlayhead,
-                                        looking = !lyricsUnavailable,
-                                        isPlaying = isPlaying && position.advancing,
-                                        onSeekToLine = seekToLyric,
-                                        controlsOpen = true,
-                                        onRevealControls = {},
-                                        onHideControls = {},
-                                        canPick = lyricsShareEnabled,
-                                        picking = lyricPicker.picking,
-                                        picked = lyricPicker.picks,
-                                        onPickLine = lyricPicker.pick,
-                                        onTogglePick = lyricPicker.toggle,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
+                                InlineQueue(
+                                    queue = queue,
+                                    currentIndex = queueIndex,
+                                    autoplayEnabled = autoplayEnabled,
+                                    controlsLocked = controlsLocked,
+                                    hazeState = queueHaze,
+                                    onJumpTo = onJumpTo,
+                                    onRemove = onRemoveFromQueue,
+                                    onMove = onMoveInQueue,
+                                    onClear = onClearQueue,
+                                    onSongMenu = onQueueSongMenu,
+                                    onDragActiveChange = onQueueDragActiveChange,
+                                    onSwipeToQueue = onQueueSwipeToQueue,
+                                    gesturesEnabled = true,
+                                    undoNotice = queueUndoNotice,
+                                    selection = queueSelection,
+                                    onBulkAction = onQueueBulkAction,
+                                    onRemoveSelected = onQueueRemoveEntries,
+                                    modifier = Modifier.fillMaxSize(),
+                                    onAddAllToPlaylist = onQueueAddAllToPlaylist,
+                                )
                             }
                         }
                     }
                 }
             }
-        } else if (activeDeckLayout != null && activeDeckSkin != null) {
+        } else if (activeDeckLayout != null && activeDeckSkin != null && !lyricsOpen) {
             OpenDeckNowPlayingHost(
                 layoutId = activeDeckLayout,
                 skin = activeDeckSkin,

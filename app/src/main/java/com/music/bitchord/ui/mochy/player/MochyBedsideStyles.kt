@@ -82,6 +82,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -418,14 +419,19 @@ private fun rememberBedsideCoverPainter(url: String?, sizePx: Int = 720): Painte
 }
 
 private fun DrawScope.drawCoverPainter(painter: Painter, filter: ColorFilter? = null) {
+    if (!size.isSpecified || size.width <= 0f || size.height <= 0f || size.width.isNaN() || size.height.isNaN()) return
     val intrinsic = painter.intrinsicSize
-    if (intrinsic.width <= 0f || intrinsic.height <= 0f || intrinsic.width.isInfinite() || intrinsic.height.isInfinite()) {
-        with(painter) { draw(size, colorFilter = filter) }
+    if (!intrinsic.isSpecified ||
+        intrinsic.width.isNaN() || intrinsic.height.isNaN() ||
+        intrinsic.width <= 0f || intrinsic.height <= 0f ||
+        intrinsic.width.isInfinite() || intrinsic.height.isInfinite()
+    ) {
         return
     }
     val scale = max(size.width / intrinsic.width, size.height / intrinsic.height)
     val w = intrinsic.width * scale
     val h = intrinsic.height * scale
+    if (w <= 0f || h <= 0f || w.isNaN() || h.isNaN() || w.isInfinite() || h.isInfinite()) return
     clipRect(0f, 0f, size.width, size.height) {
         translate((size.width - w) / 2f, (size.height - h) / 2f) {
             with(painter) { draw(Size(w, h), colorFilter = filter) }
@@ -847,6 +853,7 @@ private fun BedsideBarsView(playing: Boolean, ink: BedsideInk, modifier: Modifie
             .damageBoundary()
             .drawBehind {
                 frame.longValue
+                if (size.width <= 0f || size.height <= 0f) return@drawBehind
                 val width = 14.dp.toPx()
                 val gap = 20.dp.toPx()
                 val count = ((size.width + gap) / (width + gap)).toInt().coerceIn(4, 24)
@@ -855,11 +862,11 @@ private fun BedsideBarsView(playing: Boolean, ink: BedsideInk, modifier: Modifie
                 val rest = 14.dp.toPx()
                 val colour = ink.ink()
                 for (i in 0 until count) {
-                    val height = rest + (size.height - rest) * levels.shown[i]
+                    val height = (rest + (size.height - rest) * levels.shown[i]).coerceAtLeast(1f)
                     drawRoundRect(
                         color = colour,
                         topLeft = Offset(start + i * (width + gap), size.height - height),
-                        size = Size(width, height + width),
+                        size = Size(width, (height + width).coerceAtLeast(1f)),
                         cornerRadius = CornerRadius(width / 2f),
                     )
                 }
@@ -976,7 +983,7 @@ private fun BedsideClockFaceView(
         BedsideClockFace.COVER -> {
             val measurer = rememberTextMeasurer()
             BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                val digits = minOf(maxHeight * 0.58f, maxWidth / 2.75f)
+                val digits = minOf(maxHeight * 0.58f, maxWidth / 2.75f).coerceAtLeast(12.dp)
                 val style = clockStyle(digits, FontWeight.Black)
                 val text = "${time.hours}:${time.minutes}"
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
