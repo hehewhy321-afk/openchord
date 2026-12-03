@@ -7,6 +7,8 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,8 +33,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,20 +44,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +87,8 @@ import com.music.bitchord.ui.mochy.rememberLivePosition
 import com.music.bitchord.ui.mochy.rememberPlayedSeconds
 import com.music.bitchord.ui.mochy.withLyricsOffset
 import com.music.bitchord.ui.player.styles.ModernPlayerParams
+
+import kotlin.math.roundToLong
 
 private val VisualizerRoom = 60.dp
 private val VisualizerRoomSideways = 40.dp
@@ -499,6 +510,8 @@ internal fun MochyTimelinePlayer(
             landscape = landscape,
             insets = insets,
             topReserve = if (landscape) 0.dp else 20.dp + icon + 14.dp,
+            interactive = !preview && !params.controlsLocked,
+            onSeekMs = params.onSeekMs,
         ) {
             Row(
                 modifier = Modifier
@@ -555,6 +568,8 @@ internal fun MochyLyricsStagePlayer(
                 landscape = landscape,
                 insets = insets,
                 topReserve = if (landscape) 0.dp else 18.dp + lyricHeight + 8.dp,
+                interactive = !preview && !params.controlsLocked,
+                onSeekMs = params.onSeekMs,
             ) {
                 Box(
                     modifier = Modifier
@@ -636,9 +651,12 @@ private fun RidingTimes(
     landscape: Boolean,
     insets: StyleInsets,
     topReserve: Dp,
+    interactive: Boolean,
+    onSeekMs: (Long) -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
     val measurer = rememberTextMeasurer()
     val fontFamily = mochyFontFamily()
     val total = makeTimeString(duration)
@@ -646,7 +664,17 @@ private fun RidingTimes(
     val timeStyle = posterType(rememberResponsive().sp(0.185f, 56f, 96f), FontWeight.Bold, fontFamily)
     val timeWidthPx = remember(total, timeStyle) { measurer.measure(total, timeStyle).size.width.toFloat() }
     val timeHeightPx = remember(timeStyle) { measurer.measure("0:00", timeStyle).size.height.toFloat() }
-    val fraction = { (position.positionMs().toFloat() / duration).coerceIn(0f, 1f) }
+    var scrubFraction by remember { mutableFloatStateOf(-1f) }
+    val currentInteractive by rememberUpdatedState(interactive)
+    val currentDuration by rememberUpdatedState(duration)
+    val currentOnSeekMs by rememberUpdatedState(onSeekMs)
+    val fraction = {
+        if (scrubFraction >= 0f) {
+            scrubFraction.coerceIn(0f, 1f)
+        } else {
+            (position.positionMs().toFloat() / duration.coerceAtLeast(1L)).coerceIn(0f, 1f)
+        }
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val wPx = constraints.maxWidth.toFloat()
@@ -662,15 +690,104 @@ private fun RidingTimes(
                 left to right.coerceAtLeast(left)
             }
         }
+        val span = (hi - lo).coerceAtLeast(1f)
         val linePx = { lo + (hi - lo) * fraction() }
-        ReportSplit(landscape) { linePx() / (if (landscape) wPx else hPx) }
-        Box(modifier = Modifier.fillMaxSize()) {
+        ReportSplit(landscape) { linePx() / (if (landscape) wPx else hPx).coerceAtLeast(1f) }
+
+        val scrubModifier = if (interactive && hi > lo) {
+            Modifier
+                .pointerInput(landscape, lo, hi) {
+                    fun axisToFraction(pos: Offset): Float {
+                        val coord = if (landscape) pos.x else pos.y
+                        return ((coord - lo) / span).coerceIn(0f, 1f)
+                    }
+                    detectTapGestures { pos ->
+                        if (!currentInteractive) return@detectTapGestures
+                        val coord = if (landscape) pos.x else pos.y
+                        val bandMargin = 48.dp.toPx()
+                        if (coord in (lo - bandMargin)..(hi + bandMargin)) {
+                            val target = (axisToFraction(pos) * currentDuration).roundToLong()
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            currentOnSeekMs(target)
+                        }
+                    }
+                }
+                .pointerInput(landscape, lo, hi) {
+                    fun axisToFraction(pos: Offset): Float {
+                        val coord = if (landscape) pos.x else pos.y
+                        return ((coord - lo) / span).coerceIn(0f, 1f)
+                    }
+                    detectDragGestures(
+                        onDragStart = { pos ->
+                            if (!currentInteractive) return@detectDragGestures
+                            val coord = if (landscape) pos.x else pos.y
+                            val bandMargin = 48.dp.toPx()
+                            if (coord in (lo - bandMargin)..(hi + bandMargin)) {
+                                scrubFraction = axisToFraction(pos)
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        },
+                        onDrag = { change, _ ->
+                            if (scrubFraction >= 0f) {
+                                scrubFraction = axisToFraction(change.position)
+                                change.consume()
+                            }
+                        },
+                        onDragEnd = {
+                            if (scrubFraction >= 0f) {
+                                val target = (scrubFraction * currentDuration).roundToLong()
+                                scrubFraction = -1f
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                currentOnSeekMs(target)
+                            }
+                        },
+                        onDragCancel = { scrubFraction = -1f },
+                    )
+                }
+        } else {
+            Modifier
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(scrubModifier)
+                .drawBehind {
+                    val seam = linePx()
+                    val active = scrubFraction >= 0f
+                    val pillAlpha = if (active) 0.92f else 0.42f
+                    if (!landscape) {
+                        val pillW = if (active) 56.dp.toPx() else 36.dp.toPx()
+                        val pillH = if (active) 5.dp.toPx() else 3.5.dp.toPx()
+                        drawRoundRect(
+                            color = tones.ink.copy(alpha = pillAlpha),
+                            topLeft = Offset((size.width - pillW) / 2f, seam - pillH / 2f),
+                            size = Size(pillW, pillH),
+                            cornerRadius = CornerRadius(pillH / 2f),
+                        )
+                    } else {
+                        val pillW = if (active) 5.dp.toPx() else 3.5.dp.toPx()
+                        val pillH = if (active) 56.dp.toPx() else 36.dp.toPx()
+                        drawRoundRect(
+                            color = tones.ink.copy(alpha = pillAlpha),
+                            topLeft = Offset(seam - pillW / 2f, (size.height - pillH) / 2f),
+                            size = Size(pillW, pillH),
+                            cornerRadius = CornerRadius(pillW / 2f),
+                        )
+                    }
+                },
+        ) {
             val gapPx = with(density) { 6.dp.toPx() }
             val startPx = with(density) { (insets.start + 24.dp).toPx() }
             val bottomPx = with(density) { 16.dp.toPx() }
             val seconds = rememberPlayedSeconds(position)
+            val displayMs = if (scrubFraction >= 0f) {
+                (scrubFraction * duration.coerceAtLeast(1L)).roundToLong()
+            } else {
+                seconds * 1_000L
+            }
             Text(
-                text = makeTimeString(seconds * 1_000L),
+                text = makeTimeString(displayMs),
                 color = tones.ink,
                 style = timeStyle,
                 maxLines = 1,

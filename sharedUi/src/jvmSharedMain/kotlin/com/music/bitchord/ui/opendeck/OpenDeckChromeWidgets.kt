@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,8 +51,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -60,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.music.bitchord.data.appearance.DeckColorContrast
 import com.music.bitchord.data.appearance.DeckSkin
 import com.music.bitchord.ui.components.menuAnchor
 
@@ -390,7 +395,7 @@ internal fun DeckPositionScrubberRule(
     )
 }
 
-/** Engraved double-hairline separator; supports dragging/tapping to scrub track progress. */
+/** Tactile hardware fader rail with recessed channel, accent progress fill, and draggable thumb cap. */
 @Composable
 internal fun DeckProgressRule(
     skin: DeckSkin,
@@ -399,73 +404,115 @@ internal fun DeckProgressRule(
     onSeekFraction: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val lineColor = skin.colors.bayBg.toComposeColor().copy(alpha = 0.55f)
+    val bayBg = skin.colors.bayBg.toComposeColor()
+    val panelBg = skin.colors.panelBg.toComposeColor()
+    val isLightChassis = DeckColorContrast.relativeLuminance(skin.colors.panelBg) > 0.45
+    val grooveColor = if (isLightChassis) {
+        lerp(bayBg, Color.Black, 0.28f).copy(alpha = 0.72f)
+    } else {
+        lerp(bayBg, Color.White, 0.16f).copy(alpha = 0.65f)
+    }
+    val grooveRim = if (isLightChassis) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f)
     val activeColor = skin.colors.accent.toComposeColor()
+    val thumbCore = if (isLightChassis) Color.White else Color(0xFFF6F6F8)
+    val haptic = LocalHapticFeedback.current
+    val currentEnabled by rememberUpdatedState(enabled)
+    val currentSeek by rememberUpdatedState(onSeekFraction)
     var draggingFraction by remember { mutableFloatStateOf(-1f) }
-    val shown = if (draggingFraction >= 0f) draggingFraction else progress.coerceIn(0f, 1f)
+    val dragging = draggingFraction >= 0f
+    val shown = if (dragging) draggingFraction.coerceIn(0f, 1f) else progress.coerceIn(0f, 1f)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(14.dp)
-            .then(
-                if (enabled) {
-                    Modifier
-                        .pointerInput(Unit) {
-                            detectTapGestures { offset ->
-                                if (size.width > 0) {
-                                    onSeekFraction((offset.x / size.width).coerceIn(0f, 1f))
-                                }
-                            }
+            .defaultMinSize(minHeight = 26.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    if (currentEnabled && size.width > 0) {
+                        val target = (offset.x / size.width).coerceIn(0f, 1f)
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        currentSeek(target)
+                    }
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        if (currentEnabled && size.width > 0) {
+                            draggingFraction = (offset.x / size.width).coerceIn(0f, 1f)
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
-                        .pointerInput(Unit) {
-                            detectHorizontalDragGestures(
-                                onDragStart = { offset ->
-                                    if (size.width > 0) {
-                                        draggingFraction = (offset.x / size.width).coerceIn(0f, 1f)
-                                    }
-                                },
-                                onHorizontalDrag = { change, _ ->
-                                    if (size.width > 0) {
-                                        draggingFraction = (change.position.x / size.width).coerceIn(0f, 1f)
-                                    }
-                                    change.consume()
-                                },
-                                onDragEnd = {
-                                    if (draggingFraction >= 0f) {
-                                        onSeekFraction(draggingFraction)
-                                    }
-                                    draggingFraction = -1f
-                                },
-                                onDragCancel = { draggingFraction = -1f },
-                            )
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        if (currentEnabled && draggingFraction >= 0f && size.width > 0) {
+                            draggingFraction = (change.position.x / size.width).coerceIn(0f, 1f)
+                            change.consume()
                         }
-                } else {
-                    Modifier
-                },
-            ),
+                    },
+                    onDragEnd = {
+                        if (draggingFraction >= 0f) {
+                            val target = draggingFraction.coerceIn(0f, 1f)
+                            draggingFraction = -1f
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            currentSeek(target)
+                        }
+                    },
+                    onDragCancel = { draggingFraction = -1f },
+                )
+            },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.fillMaxWidth().height(5.dp)) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(16.dp)) {
+            if (size.width <= 0f || size.height <= 0f) return@Canvas
+            val railH = if (dragging) 5.dp.toPx() else 4.dp.toPx()
+            val railTop = (size.height - railH) / 2f
+            val railRadius = CornerRadius(railH / 2f)
+
+            // Recessed groove channel + subtle top highlight rim
             drawRoundRect(
-                color = lineColor,
-                topLeft = Offset.Zero,
-                size = Size(size.width, 1.dp.toPx()),
-                cornerRadius = CornerRadius(1.dp.toPx()),
+                color = grooveColor,
+                topLeft = Offset(0f, railTop),
+                size = Size(size.width, railH),
+                cornerRadius = railRadius,
             )
-            if (shown > 0f) {
+            drawRoundRect(
+                color = grooveRim,
+                topLeft = Offset(0f, railTop + railH - 0.6.dp.toPx()),
+                size = Size(size.width, 0.6.dp.toPx()),
+                cornerRadius = railRadius,
+            )
+
+            // Filled accent progress bar
+            val fillW = (size.width * shown).coerceIn(0f, size.width)
+            if (fillW > 0f) {
                 drawRoundRect(
                     color = activeColor,
-                    topLeft = Offset.Zero,
-                    size = Size(size.width * shown, 1.8.dp.toPx()),
-                    cornerRadius = CornerRadius(1.dp.toPx()),
+                    topLeft = Offset(0f, railTop),
+                    size = Size(fillW, railH),
+                    cornerRadius = railRadius,
                 )
             }
-            drawRoundRect(
-                color = lineColor.copy(alpha = 0.6f),
-                topLeft = Offset(0f, 3.5.dp.toPx()),
-                size = Size(size.width, 1.dp.toPx()),
-                cornerRadius = CornerRadius(1.dp.toPx()),
+
+            // Hardware fader knob / thumb cap
+            val thumbR = if (dragging) 7.dp.toPx() else 5.2.dp.toPx()
+            val thumbX = fillW.coerceIn(thumbR, (size.width - thumbR).coerceAtLeast(thumbR))
+            val center = Offset(thumbX, size.height / 2f)
+            if (dragging) {
+                drawCircle(
+                    color = activeColor.copy(alpha = 0.28f),
+                    radius = thumbR + 3.5.dp.toPx(),
+                    center = center,
+                )
+            }
+            drawCircle(
+                color = activeColor,
+                radius = thumbR,
+                center = center,
+            )
+            drawCircle(
+                color = thumbCore,
+                radius = thumbR * 0.52f,
+                center = center,
             )
         }
     }

@@ -12,6 +12,7 @@ import com.music.bitchord.auth.profileId
 import com.music.bitchord.auth.sessionId
 import com.music.bitchord.auth.adjacentProfile
 import com.music.bitchord.data.AppUpdateChecker
+import com.music.bitchord.data.LikedSongsStore
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
@@ -704,13 +705,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * them ([likeStatuses]) means a tap shows immediately without the library
      * having to be re-fetched, and a later refresh can't undo it.
      */
-    /** Every rating known for this account: the library's, then this session's. */
+    /** Every rating known for this listener: account library, persisted local likes/unlikes, then live session overrides. */
     val likeStatuses: StateFlow<Map<String, LikeStatus>> =
-        combine(_library, LikeState.overrides) { library, overrides ->
+        combine(_library, LikedSongsStore.localRatings, LikeState.overrides) { library, localRatings, overrides ->
             val liked = (library as? UiState.Success)?.data?.likedSongs
                 ?.associate { it.videoId to LikeStatus.LIKE }
                 .orEmpty()
-            liked + overrides
+            liked + localRatings + overrides
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     fun likeStatusOf(videoId: String): LikeStatus =
@@ -719,19 +720,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * Sets (or clears) the thumbs rating on [videoId].
      *
-     * Written to the screen first and rolled back if YouTube refuses. A rating
-     * is a one-tap, low-stakes action taken while a song is playing; waiting
-     * on a round trip before the heart fills reads as the tap not having
-     * registered, and people tap again.
+     * Always persists locally immediately (working without login and offline) and syncs to the
+     * signed-in YouTube Music account either right away or automatically once signed in & online.
      */
-    fun setLike(videoId: String, status: LikeStatus) {
-        if (!requireSignIn()) return
+    fun setLike(videoId: String, status: LikeStatus, song: Song? = null) {
         val previous = likeStatusOf(videoId)
         if (previous == status) return
-        LikeState.set(videoId, status)
+        LikedSongsStore.recordRating(
+            videoId = videoId,
+            status = status,
+            song = song,
+            queueForAccountSync = true,
+        )
+        if (status != LikeStatus.LIKE) dropFromLikedLists(videoId)
+        if (!_signedIn.value) return
         viewModelScope.launch {
             YtMusicRepository.rate(videoId, status).fold(
                 onSuccess = {
+                    LikedSongsStore.markSynced(videoId, status)
                     // Liked Music is now out of date either way.
                     libraryStale = true
                     if (status != LikeStatus.LIKE) dropFromLikedLists(videoId)
@@ -742,7 +748,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     if (unliked) forgetFromLibrary(videoId)
                 },
                 onFailure = {
-                    LikeState.set(videoId, previous)
+                    // Keep the rating in LikedSongsStore.pendingSync; connectivity callback,
+                    // library load, or PlaylistSync will push it once the network is reachable.
                 },
             )
         }
@@ -805,9 +812,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The heart: liked becomes neutral, anything else becomes liked. */
+    fun toggleLike(song: Song) = setLike(
+        song.videoId,
+        if (likeStatusOf(song.videoId) == LikeStatus.LIKE) LikeStatus.INDIFFERENT else LikeStatus.LIKE,
+        song = song,
+    )
+
     fun toggleLike(videoId: String) = setLike(
         videoId,
         if (likeStatusOf(videoId) == LikeStatus.LIKE) LikeStatus.INDIFFERENT else LikeStatus.LIKE,
+        song = null,
     )
 
     /** As [toggleLike], for the thumb-down. */
@@ -1594,6 +1608,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             loadAccount()
             loadPlaylists()
         }
+        viewModelScope.launch {
+            _signedIn.collect { signed ->
+                if (signed) flushPendingLikesAsync()
+            }
+        }
         // Resume or roll back an account switch that died mid-flight.
         recoverPendingAccountTransition()
         viewModelScope.launch {
@@ -2088,7 +2107,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { fetchLibrary(identity) }
     }
 
+    private fun flushPendingLikesAsync() {
+        viewModelScope.launch {
+            val synced = LikedSongsStore.flushPending(
+                canSyncRemote = { _signedIn.value },
+                rateRemote = { videoId, status -> YtMusicRepository.rate(videoId, status) },
+                onUnlikedRemote = { videoId -> forgetFromLibrary(videoId) },
+            )
+            if (synced > 0) {
+                libraryStale = true
+                if (_signedIn.value) {
+                    loadLibrary()
+                    if (AppSettings.downloadLikedSongs.value) {
+                        com.music.bitchord.download.PlaylistSync.checkNow(getApplication())
+                    }
+                }
+            }
+        }
+    }
+
     private suspend fun fetchLibrary(identity: String?) {
+        LikedSongsStore.flushPending(
+            canSyncRemote = { _signedIn.value && identity == listenerKey() },
+            rateRemote = { videoId, status -> YtMusicRepository.rate(videoId, status) },
+            onUnlikedRemote = { videoId -> forgetFromLibrary(videoId) },
+        )
         val next = YtMusicRepository.library().fold(
             onSuccess = { page ->
                 // Liked Music is published with just its first page on the tab;
@@ -3829,6 +3872,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _account.value = null
         likedSyncJob?.cancel()
         LikeState.clear()
+        LikedSongsStore.clearSyncedOnAccountChange()
         _playlistsLoading.value = false
         _playlists.value = emptyList()
         _playlistOwned.value = emptyMap()
@@ -3895,6 +3939,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // them would show the next signed-in user someone else's hearts.
         likedSyncJob?.cancel()
         LikeState.clear()
+        LikedSongsStore.clearSyncedOnAccountChange()
         _playlists.value = emptyList()
         _playlistOwned.value = emptyMap()
         ownershipInFlight.clear()

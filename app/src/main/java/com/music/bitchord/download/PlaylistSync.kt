@@ -26,8 +26,10 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.music.bitchord.R
+import com.music.bitchord.auth.SignedIn
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.LikeState
+import com.music.bitchord.data.LikedSongsStore
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
@@ -86,10 +88,9 @@ object PlaylistSync {
 
     /**
      * How long after a like the quick look waits. Each like restarts it, so a
-     * run of likes is one request rather than one each, and the rating has
-     * reached YouTube by the time its list is read.
+     * run of likes settles into a single batch while still starting promptly.
      */
-    private const val LIKED_SETTLE_SECONDS = 20L
+    private const val LIKED_SETTLE_SECONDS = 2L
 
     /** Between requests for pages and for playlists: none of this is in a hurry. */
     private const val PAUSE_MILLIS = 400L
@@ -124,7 +125,7 @@ object PlaylistSync {
                         // one already on: the catch-up below handles those.
                         val turnedOn = before != null &&
                             ((playlists && !before.first) || (liked && !before.second))
-                        if (turnedOn) checkNow(app)
+                        if (turnedOn) checkNow(app, approved = true)
                     } else if (before != null) {
                         cancel(app)
                     }
@@ -147,9 +148,20 @@ object PlaylistSync {
         }
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
-                if (enabled && catchUpDue(app)) checkNow(app)
+                if (enabled && (catchUpDue(app) || hasUndownloadedLocalLikes())) {
+                    checkNow(app)
+                }
             }
         })
+    }
+
+    private fun hasUndownloadedLocalLikes(): Boolean {
+        if (!AppSettings.downloadLikedSongs.value) return false
+        val saved = Downloads.saved.value
+        val recorded = Downloads.collections.value[YtMusicRepository.LIKED_MUSIC]?.videoIds.orEmpty().toHashSet()
+        return LikedSongsStore.likedSongs.value.any { song ->
+            song.videoId !in saved && song.videoId !in recorded
+        }
     }
 
     /**
@@ -160,7 +172,7 @@ object PlaylistSync {
      */
     fun checkNow(context: Context, approved: Boolean = false) {
         val request = OneTimeWorkRequestBuilder<PlaylistSyncWorker>()
-            .setConstraints(constraints(AppSettings.wifiOnlyDownloads.value))
+            .setConstraints(constraints(AppSettings.wifiOnlyDownloads.value, periodic = false))
             .setInputData(workDataOf(KEY_APPROVED to approved))
             .build()
         val policy = if (approved) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
@@ -168,13 +180,12 @@ object PlaylistSync {
     }
 
     /**
-     * Queues a look at the newest page of Liked Music, where a new like lands,
-     * [LIKED_SETTLE_SECONDS] from now. Replaces one still waiting, so the
-     * wait restarts with every like.
+     * Queues a look at the newest Liked Music tracks, [LIKED_SETTLE_SECONDS] from now.
+     * Replaces one still waiting, so the wait restarts with every like.
      */
     private fun checkLikedSoon(context: Context) {
         val request = OneTimeWorkRequestBuilder<PlaylistSyncWorker>()
-            .setConstraints(constraints(AppSettings.wifiOnlyDownloads.value))
+            .setConstraints(constraints(AppSettings.wifiOnlyDownloads.value, periodic = false))
             .setInitialDelay(LIKED_SETTLE_SECONDS, TimeUnit.SECONDS)
             .setInputData(workDataOf(KEY_LIKED_ONLY to true))
             .build()
@@ -194,7 +205,7 @@ object PlaylistSync {
             TimeUnit.HOURS,
             FLEX_HOURS,
             TimeUnit.HOURS,
-        ).setConstraints(constraints(wifiOnly)).build()
+        ).setConstraints(constraints(wifiOnly, periodic = true)).build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             PERIODIC_WORK,
             if (replace) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP,
@@ -202,9 +213,9 @@ object PlaylistSync {
         )
     }
 
-    private fun constraints(wifiOnly: Boolean): Constraints = Constraints.Builder()
+    private fun constraints(wifiOnly: Boolean, periodic: Boolean): Constraints = Constraints.Builder()
         .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
-        .setRequiresBatteryNotLow(true)
+        .setRequiresBatteryNotLow(periodic)
         .setRequiresStorageNotLow(true)
         .build()
 
@@ -274,16 +285,33 @@ object PlaylistSync {
      */
     private suspend fun checkLiked(context: Context, approved: Boolean, newestOnly: Boolean): Boolean {
         val existing = Downloads.collections.value[YtMusicRepository.LIKED_MUSIC]
-        val listing = if (newestOnly && existing != null) {
-            val page = YtMusicRepository.browseSongs(YtMusicRepository.LIKED_MUSIC).getOrNull()
-                ?: return false
-            Listing(page.songs.distinctBy { it.videoId }, complete = true, cover = page.header?.thumbnailUrl)
+        val signedIn = SignedIn.state(context).value
+        if (signedIn) {
+            LikedSongsStore.flushPending(canSyncRemote = { SignedIn.state(context).value })
+        }
+        val cloudListing = if (!signedIn) {
+            Listing(emptyList(), complete = true)
+        } else if (newestOnly && existing != null) {
+            YtMusicRepository.browseSongs(YtMusicRepository.LIKED_MUSIC).getOrNull()?.let { page ->
+                Listing(page.songs.distinctBy { it.videoId }, complete = true, cover = page.header?.thumbnailUrl)
+            } ?: Listing(emptyList(), complete = false)
         } else {
             readWholePlaylist(
                 first = { YtMusicRepository.browseSongs(YtMusicRepository.LIKED_MUSIC) },
                 more = { YtMusicRepository.moreSongs(it) },
             )
         }
+        val mergedSongs = mergeLikedSongs(
+            cloudSongs = cloudListing.songs,
+            localLiked = LikedSongsStore.likedSongs.value,
+            localRatings = LikedSongsStore.localRatings.value,
+        )
+        val listing = Listing(
+            songs = mergedSongs,
+            complete = cloudListing.complete,
+            cover = cloudListing.cover
+                ?: mergedSongs.firstNotNullOfOrNull { it.thumbnailUrl?.takeIf { url -> url.startsWith("http") } },
+        )
         val record = existing ?: SavedCollection(
             id = YtMusicRepository.LIKED_MUSIC,
             title = context.getString(R.string.auto_liked),
@@ -294,13 +322,29 @@ object PlaylistSync {
             context,
             record,
             listing,
-            approved = approved || existing == null,
+            approved = approved || existing == null || newestOnly,
             create = existing == null,
             // The download following each like is answer enough; a
             // notification for every heart would be noise.
             announce = !newestOnly,
         )
         return listing.complete
+    }
+
+    /**
+     * Merges [localLiked] and [cloudSongs], giving local likes precedence and filtering out
+     * any track explicitly unliked/disliked locally (pending account sync).
+     */
+    internal fun mergeLikedSongs(
+        cloudSongs: List<Song>,
+        localLiked: List<Song>,
+        localRatings: Map<String, LikeStatus>,
+    ): List<Song> {
+        val filteredCloud = cloudSongs.filter { song ->
+            val local = localRatings[song.videoId]
+            local == null || local == LikeStatus.LIKE
+        }
+        return (localLiked + filteredCloud).distinctBy { it.videoId }
     }
 
     /**

@@ -201,6 +201,8 @@ internal object MochyStrings {
     const val SWIPE_DOWN_ANYWHERE = "Swipe down anywhere to close"
     const val SWIPE_DOWN_ANYWHERE_DESC = "Allow closing the player from anywhere instead of just the handle or artwork."
 
+    const val LIKE = "Like"
+    const val LIKED = "Liked"
     const val SHUFFLE = "Shuffle"
     const val REPEAT = "Repeat"
     const val REPEAT_ONE = "Repeat One"

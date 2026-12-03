@@ -24,6 +24,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -64,6 +66,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -99,6 +102,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -107,6 +111,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -159,6 +164,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.roundToLong
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -694,7 +700,7 @@ private fun MusicCoverTile(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            ProgressBarLine(params, { Color.White }, Modifier.fillMaxWidth().height(4.dp))
+            ProgressBarLine(params, { Color.White }, Modifier.fillMaxWidth())
             Spacer(Modifier.height(10.dp))
             Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
                 val scope = rememberCoroutineScope()
@@ -761,7 +767,7 @@ private fun MusicCardTile(
                 }
             }
             Spacer(Modifier.height(14.dp))
-            ProgressBarLine(params, { Color.White }, Modifier.fillMaxWidth().height(4.dp))
+            ProgressBarLine(params, { Color.White }, Modifier.fillMaxWidth())
         }
     }
 }
@@ -901,7 +907,7 @@ private fun BedsideNowPlayingView(
                     Spacer(Modifier.height(titleSize * 0.2f))
                     BasicText(params.song.artist, style = bedsideLabelStyle(titleSize * 0.66f), color = ink.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(titleSize * 0.9f))
-                    ProgressBarLine(params, ink::ink, Modifier.fillMaxWidth().height(4.dp))
+                    ProgressBarLine(params, ink::ink, Modifier.fillMaxWidth())
                     Spacer(Modifier.height(titleSize * 0.9f))
                     Box(Modifier.bedsideChrome(rest)) { TransportCircles(tones, size = 46.dp, spacing = 16.dp) }
                 }
@@ -919,7 +925,7 @@ private fun BedsideNowPlayingView(
                 Spacer(Modifier.height(titleSize * 0.2f))
                 BasicText(params.song.artist, style = bedsideLabelStyle(titleSize * 0.66f), color = ink.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(titleSize * 0.9f))
-                ProgressBarLine(params, ink::ink, Modifier.fillMaxWidth().height(4.dp))
+                ProgressBarLine(params, ink::ink, Modifier.fillMaxWidth())
                 Spacer(Modifier.height(titleSize * 0.9f))
                 Box(Modifier.bedsideChrome(rest)) { TransportCircles(tones, size = 46.dp, spacing = 16.dp) }
             }
@@ -930,15 +936,79 @@ private fun BedsideNowPlayingView(
 @Composable
 private fun ProgressBarLine(params: ModernPlayerParams, color: () -> Color, modifier: Modifier) {
     val position = rememberLivePosition(animated = true)
+    val haptic = LocalHapticFeedback.current
     val duration = params.durationMs.coerceAtLeast(1L)
+    val enabled = !params.controlsLocked && params.durationMs > 0L
+    val currentEnabled by rememberUpdatedState(enabled)
+    val currentDuration by rememberUpdatedState(duration)
+    val currentOnSeekMs by rememberUpdatedState(params.onSeekMs)
+    var draggingFraction by remember { mutableFloatStateOf(-1f) }
+
     Spacer(
-        modifier.drawBehind {
-            val ink = color()
-            val radius = CornerRadius(size.height / 2f)
-            drawRoundRect(ink.copy(alpha = 0.22f), size = size, cornerRadius = radius)
-            val frac = (position.positionMs().toFloat() / duration).coerceIn(0f, 1f)
-            drawRoundRect(ink, size = Size(size.width * frac, size.height), cornerRadius = radius)
-        },
+        modifier
+            .defaultMinSize(minHeight = 28.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    if (!currentEnabled || size.width <= 0) return@detectTapGestures
+                    val frac = (offset.x / size.width).coerceIn(0f, 1f)
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    currentOnSeekMs((frac * currentDuration).roundToLong())
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        if (!currentEnabled || size.width <= 0) return@detectHorizontalDragGestures
+                        draggingFraction = (offset.x / size.width).coerceIn(0f, 1f)
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        if (draggingFraction >= 0f && size.width > 0) {
+                            draggingFraction = (change.position.x / size.width).coerceIn(0f, 1f)
+                            change.consume()
+                        }
+                    },
+                    onDragEnd = {
+                        if (draggingFraction >= 0f) {
+                            val target = (draggingFraction * currentDuration).roundToLong()
+                            draggingFraction = -1f
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            currentOnSeekMs(target)
+                        }
+                    },
+                    onDragCancel = { draggingFraction = -1f },
+                )
+            }
+            .drawBehind {
+                if (size.width <= 0f || size.height <= 0f) return@drawBehind
+                val ink = color()
+                val dragging = draggingFraction >= 0f
+                val trackH = if (dragging) 6.dp.toPx() else 4.dp.toPx()
+                val top = (size.height - trackH) / 2f
+                val radius = CornerRadius(trackH / 2f)
+                drawRoundRect(
+                    color = ink.copy(alpha = 0.22f),
+                    topLeft = Offset(0f, top),
+                    size = Size(size.width, trackH),
+                    cornerRadius = radius,
+                )
+                val frac = if (dragging) draggingFraction.coerceIn(0f, 1f) else (position.positionMs().toFloat() / duration).coerceIn(0f, 1f)
+                val fillW = (size.width * frac).coerceIn(0f, size.width)
+                if (fillW > 0f) {
+                    drawRoundRect(
+                        color = ink,
+                        topLeft = Offset(0f, top),
+                        size = Size(fillW, trackH),
+                        cornerRadius = radius,
+                    )
+                }
+                val thumbR = if (dragging) 7.dp.toPx() else 4.5.dp.toPx()
+                drawCircle(
+                    color = ink,
+                    radius = thumbR,
+                    center = Offset(fillW.coerceIn(thumbR, (size.width - thumbR).coerceAtLeast(thumbR)), size.height / 2f),
+                )
+            },
     )
 }
 

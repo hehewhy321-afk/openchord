@@ -14,7 +14,9 @@ import android.widget.Toast
 import android.os.Bundle
 import android.os.Handler
 import android.os.SystemClock
+import com.music.bitchord.data.LikedSongsStore
 import com.music.bitchord.data.TelemetryProvenance
+import com.music.bitchord.data.isDeviceOnlyFile
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import android.util.Log
@@ -2289,16 +2291,17 @@ class PlaybackService : MediaLibraryService() {
      * against, unless it is a local file or a download, which is liked into the
      * device's own Liked playlist instead (see [OfflinePlaylists]).
      */
-    private fun canLike(item: MediaItem?): Boolean =
-        item != null && (item.toSong().localUri != null || SignedIn.state(this).value)
+    private fun canLike(item: MediaItem?): Boolean = item != null
 
-    /** Whether [item] is liked, by whichever of the two records owns it. */
+    /** Whether [item] is liked, combining device playlists, persisted local ratings, and live session state. */
     private fun isLiked(item: MediaItem?): Boolean {
         val song = item?.toSong() ?: return false
-        return if (song.localUri != null) {
+        return if (song.isDeviceOnlyFile) {
             OfflinePlaylists.isLiked(song)
         } else {
-            LikeState.overrides.value[song.videoId] == LikeStatus.LIKE
+            LikeState.overrides.value[song.videoId] == LikeStatus.LIKE ||
+                LikedSongsStore.localRatingOf(song.videoId) == LikeStatus.LIKE ||
+                (song.localUri != null && OfflinePlaylists.isLiked(song))
         }
     }
 
@@ -4164,25 +4167,39 @@ class PlaybackService : MediaLibraryService() {
         exoPlayer.addMediaItems(restored)
     }
 
-    private fun toggleFavoriteFromNotification(videoId: String) {
+    private fun toggleFavoriteFromNotification(song: Song) {
+        val videoId = song.videoId
         favoriteActionJob?.cancel()
-        val previous = LikeState.overrides.value[videoId] ?: LikeStatus.INDIFFERENT
+        val previous = LikeState.overrides.value[videoId]
+            ?: LikedSongsStore.localRatingOf(videoId)
+            ?: LikeStatus.INDIFFERENT
         val target = if (previous == LikeStatus.LIKE) {
             LikeStatus.INDIFFERENT
         } else {
             LikeStatus.LIKE
         }
 
-        // Match the player UI: update both surfaces immediately, then reconcile
-        // the optimistic state with YouTube in the background.
-        LikeState.set(videoId, target)
+        // Persist locally immediately (even when signed out or offline) and sync to
+        // YouTube when signed in + online without rolling back offline likes.
+        LikedSongsStore.recordRating(
+            videoId = videoId,
+            status = target,
+            song = song,
+            queueForAccountSync = true,
+        )
+        if (target != LikeStatus.LIKE && song.localUri != null && OfflinePlaylists.isLiked(song)) {
+            OfflinePlaylists.toggleLike(song)
+        }
         refreshCustomLayouts()
+        publishWidgetState()
+        if (!SignedIn.state(this).value) return
         favoriteActionJob = scope.launch {
             YtMusicRepository.rate(videoId, target)
+                .onSuccess {
+                    LikedSongsStore.markSynced(videoId, target)
+                }
                 .onFailure {
-                    LikeState.set(videoId, previous)
-                    refreshCustomLayouts()
-                    TrackLog.w("BitChord", "notification favorite failed: ${it.message}", about = videoId)
+                    TrackLog.w("BitChord", "notification favorite queued offline: ${it.message}", about = videoId)
                 }
         }
     }
@@ -7042,8 +7059,10 @@ class PlaybackService : MediaLibraryService() {
         // started from the widget or a restart has none until something seeds
         // it. Unknown is not "not liked", so keep what was last published for
         // this same track rather than emptying a heart that was right.
-        val liked = (if (song.localUri != null) OfflinePlaylists.isLiked(song) else null)
+        val liked = (if (song.isDeviceOnlyFile) OfflinePlaylists.isLiked(song) else null)
             ?: LikeState.overrides.value[song.videoId]?.let { it == LikeStatus.LIKE }
+            ?: LikedSongsStore.localRatingOf(song.videoId)?.let { it == LikeStatus.LIKE }
+            ?: (if (song.localUri != null && OfflinePlaylists.isLiked(song)) true else null)
             ?: MediaWidgetSnapshot.load(this).takeIf { it.mediaId == song.videoId }?.isLiked
             ?: false
         val reported: Player = mediaSession?.player ?: exoPlayer
@@ -9649,12 +9668,10 @@ class PlaybackService : MediaLibraryService() {
                     ?.takeIf(::canLike)
                     ?.let { item ->
                         val song = item.toSong()
-                        if (song.localUri != null) {
-                            // On the device and nowhere else: nothing to
-                            // reconcile, and the button follows [OfflinePlaylists.liked].
+                        if (song.isDeviceOnlyFile) {
                             OfflinePlaylists.toggleLike(song)
                         } else {
-                            toggleFavoriteFromNotification(item.mediaId)
+                            toggleFavoriteFromNotification(song)
                         }
                     }
                 else -> return Futures.immediateFuture(

@@ -1,6 +1,8 @@
 package com.music.bitchord
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
 import androidx.annotation.OptIn
 import androidx.compose.ui.ComposeUiFlags
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -17,7 +19,9 @@ import coil3.svg.SvgDecoder
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import okhttp3.OkHttpClient
 import com.music.bitchord.auth.AuthStore
+import com.music.bitchord.auth.SignedIn
 import com.music.bitchord.data.DebugLog
+import com.music.bitchord.data.LikedSongsStore
 import com.music.bitchord.data.YouTubeThumbnailFallback
 import com.music.bitchord.data.lyrics.LyricsTranslation
 import androidx.appcompat.app.AppCompatDelegate
@@ -221,11 +225,15 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             }
         }
         recordInit.join()
+        // Persistent local likes and offline-to-account sync queue: must be loaded
+        // before PlaylistSync reads liked songs and before UI/service seed hearts.
+        LikedSongsStore.init(this)
         // Deliberately still on the main thread: init registers a lifecycle
         // observer, and Android refuses addObserver off it. The join above is
         // what lets it read a record that is already loaded rather than racing
         // the decode.
         PlaylistSync.init(this)
+        registerLikedSyncNetworkCallback()
         // Before anything could run a scheduled backup: its worker reads the
         // account and the schedule this loads.
         com.music.bitchord.data.backup.DriveBackup.init(this)
@@ -249,6 +257,24 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // waiting for the next play to trigger a flush. Off the joined thread:
         // a service that is slow to answer must not delay the first frame.
         ScrobbleRetry.flushAsync()
+    }
+
+    private fun registerLikedSyncNetworkCallback() {
+        runCatching {
+            val connectivity = getSystemService(ConnectivityManager::class.java) ?: return
+            connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    CoroutineScope(Dispatchers.IO).launch {
+                        val synced = LikedSongsStore.flushPending(
+                            canSyncRemote = { SignedIn.state(this@BitChordApplication).value },
+                        )
+                        if (synced > 0 && AppSettings.downloadLikedSongs.value) {
+                            PlaylistSync.checkNow(this@BitChordApplication)
+                        }
+                    }
+                }
+            })
+        }
     }
 
     /**

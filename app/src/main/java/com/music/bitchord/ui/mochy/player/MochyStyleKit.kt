@@ -367,16 +367,24 @@ internal fun BoxScope.StyleMenu(
                 .drawBehind { drawRect(Color.Black.copy(alpha = ChevronMenuDim * reveal.value.coerceIn(0f, 1f))) }
                 .pointerInput(Unit) { detectTapGestures { onOpenChange(false) } },
         )
-        val shuffleAndRepeat = if (params != null) listOf(
-            MenuItem(MochyStrings.SHUFFLE, R.drawable.mochy_shuffle, active = params.shuffleEnabled) {
-                params.onToggleShuffle()
-            },
-            MenuItem(
-                label = if (params.repeatMode == 1) MochyStrings.REPEAT_ONE else MochyStrings.REPEAT,
-                icon = if (params.repeatMode == 1) R.drawable.mochy_repeat_one else R.drawable.mochy_repeat,
-                active = params.repeatMode != 0,
-            ) { params.onCycleRepeat() },
-        ) else emptyList()
+        val shuffleAndRepeat = if (params != null) {
+            val liked = params.likeStatus?.name == "LIKE"
+            listOf(
+                MenuItem(
+                    label = if (liked) MochyStrings.LIKED else MochyStrings.LIKE,
+                    icon = if (liked) R.drawable.mochy_heart else R.drawable.mochy_heart_unfill,
+                    active = liked,
+                ) { params.onToggleLike() },
+                MenuItem(MochyStrings.SHUFFLE, R.drawable.mochy_shuffle, active = params.shuffleEnabled) {
+                    params.onToggleShuffle()
+                },
+                MenuItem(
+                    label = if (params.repeatMode == 1) MochyStrings.REPEAT_ONE else MochyStrings.REPEAT,
+                    icon = if (params.repeatMode == 1) R.drawable.mochy_repeat_one else R.drawable.mochy_repeat,
+                    active = params.repeatMode != 0,
+                ) { params.onCycleRepeat() },
+            )
+        } else emptyList()
 
         val rows = listOfNotNull(
             actions.onLyrics?.let { openFn -> MenuItem(MochyStrings.LYRICS, R.drawable.mochy_lyrics) { onOpenChange(false); openFn() } },

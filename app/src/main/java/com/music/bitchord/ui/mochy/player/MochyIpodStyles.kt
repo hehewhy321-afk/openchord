@@ -26,6 +26,7 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerId
@@ -134,6 +135,8 @@ import com.music.bitchord.ui.mochy.rememberLivePosition
 import com.music.bitchord.ui.mochy.rememberPlayedSeconds
 import com.music.bitchord.ui.mochy.vibrator
 import com.music.bitchord.ui.player.styles.ModernPlayerParams
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -869,7 +872,7 @@ private fun IpodNowPlayingView(
             targetState = session.bar == IpodBar.VOLUME,
             animationSpec = tween(160),
             label = "ipodBar",
-            modifier = Modifier.offset(y = scale.content - scale.dp(45f)).fillMaxWidth().height(scale.dp(30f)),
+            modifier = Modifier.offset(y = scale.content - scale.dp(48f)).fillMaxWidth().height(scale.dp(36f)),
         ) { volumeShown ->
             if (volumeShown) {
                 Box(Modifier.fillMaxSize()) {
@@ -881,27 +884,81 @@ private fun IpodNowPlayingView(
                     }
                 }
             } else {
+                val haptic = LocalHapticFeedback.current
                 val playedSec = rememberPlayedSeconds(position)
                 val shownMs = if (session.scrubMs >= 0L) session.scrubMs else playedSec * 1000L
                 val scrubbing = session.bar == IpodBar.SCRUB
+                val enabled = !params.controlsLocked && params.durationMs > 0L
+                val currentEnabled by rememberUpdatedState(enabled)
+                val currentDuration by rememberUpdatedState(duration)
+                val currentSeekMs by rememberUpdatedState(params.onSeekMs)
                 Box(Modifier.fillMaxSize()) {
                     Text(ipodClock(shownMs), fontFamily = mochyFontFamily(), color = screen.ink, fontSize = scale.sp(16f), fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterStart).padding(start = scale.dp(24f)))
-                    Canvas(Modifier.align(Alignment.CenterStart).padding(start = scale.dp(101f)).size(scale.dp(268f), scale.dp(24f)).graphicsLayer()) {
-                        val ms = if (session.scrubMs >= 0L) session.scrubMs else position.positionMs()
-                        val fraction = (ms.toFloat() / duration).coerceIn(0f, 1f)
-                        drawRect(screen.track)
-                        drawRect(screen.trackLine, style = Stroke(1f))
-                        val w = size.width * fraction
-                        if (w > 0f) clipRect(right = w) { drawRect(IpodFillBrush) }
-                        if (scrubbing) {
-                            val x = size.width * fraction
-                            val half = size.height * 0.5f
-                            val cy = size.height / 2f
-                            val path = Path().apply {
-                                moveTo(x, cy - half); lineTo(x + half * 0.75f, cy); lineTo(x, cy + half); lineTo(x - half * 0.75f, cy); close()
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = scale.dp(101f))
+                            .size(scale.dp(268f), scale.dp(34f))
+                            .pointerInput(Unit) {
+                                detectTapGestures { offset ->
+                                    if (!currentEnabled || size.width <= 0) return@detectTapGestures
+                                    val frac = (offset.x / size.width).coerceIn(0f, 1f)
+                                    val target = (frac * currentDuration).toLong().coerceIn(0L, currentDuration)
+                                    session.bar = IpodBar.SCRUB
+                                    session.touchedAt = SystemClock.uptimeMillis()
+                                    session.scrubMs = -1L
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    currentSeekMs(target)
+                                }
                             }
-                            drawPath(path, IpodDiamondBrush)
-                            drawPath(path, Color(0xFF2873BA), style = Stroke(1.2f))
+                            .pointerInput(Unit) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { offset ->
+                                        if (!currentEnabled || size.width <= 0) return@detectHorizontalDragGestures
+                                        val frac = (offset.x / size.width).coerceIn(0f, 1f)
+                                        session.bar = IpodBar.SCRUB
+                                        session.touchedAt = SystemClock.uptimeMillis()
+                                        session.scrubMs = (frac * currentDuration).toLong().coerceIn(0L, currentDuration)
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    },
+                                    onHorizontalDrag = { change, _ ->
+                                        if (!currentEnabled || size.width <= 0) return@detectHorizontalDragGestures
+                                        val frac = (change.position.x / size.width).coerceIn(0f, 1f)
+                                        session.touchedAt = SystemClock.uptimeMillis()
+                                        session.scrubMs = (frac * currentDuration).toLong().coerceIn(0L, currentDuration)
+                                        change.consume()
+                                    },
+                                    onDragEnd = {
+                                        if (session.scrubMs >= 0L) {
+                                            val target = session.scrubMs
+                                            session.scrubMs = -1L
+                                            session.touchedAt = SystemClock.uptimeMillis()
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            currentSeekMs(target)
+                                        }
+                                    },
+                                    onDragCancel = { session.scrubMs = -1L },
+                                )
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(Modifier.fillMaxWidth().height(scale.dp(24f)).graphicsLayer()) {
+                            val ms = if (session.scrubMs >= 0L) session.scrubMs else position.positionMs()
+                            val fraction = (ms.toFloat() / duration).coerceIn(0f, 1f)
+                            drawRect(screen.track)
+                            drawRect(screen.trackLine, style = Stroke(1f))
+                            val w = size.width * fraction
+                            if (w > 0f) clipRect(right = w) { drawRect(IpodFillBrush) }
+                            if (scrubbing || session.scrubMs >= 0L) {
+                                val x = size.width * fraction
+                                val half = size.height * 0.5f
+                                val cy = size.height / 2f
+                                val path = Path().apply {
+                                    moveTo(x, cy - half); lineTo(x + half * 0.75f, cy); lineTo(x, cy + half); lineTo(x - half * 0.75f, cy); close()
+                                }
+                                drawPath(path, IpodDiamondBrush)
+                                drawPath(path, Color(0xFF2873BA), style = Stroke(1.2f))
+                            }
                         }
                     }
                     Text("-" + ipodClock((duration - shownMs).coerceAtLeast(0L)), fontFamily = mochyFontFamily(), color = screen.ink, fontSize = scale.sp(16f), fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterEnd).padding(end = scale.dp(24f)))

@@ -1,6 +1,7 @@
 package com.music.bitchord
 
 import android.Manifest
+import com.music.bitchord.data.isDeviceOnlyFile
 import com.music.bitchord.data.appearance.SongSwipeAction
 import com.music.bitchord.ui.components.LocalAnimationSpeed
 import com.music.bitchord.ui.components.LocalBlurQuality
@@ -1058,12 +1059,31 @@ private fun BitChordApp(
     val likeStatusOf: (Song) -> LikeStatus = { song ->
         val uri = song.localUri
         when {
-            uri != null -> if (uri in offlineLiked) LikeStatus.LIKE else LikeStatus.INDIFFERENT
-            else -> likeStatuses[song.videoId] ?: LikeStatus.INDIFFERENT
+            song.isDeviceOnlyFile -> if (uri in offlineLiked) LikeStatus.LIKE else LikeStatus.INDIFFERENT
+            else -> {
+                val status = likeStatuses[song.videoId]
+                when {
+                    status != null && status != LikeStatus.INDIFFERENT -> status
+                    status == null && uri != null && uri in offlineLiked -> LikeStatus.LIKE
+                    else -> LikeStatus.INDIFFERENT
+                }
+            }
         }
     }
     val toggleLikeOf: (Song) -> Unit = { song ->
-        if (song.localUri != null) OfflinePlaylists.toggleLike(song) else viewModel.toggleLike(song.videoId)
+        if (song.isDeviceOnlyFile) {
+            OfflinePlaylists.toggleLike(song)
+        } else {
+            val wasLiked = likeStatusOf(song) == LikeStatus.LIKE
+            if (wasLiked && song.localUri != null && OfflinePlaylists.isLiked(song)) {
+                OfflinePlaylists.toggleLike(song)
+            }
+            viewModel.setLike(
+                song.videoId,
+                if (wasLiked) LikeStatus.INDIFFERENT else LikeStatus.LIKE,
+                song = song,
+            )
+        }
     }
     // Which tracks are being held on YouTube's own upload, so the player's menu
     // offers the way back out of a revert rather than the revert again.
