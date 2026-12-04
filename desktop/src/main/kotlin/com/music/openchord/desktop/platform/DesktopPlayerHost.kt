@@ -1,0 +1,244 @@
+package com.music.openchord.desktop.platform
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.data.canvas.CanvasArtwork
+import com.music.bitchord.data.lyrics.LyricLine
+import com.music.bitchord.data.lyrics.LyricsTranslation
+import com.music.bitchord.data.model.Song
+import com.music.bitchord.ui.player.AudioOutputDevice
+import com.music.bitchord.ui.player.AudioOutputKind
+import com.music.bitchord.ui.player.CanvasVideoSpec
+import com.music.bitchord.ui.player.LyricsRomanizationResult
+import com.music.bitchord.ui.player.LyricsTranslationResult
+import com.music.bitchord.ui.player.OutputFormatUi
+import com.music.bitchord.ui.player.PartyUi
+import com.music.bitchord.ui.player.PlayerHost
+import com.music.bitchord.ui.player.PlayerSettingsSource
+import com.music.bitchord.ui.player.SystemVolume
+import com.music.openchord.desktop.audio.AudioDeviceInfo
+import com.music.openchord.desktop.audio.MpvAudioEngine
+import dev.chrisbanes.haze.HazeState
+import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/**
+ * Desktop implementation of [PlayerHost], bridging `:sharedUi` player infrastructure
+ * to [DesktopSettingsStore], [MpvAudioEngine], and [LyricsTranslation].
+ */
+class DesktopPlayerHost(
+    settings: DesktopSettingsStore,
+    private val engine: MpvAudioEngine,
+    private val onBannerMessage: (String) -> Unit = {},
+    externalScope: CoroutineScope? = null,
+) : PlayerHost {
+
+    private val scope: CoroutineScope = externalScope ?: CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override val settings: PlayerSettingsSource = settings
+
+    private val selectedDeviceName = MutableStateFlow<String?>(null)
+
+    override val volume: SystemVolume = DesktopSystemVolume(
+        settingsStore = settings,
+        engine = engine,
+        scope = scope,
+    )
+
+    override val outputFormat: StateFlow<OutputFormatUi> =
+        engine.activeSampleRateHz
+            .map(::formatOutputUi)
+            .stateIn(
+                scope = scope,
+                started = SharingStarted.Eagerly,
+                initialValue = formatOutputUi(engine.activeSampleRateHz.value),
+            )
+
+    override val party: StateFlow<PartyUi> = MutableStateFlow(PartyUi()).asStateFlow()
+
+    override val musicVideoSupported: Boolean get() = false
+
+    override val lyricsShareAvailable: Boolean get() = false
+
+    override fun cachedCanvas(song: Song): CanvasArtwork? = null
+
+    override suspend fun canvasFor(song: Song): CanvasArtwork? = null
+
+    @Composable
+    override fun CanvasVideo(spec: CanvasVideoSpec, modifier: androidx.compose.ui.Modifier) = Unit
+
+    @Composable
+    override fun rememberRemoteArtworkUrl(song: Song?): String? = song?.thumbnailUrl
+
+    @Composable
+    override fun rememberAudioOutputs(): List<AudioOutputDevice> {
+        val rawDevices by engine.devices.collectAsStateWithLifecycle()
+        val activeName by selectedDeviceName.collectAsStateWithLifecycle()
+        return mapAudioOutputs(rawDevices, activeName)
+    }
+
+    /** Returns the current mapped audio outputs for non-Composable callers and tests. */
+    fun currentAudioOutputs(): List<AudioOutputDevice> =
+        mapAudioOutputs(engine.devices.value, selectedDeviceName.value)
+
+    @Composable
+    override fun rememberOutputPicker(onOpen: () -> Unit): () -> Unit = onOpen
+
+    override fun selectAudioOutput(id: Int?) {
+        val mapped = currentAudioOutputs()
+        val chosen = if (id == null) {
+            null
+        } else {
+            val index = mapped.indexOfFirst { it.id == id }
+            engine.devices.value.getOrNull(index)
+        }
+        val targetName = chosen?.name ?: "auto"
+        selectedDeviceName.value = targetName
+        engine.selectAudioDevice(targetName)
+    }
+
+    override suspend fun translateLyrics(
+        trackId: String,
+        lines: List<LyricLine>,
+        targetLanguageTag: String,
+    ): LyricsTranslationResult =
+        when (val result = LyricsTranslation.translate(trackId, lines, targetLanguageTag)) {
+            is LyricsTranslation.Result.Translated -> LyricsTranslationResult.Translated(result.lines)
+            is LyricsTranslation.Result.SameLanguage -> LyricsTranslationResult.SameLanguage(result.language)
+            LyricsTranslation.Result.Unavailable -> LyricsTranslationResult.Unavailable
+        }
+
+    override suspend fun romanizeLyrics(
+        trackId: String,
+        lines: List<LyricLine>,
+        targetLanguageTag: String,
+    ): LyricsRomanizationResult =
+        when (val result = LyricsTranslation.romanize(trackId, lines, targetLanguageTag)) {
+            is LyricsTranslation.RomanizationResult.Romanized -> LyricsRomanizationResult.Romanized(result.lines)
+            LyricsTranslation.RomanizationResult.AlreadyRomanized -> LyricsRomanizationResult.AlreadyRomanized
+            LyricsTranslation.RomanizationResult.Unavailable -> LyricsRomanizationResult.Unavailable
+        }
+
+    override fun showMessage(message: String) {
+        onBannerMessage(message)
+    }
+
+    @Composable
+    override fun AudioPipelineDialog(hazeState: HazeState, isPlaying: Boolean, onDismiss: () -> Unit) {
+        val format by outputFormat.collectAsStateWithLifecycle()
+        val activeOutput = rememberAudioOutputs().firstOrNull { it.isActive }
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Desktop Audio Pipeline") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Engine: mpv JSON-IPC",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = "Output: ${activeOutput?.name?.ifBlank { null } ?: "System Default"}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = "Format: ${format.summary.ifBlank { if (isPlaying) "PCM" else "Idle" }}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onDismiss) {
+                    Text("Close")
+                }
+            },
+        )
+    }
+
+    private fun mapAudioOutputs(
+        devices: List<AudioDeviceInfo>,
+        activeName: String?,
+    ): List<AudioOutputDevice> {
+        if (devices.isEmpty()) return emptyList()
+        val effectiveActive = activeName?.takeIf { candidate -> devices.any { it.name == candidate } }
+            ?: devices.first().name
+        return devices.mapIndexed { index, info ->
+            val label = info.description.ifBlank { info.name }
+            AudioOutputDevice(
+                id = stableIdFor(index, info.name),
+                name = label,
+                kind = inferKind(info),
+                isActive = info.name == effectiveActive,
+            )
+        }
+    }
+
+    private fun stableIdFor(index: Int, name: String): Int =
+        ((name.hashCode() and 0x7FFF_0000) or (index and 0xFFFF)).coerceAtLeast(1)
+
+    private fun inferKind(info: AudioDeviceInfo): AudioOutputKind {
+        val haystack = "${info.name} ${info.description}".lowercase(Locale.ROOT)
+        return when {
+            "bluetooth" in haystack || "bluez" in haystack -> AudioOutputKind.BLUETOOTH
+            "usb" in haystack || "dac" in haystack -> AudioOutputKind.USB
+            "hdmi" in haystack || "displayport" in haystack -> AudioOutputKind.HDMI
+            "headphone" in haystack || "analog" in haystack || "jack" in haystack -> AudioOutputKind.WIRED
+            else -> AudioOutputKind.OTHER
+        }
+    }
+
+    private fun formatOutputUi(sampleRateHz: Int?): OutputFormatUi {
+        val rate = sampleRateHz?.takeIf { it > 0 } ?: return OutputFormatUi()
+        val kHz = "%.1f".format(Locale.ROOT, rate / 1000f).removeSuffix(".0")
+        return OutputFormatUi(
+            summary = "PCM · $kHz kHz",
+            bitPerfect = false,
+            dacLimited = false,
+        )
+    }
+
+    private class DesktopSystemVolume(
+        private val settingsStore: DesktopSettingsStore,
+        private val engine: MpvAudioEngine,
+        scope: CoroutineScope,
+    ) : SystemVolume {
+        private val _level = MutableStateFlow(settingsStore.desktopVolume.value)
+        override val level: StateFlow<Float> = _level.asStateFlow()
+
+        init {
+            engine.setVolume(_level.value)
+            scope.launch {
+                engine.state.map { it.volume }.collect { engineVol ->
+                    _level.value = engineVol
+                }
+            }
+        }
+
+        override fun set(level: Float) {
+            val clamped = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f
+            _level.value = clamped
+            engine.setVolume(clamped)
+            settingsStore.setDesktopVolume(clamped)
+        }
+
+        override fun refresh() {
+            _level.value = engine.state.value.volume
+        }
+    }
+}
