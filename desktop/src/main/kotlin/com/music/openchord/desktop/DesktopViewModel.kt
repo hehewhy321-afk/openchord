@@ -2,11 +2,22 @@ package com.music.openchord.desktop
 
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.innertube.Innertube
 import com.music.bitchord.data.innertube.InnertubeParser
 import com.music.bitchord.data.innertube.StreamResolver
+import com.music.bitchord.data.lyrics.LyricLine
+import com.music.bitchord.data.lyrics.LyricsSource
+import com.music.bitchord.data.model.Account
+import com.music.bitchord.data.model.ArtistPage
+import com.music.bitchord.data.model.BrowseItem
+import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.HomeFeed
 import com.music.bitchord.data.model.HomeShelf
+import com.music.bitchord.data.model.KeyedMix
+import com.music.bitchord.data.model.LibraryPage
 import com.music.bitchord.data.model.LikeStatus
+import com.music.bitchord.data.model.MoodGenre
+import com.music.bitchord.data.model.MoodGenreSection
 import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchHistoryEntity
@@ -15,13 +26,23 @@ import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.withoutRepeatsOf
+import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.playback.QueueWindow
+import com.music.bitchord.ui.LyricsProviderState
 import com.music.bitchord.ui.player.RepeatModes
 import com.music.openchord.desktop.audio.MpvAudioEngine
 import com.music.openchord.desktop.audio.PlaybackStateSnapshot
+import com.music.openchord.desktop.auth.DesktopAccountSession
+import com.music.openchord.desktop.auth.DesktopAuthStore
+import com.music.openchord.desktop.auth.hasRequiredYoutubeAuthCookies
+import com.music.openchord.desktop.auth.normalizeCookieHeader
+import com.music.openchord.desktop.media.DesktopLyricsController
+import com.music.openchord.desktop.media.LocalAudioScanner
 import com.music.openchord.desktop.platform.DesktopSettingsStore
+import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -40,13 +61,36 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/** Top-level navigation destinations in the Milestone 1 desktop shell. */
+/** Top-level navigation destinations in the desktop shell. */
 enum class DesktopTab {
     HOME,
+    EXPLORE,
+    MIXES,
+    LIBRARY,
     SEARCH,
+    LOCAL,
 }
+
+/** Detail page entry pushed onto [DesktopViewModel.detailStack]. */
+data class DesktopDetailPage(
+    val browseId: String,
+    val title: String,
+    val subtitle: String? = null,
+    val thumbnailUrl: String? = null,
+    val songs: UiState<List<Song>> = UiState.Loading,
+    val type: BrowseType = BrowseType.OTHER,
+    val continuation: String? = null,
+    val sections: List<HomeShelf> = emptyList(),
+    val description: String? = null,
+    val loadingMore: Boolean = false,
+    val moodParams: String? = null,
+    val moodShelves: UiState<List<HomeShelf>>? = null,
+    val gridItems: List<ShelfItem>? = null,
+)
 
 /** Resolved playback URL and per-track HTTP headers handed to [MpvAudioEngine]. */
 data class ResolvedStream(
@@ -55,8 +99,9 @@ data class ResolvedStream(
 )
 
 /**
- * Coordinates desktop Home feed, debounced Search, queue playback via [MpvAudioEngine],
- * local [LikeState] toggles, and non-crashing error/banner surfacing.
+ * Coordinates desktop navigation, Home/Explore/Mixes/Library feeds, debounced Search,
+ * detail back-stack, auth/multi-account sessions, local music scanning, lyrics,
+ * queue playback via [MpvAudioEngine], and player expansion/dialogs.
  */
 class DesktopViewModel(
     val settings: DesktopSettingsStore,
@@ -64,7 +109,7 @@ class DesktopViewModel(
     private val fetchHome: suspend () -> Result<HomeFeed> = { YtMusicRepository.home() },
     private val fetchMoreHome: suspend (String) -> Result<HomeFeed> = { token -> YtMusicRepository.moreHome(token) },
     private val fetchSearchPage: suspend (String, SearchFilter) -> Result<YtMusicRepository.SearchPage> = { q, f ->
-        YtMusicRepository.searchPage(q, f, anonymous = true)
+        YtMusicRepository.searchPage(q, f, anonymous = Innertube.cookie == null)
     },
     private val fetchSearchContinuation: suspend (String, SearchFilter) -> Result<YtMusicRepository.SearchPage> = { token, f ->
         YtMusicRepository.searchContinuation(token, f)
@@ -79,6 +124,35 @@ class DesktopViewModel(
     private val searchDebounceMs: Long = DEFAULT_SEARCH_DEBOUNCE_MS,
     externalScope: CoroutineScope? = null,
     autoLoadHome: Boolean = true,
+    val authStore: DesktopAuthStore? = null,
+    val lyricsController: DesktopLyricsController = DesktopLyricsController(settings = settings),
+    private val fetchExplore: suspend () -> Result<List<MoodGenreSection>> = { YtMusicRepository.moodAndGenres() },
+    private val fetchMoodGenreShelves: suspend (String, String?) -> Result<List<HomeShelf>> = { browseId, params ->
+        YtMusicRepository.moodGenreShelves(browseId, params)
+    },
+    private val fetchMixes: suspend () -> Result<List<KeyedMix>> = { YtMusicRepository.mixedForYouKeyed() },
+    private val fetchLibrary: suspend () -> Result<LibraryPage> = { YtMusicRepository.library() },
+    private val fetchLibraryPlaylists: suspend () -> Result<List<ShelfItem>> = {
+        YtMusicRepository.libraryPlaylists()
+    },
+    private val fetchAccount: suspend () -> Result<Account> = { YtMusicRepository.account() },
+    private val fetchBrowseSongs: suspend (String) -> Result<YtMusicRepository.SongPage> = { browseId ->
+        YtMusicRepository.browseSongs(browseId)
+    },
+    private val fetchMoreSongs: suspend (String) -> Result<YtMusicRepository.SongPage> = { token ->
+        YtMusicRepository.moreSongs(token)
+    },
+    private val fetchArtistPage: suspend (String) -> Result<ArtistPage> = { browseId ->
+        YtMusicRepository.artistPage(browseId)
+    },
+    private val fetchPlaylistEntries: suspend (String) -> Result<List<Song>> = { browseId ->
+        YtMusicRepository.playlistEntries(browseId)
+    },
+    private val fetchArtistIdByName: suspend (String) -> Result<String?> = { name ->
+        YtMusicRepository.findArtistPageId(name)
+    },
+    private val scanLocalAudio: (List<Path>) -> List<Song> = LocalAudioScanner::scanFolders,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val ownedScope: CoroutineScope? =
         if (externalScope == null) CoroutineScope(SupervisorJob() + Dispatchers.Default) else null
@@ -86,6 +160,21 @@ class DesktopViewModel(
 
     private val _activeTab = MutableStateFlow(DesktopTab.HOME)
     val activeTab: StateFlow<DesktopTab> = _activeTab.asStateFlow()
+
+    // ── Auth & Account ───────────────────────────────────────────────────────
+
+    private val fallbackSignedIn = MutableStateFlow(false)
+    private val fallbackSessions = MutableStateFlow<List<DesktopAccountSession>>(emptyList())
+    private val fallbackActiveSession = MutableStateFlow<DesktopAccountSession?>(null)
+
+    val signedIn: StateFlow<Boolean> = authStore?.signedIn ?: fallbackSignedIn.asStateFlow()
+    val accountSessions: StateFlow<List<DesktopAccountSession>> =
+        authStore?.sessions ?: fallbackSessions.asStateFlow()
+    val activeSession: StateFlow<DesktopAccountSession?> =
+        authStore?.activeSession ?: fallbackActiveSession.asStateFlow()
+
+    private val _account = MutableStateFlow<Account?>(null)
+    val account: StateFlow<Account?> = _account.asStateFlow()
 
     // ── Home ─────────────────────────────────────────────────────────────────
 
@@ -100,6 +189,62 @@ class DesktopViewModel(
 
     private var homeContinuation: String? = null
     private var homeLoadJob: Job? = null
+
+    // ── Explore ──────────────────────────────────────────────────────────────
+
+    private val _exploreState = MutableStateFlow<UiState<List<MoodGenreSection>>>(UiState.Loading)
+    val exploreState: StateFlow<UiState<List<MoodGenreSection>>> = _exploreState.asStateFlow()
+
+    private val _exploreRefreshing = MutableStateFlow(false)
+    val exploreRefreshing: StateFlow<Boolean> = _exploreRefreshing.asStateFlow()
+
+    private var exploreLoadJob: Job? = null
+    private var exploreAttempted = false
+
+    // ── Mixes ────────────────────────────────────────────────────────────────
+
+    private val _mixesState = MutableStateFlow<UiState<List<KeyedMix>>>(UiState.Loading)
+    val mixesState: StateFlow<UiState<List<KeyedMix>>> = _mixesState.asStateFlow()
+
+    private val _mixesRefreshing = MutableStateFlow(false)
+    val mixesRefreshing: StateFlow<Boolean> = _mixesRefreshing.asStateFlow()
+
+    private var mixesLoadJob: Job? = null
+    private var mixesAttempted = false
+
+    // ── Library ──────────────────────────────────────────────────────────────
+
+    private val _libraryState = MutableStateFlow<UiState<LibraryPage>>(UiState.Loading)
+    val libraryState: StateFlow<UiState<LibraryPage>> = _libraryState.asStateFlow()
+
+    private val _libraryPlaylists = MutableStateFlow<List<ShelfItem>>(emptyList())
+    val libraryPlaylists: StateFlow<List<ShelfItem>> = _libraryPlaylists.asStateFlow()
+
+    private val _libraryRefreshing = MutableStateFlow(false)
+    val libraryRefreshing: StateFlow<Boolean> = _libraryRefreshing.asStateFlow()
+
+    private var libraryLoadJob: Job? = null
+    private var libraryAttempted = false
+
+    // ── Local Audio ──────────────────────────────────────────────────────────
+
+    val localFolders: StateFlow<List<String>> = settings.localFolders
+
+    private val _localSongs = MutableStateFlow<List<Song>>(emptyList())
+    val localSongs: StateFlow<List<Song>> = _localSongs.asStateFlow()
+
+    private val _localScanning = MutableStateFlow(false)
+    val localScanning: StateFlow<Boolean> = _localScanning.asStateFlow()
+
+    private var localScanJob: Job? = null
+    private var localAttempted = false
+
+    // ── Detail Stack ─────────────────────────────────────────────────────────
+
+    private val _detailStack = MutableStateFlow<List<DesktopDetailPage>>(emptyList())
+    val detailStack: StateFlow<List<DesktopDetailPage>> = _detailStack.asStateFlow()
+
+    private val detailLoadJobs = LinkedHashMap<String, Job>()
 
     // ── Search ───────────────────────────────────────────────────────────────
 
@@ -131,7 +276,7 @@ class DesktopViewModel(
     private var suggestJob: Job? = null
     private var searchJob: Job? = null
 
-    // ── Queue & Playback ─────────────────────────────────────────────────────
+    // ── Queue, Playback & Lyrics ─────────────────────────────────────────────
 
     private val queueLock = Any()
     private var queueWindow: QueueWindow? = null
@@ -146,12 +291,29 @@ class DesktopViewModel(
     val currentSong: StateFlow<Song?> = _currentSong.asStateFlow()
 
     val playbackState: StateFlow<PlaybackStateSnapshot> = engine.state
+    val playbackPosition: PlaybackPosition = PlaybackPosition()
 
     val mpvMissing: StateFlow<Boolean> = engine.state
         .map { it.mpvMissing }
         .stateIn(scope, SharingStarted.Eagerly, engine.state.value.mpvMissing)
 
     val likedOverrides: StateFlow<Map<String, LikeStatus>> = LikeState.overrides
+
+    val lyrics: StateFlow<List<LyricLine>?> = lyricsController.lyrics
+    val lyricsSource: StateFlow<LyricsSource?> = lyricsController.source
+    val lyricsProviderStates: StateFlow<Map<LyricsSource, LyricsProviderState>> = lyricsController.providerStates
+    val lyricsUnavailable: StateFlow<Boolean> = lyricsController.unavailable
+
+    // ── UI Overlay States ────────────────────────────────────────────────────
+
+    private val _playerExpanded = MutableStateFlow(false)
+    val playerExpanded: StateFlow<Boolean> = _playerExpanded.asStateFlow()
+
+    private val _signInOpen = MutableStateFlow(false)
+    val signInOpen: StateFlow<Boolean> = _signInOpen.asStateFlow()
+
+    private val _appearanceOpen = MutableStateFlow(false)
+    val appearanceOpen: StateFlow<Boolean> = _appearanceOpen.asStateFlow()
 
     private val _errorBanner = MutableStateFlow<String?>(null)
     val errorBanner: StateFlow<String?> = _errorBanner.asStateFlow()
@@ -170,6 +332,7 @@ class DesktopViewModel(
 
     init {
         engine.setVolume(settings.desktopVolume.value)
+        authStore?.applyToInnertube()
 
         scope.launch {
             engine.trackEnded.collect { endedGeneration ->
@@ -181,6 +344,7 @@ class DesktopViewModel(
 
         scope.launch {
             engine.state.collect { snap ->
+                playbackPosition.report(snap.positionMs, isPlaying = snap.isPlaying)
                 val err = snap.error
                 if (err != null && err != lastSeenEngineError) {
                     lastSeenEngineError = err
@@ -193,11 +357,56 @@ class DesktopViewModel(
 
         if (autoLoadHome) {
             loadHome()
+            if (authStore?.signedIn?.value == true) {
+                refreshAccount()
+                loadLibraryPlaylists()
+            }
+            if (settings.localFolders.value.isNotEmpty()) {
+                scanLocalLibrary()
+            }
         }
     }
 
+    // ── Navigation & Dialog Controls ─────────────────────────────────────────
+
     fun selectTab(tab: DesktopTab) {
         _activeTab.value = tab
+        when (tab) {
+            DesktopTab.EXPLORE -> if (!exploreAttempted) loadExplore()
+            DesktopTab.MIXES -> if (signedIn.value && !mixesAttempted) loadMixes()
+            DesktopTab.LIBRARY -> if (signedIn.value && !libraryAttempted) {
+                loadLibrary()
+                loadLibraryPlaylists()
+            }
+            DesktopTab.LOCAL -> if (!localAttempted) scanLocalLibrary()
+            DesktopTab.HOME, DesktopTab.SEARCH -> Unit
+        }
+    }
+
+    fun expandPlayer() {
+        if (_currentSong.value != null) {
+            _playerExpanded.value = true
+        }
+    }
+
+    fun collapsePlayer() {
+        _playerExpanded.value = false
+    }
+
+    fun openSignIn() {
+        _signInOpen.value = true
+    }
+
+    fun closeSignIn() {
+        _signInOpen.value = false
+    }
+
+    fun openAppearance() {
+        _appearanceOpen.value = true
+    }
+
+    fun closeAppearance() {
+        _appearanceOpen.value = false
     }
 
     fun showMessage(message: String) {
@@ -208,6 +417,78 @@ class DesktopViewModel(
 
     fun dismissError() {
         _errorBanner.value = null
+    }
+
+    // ── Auth & Account ───────────────────────────────────────────────────────
+
+    fun completeSignIn(rawCookie: String) {
+        val normalized = normalizeCookieHeader(rawCookie)
+        if (!hasRequiredYoutubeAuthCookies(normalized)) {
+            showMessage("Cookie must include a valid SAPISID or __Secure-3PAPISID value")
+            return
+        }
+
+        Innertube.selectChannel(null, null, null)
+        Innertube.cookie = normalized
+        _signInOpen.value = false
+
+        scope.launch {
+            val fetchedAccount = fetchAccount().getOrNull()
+            val accountId = fetchedAccount?.email?.trim()?.takeIf { it.isNotEmpty() }
+                ?: "ytm-${normalized.hashCode().toUInt()}"
+            val session = DesktopAccountSession(
+                accountId = accountId,
+                name = fetchedAccount?.name?.takeIf { it.isNotBlank() } ?: "YouTube Music",
+                email = fetchedAccount?.email?.takeIf { it.isNotBlank() },
+                cookie = normalized,
+            )
+            authStore?.saveAndActivate(session)
+            authStore?.applyToInnertube()
+            _account.value = fetchedAccount ?: Account(
+                name = session.name,
+                email = session.email.orEmpty(),
+                thumbnailUrl = null,
+            )
+            reloadAccountFeeds()
+        }
+    }
+
+    fun switchAccount(accountId: String) {
+        val store = authStore ?: return
+        if (!store.switchAccount(accountId)) return
+        store.applyToInnertube()
+        _account.value = null
+        reloadAccountFeeds()
+    }
+
+    fun signOut() {
+        authStore?.signOut()
+        authStore?.applyToInnertube()
+        _account.value = null
+        mixesAttempted = false
+        libraryAttempted = false
+        _mixesState.value = UiState.Loading
+        _libraryState.value = UiState.Loading
+        _libraryPlaylists.value = emptyList()
+        loadHome()
+    }
+
+    fun reloadAccountFeeds() {
+        loadHome()
+        if (signedIn.value) {
+            refreshAccount()
+            loadMixes()
+            loadLibrary()
+            loadLibraryPlaylists()
+        }
+    }
+
+    private fun refreshAccount() {
+        scope.launch {
+            fetchAccount().onSuccess { acc ->
+                _account.value = acc
+            }
+        }
     }
 
     // ── Home Loading ─────────────────────────────────────────────────────────
@@ -278,6 +559,519 @@ class DesktopViewModel(
                 _homeLoadingMore.value = false
             }
         }
+    }
+
+    // ── Explore ──────────────────────────────────────────────────────────────
+
+    fun loadExplore() {
+        exploreAttempted = true
+        exploreLoadJob?.cancel()
+        _exploreState.value = UiState.Loading
+        exploreLoadJob = scope.launch {
+            _exploreState.value = fetchExplore().fold(
+                onSuccess = { sections ->
+                    if (sections.isEmpty()) UiState.Error("No moods or genres available")
+                    else UiState.Success(sections)
+                },
+                onFailure = { err ->
+                    UiState.Error(err.message ?: "Failed to load Explore")
+                },
+            )
+        }
+    }
+
+    fun refreshExplore() {
+        if (_exploreRefreshing.value) return
+        _exploreRefreshing.value = true
+        scope.launch {
+            try {
+                fetchExplore().fold(
+                    onSuccess = { sections ->
+                        if (sections.isNotEmpty()) {
+                            _exploreState.value = UiState.Success(sections)
+                        }
+                    },
+                    onFailure = { err ->
+                        if (_exploreState.value !is UiState.Success) {
+                            _exploreState.value = UiState.Error(err.message ?: "Failed to refresh Explore")
+                        } else {
+                            showMessage(err.message ?: "Explore refresh failed")
+                        }
+                    },
+                )
+            } finally {
+                _exploreRefreshing.value = false
+            }
+        }
+    }
+
+    // ── Mixes ────────────────────────────────────────────────────────────────
+
+    fun loadMixes() {
+        if (!signedIn.value) return
+        mixesAttempted = true
+        mixesLoadJob?.cancel()
+        _mixesState.value = UiState.Loading
+        mixesLoadJob = scope.launch {
+            _mixesState.value = fetchMixes().fold(
+                onSuccess = { mixes -> UiState.Success(mixes) },
+                onFailure = { err -> UiState.Error(err.message ?: "Failed to load Mixes") },
+            )
+        }
+    }
+
+    fun refreshMixes() {
+        if (!signedIn.value || _mixesRefreshing.value) return
+        _mixesRefreshing.value = true
+        scope.launch {
+            try {
+                fetchMixes().fold(
+                    onSuccess = { mixes -> _mixesState.value = UiState.Success(mixes) },
+                    onFailure = { err ->
+                        if (_mixesState.value !is UiState.Success) {
+                            _mixesState.value = UiState.Error(err.message ?: "Failed to refresh Mixes")
+                        } else {
+                            showMessage(err.message ?: "Mixes refresh failed")
+                        }
+                    },
+                )
+            } finally {
+                _mixesRefreshing.value = false
+            }
+        }
+    }
+
+    // ── Library ──────────────────────────────────────────────────────────────
+
+    fun loadLibrary() {
+        if (!signedIn.value) return
+        libraryAttempted = true
+        libraryLoadJob?.cancel()
+        _libraryState.value = UiState.Loading
+        libraryLoadJob = scope.launch {
+            _libraryState.value = fetchLibrary().fold(
+                onSuccess = { page -> UiState.Success(page) },
+                onFailure = { err -> UiState.Error(err.message ?: "Failed to load Library") },
+            )
+        }
+    }
+
+    fun refreshLibrary() {
+        if (!signedIn.value || _libraryRefreshing.value) return
+        _libraryRefreshing.value = true
+        scope.launch {
+            try {
+                loadLibraryPlaylists()
+                fetchLibrary().fold(
+                    onSuccess = { page -> _libraryState.value = UiState.Success(page) },
+                    onFailure = { err ->
+                        if (_libraryState.value !is UiState.Success) {
+                            _libraryState.value = UiState.Error(err.message ?: "Failed to refresh Library")
+                        } else {
+                            showMessage(err.message ?: "Library refresh failed")
+                        }
+                    },
+                )
+            } finally {
+                _libraryRefreshing.value = false
+            }
+        }
+    }
+
+    fun loadLibraryPlaylists() {
+        if (!signedIn.value) return
+        scope.launch {
+            fetchLibraryPlaylists().onSuccess { items ->
+                _libraryPlaylists.value = items
+            }
+        }
+    }
+
+    // ── Local Library ────────────────────────────────────────────────────────
+
+    fun addLocalFolder(path: String) {
+        if (settings.addLocalFolder(path)) {
+            scanLocalLibrary()
+        } else {
+            showMessage("Folder already added or invalid")
+        }
+    }
+
+    fun removeLocalFolder(path: String) {
+        settings.removeLocalFolder(path)
+        scanLocalLibrary()
+    }
+
+    fun scanLocalLibrary() {
+        localAttempted = true
+        localScanJob?.cancel()
+        val folders = settings.localFolders.value.map { Path.of(it) }
+        if (folders.isEmpty()) {
+            _localSongs.value = emptyList()
+            _localScanning.value = false
+            return
+        }
+        _localScanning.value = true
+        localScanJob = scope.launch {
+            try {
+                val scanned = withContext(ioDispatcher) {
+                    scanLocalAudio(folders)
+                }
+                _localSongs.value = scanned
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                showMessage(t.message ?: "Local folder scan failed")
+            } finally {
+                _localScanning.value = false
+            }
+        }
+    }
+
+    // ── Detail Stack ─────────────────────────────────────────────────────────
+
+    fun openShelfItem(item: ShelfItem, shelf: HomeShelf? = null) {
+        if (item.videoId != null && shelf != null) {
+            playShelfItem(item, shelf)
+            return
+        }
+        val browseId = item.browseId
+        if (browseId != null) {
+            openBrowse(
+                browseId = browseId,
+                title = item.title,
+                subtitle = item.subtitle.takeIf { it.isNotBlank() },
+                thumbnailUrl = item.thumbnailUrl,
+                type = inferBrowseType(browseId),
+            )
+        } else if (item.videoId != null) {
+            playSong(
+                Song(
+                    videoId = item.videoId!!,
+                    title = item.title,
+                    artist = InnertubeParser.artistFromSubtitle(item.subtitle),
+                    thumbnailUrl = item.thumbnailUrl,
+                    isVideo = item.isVideo,
+                ),
+            )
+        }
+    }
+
+    fun openBrowseItem(item: BrowseItem) {
+        openBrowse(
+            browseId = item.browseId,
+            title = item.title,
+            subtitle = item.subtitle.takeIf { it.isNotBlank() },
+            thumbnailUrl = item.thumbnailUrl,
+            type = item.type,
+        )
+    }
+
+    fun openMoodGenre(genre: MoodGenre) {
+        val key = "mood:${genre.browseId}:${genre.params.orEmpty()}"
+        if (_detailStack.value.lastOrNull()?.browseId == key &&
+            _detailStack.value.lastOrNull()?.moodShelves is UiState.Loading
+        ) {
+            return
+        }
+        _detailStack.update {
+            it + DesktopDetailPage(
+                browseId = key,
+                title = genre.title,
+                subtitle = "Mood & Genre",
+                thumbnailUrl = genre.thumbnailUrl,
+                songs = UiState.Success(emptyList()),
+                type = BrowseType.OTHER,
+                moodParams = genre.params,
+                moodShelves = UiState.Loading,
+            )
+        }
+        detailLoadJobs[key]?.cancel()
+        detailLoadJobs[key] = scope.launch {
+            val result = fetchMoodGenreShelves(genre.browseId, genre.params)
+            _detailStack.update { stack ->
+                stack.map { page ->
+                    if (page.browseId == key && page.moodShelves is UiState.Loading) {
+                        page.copy(
+                            moodShelves = result.fold(
+                                onSuccess = { shelves ->
+                                    if (shelves.isEmpty()) UiState.Error("No playlists found")
+                                    else UiState.Success(shelves)
+                                },
+                                onFailure = { err -> UiState.Error(err.message ?: "Failed to load category") },
+                            ),
+                        )
+                    } else {
+                        page
+                    }
+                }
+            }
+        }
+    }
+
+    fun openLibraryShelfGrid(shelf: HomeShelf) {
+        _detailStack.update {
+            it + DesktopDetailPage(
+                browseId = "grid:${shelf.title}",
+                title = shelf.title,
+                subtitle = "${shelf.items.size} items",
+                thumbnailUrl = shelf.items.firstOrNull()?.thumbnailUrl,
+                songs = UiState.Success(emptyList()),
+                type = BrowseType.OTHER,
+                gridItems = shelf.items,
+            )
+        }
+    }
+
+    fun openArtist(browseId: String?, name: String) {
+        if (!browseId.isNullOrBlank()) {
+            openBrowse(
+                browseId = browseId,
+                title = name,
+                subtitle = "Artist",
+                thumbnailUrl = null,
+                type = BrowseType.ARTIST,
+            )
+            return
+        }
+        scope.launch {
+            val resolved = fetchArtistIdByName(name).getOrNull()
+            if (resolved != null) {
+                openBrowse(
+                    browseId = resolved,
+                    title = name,
+                    subtitle = "Artist",
+                    thumbnailUrl = null,
+                    type = BrowseType.ARTIST,
+                )
+            } else {
+                showMessage("No artist page found for $name")
+            }
+        }
+    }
+
+    fun openBrowse(
+        browseId: String,
+        title: String,
+        subtitle: String? = null,
+        thumbnailUrl: String? = null,
+        type: BrowseType = inferBrowseType(browseId),
+    ) {
+        val resolvedType = if (type == BrowseType.OTHER) inferBrowseType(browseId) else type
+        val top = _detailStack.value.lastOrNull()
+        if (top != null && top.browseId == browseId && top.songs is UiState.Loading) {
+            return
+        }
+
+        _detailStack.update {
+            it + DesktopDetailPage(
+                browseId = browseId,
+                title = title,
+                subtitle = subtitle,
+                thumbnailUrl = thumbnailUrl,
+                songs = UiState.Loading,
+                type = resolvedType,
+            )
+        }
+        loadDetailPage(browseId = browseId, resolvedType = resolvedType, initialTitle = title, initialSubtitle = subtitle, initialArt = thumbnailUrl)
+    }
+
+    fun retryTopDetail() {
+        val top = _detailStack.value.lastOrNull() ?: return
+        if (top.moodShelves != null && top.browseId.startsWith("mood:")) {
+            val rawBrowseId = top.browseId.removePrefix("mood:").substringBefore(':')
+            _detailStack.update { stack ->
+                stack.dropLast(1) + top.copy(moodShelves = UiState.Loading)
+            }
+            detailLoadJobs[top.browseId]?.cancel()
+            detailLoadJobs[top.browseId] = scope.launch {
+                val result = fetchMoodGenreShelves(rawBrowseId, top.moodParams)
+                _detailStack.update { stack ->
+                    stack.map { page ->
+                        if (page.browseId == top.browseId) {
+                            page.copy(
+                                moodShelves = result.fold(
+                                    onSuccess = { UiState.Success(it) },
+                                    onFailure = { UiState.Error(it.message ?: "Failed to load category") },
+                                ),
+                            )
+                        } else {
+                            page
+                        }
+                    }
+                }
+            }
+            return
+        }
+        _detailStack.update { stack ->
+            stack.dropLast(1) + top.copy(songs = UiState.Loading)
+        }
+        loadDetailPage(top.browseId, top.type, top.title, top.subtitle, top.thumbnailUrl)
+    }
+
+    private fun loadDetailPage(
+        browseId: String,
+        resolvedType: BrowseType,
+        initialTitle: String,
+        initialSubtitle: String?,
+        initialArt: String?,
+    ) {
+        detailLoadJobs[browseId]?.cancel()
+        detailLoadJobs[browseId] = scope.launch {
+            if (resolvedType == BrowseType.ARTIST) {
+                val result = fetchArtistPage(browseId)
+                _detailStack.update { stack ->
+                    stack.map { page ->
+                        if (page.browseId == browseId && page.songs is UiState.Loading) {
+                            result.fold(
+                                onSuccess = { artist ->
+                                    val statsSubtitle = listOfNotNull(
+                                        artist.monthlyListenerCount?.takeIf { it.isNotBlank() },
+                                        artist.subscriberCountText?.takeIf { it.isNotBlank() },
+                                    ).joinToString(" · ").ifBlank { initialSubtitle }
+                                    val fallbackArt = initialArt ?: artist.thumbnailUrl
+                                    val songsWithArt = artist.songs.map { song ->
+                                        if (song.thumbnailUrl == null && fallbackArt != null) {
+                                            song.copy(thumbnailUrl = fallbackArt)
+                                        } else {
+                                            song
+                                        }
+                                    }
+                                    val songsState = if (songsWithArt.isEmpty() && artist.sections.isEmpty()) {
+                                        UiState.Error("No tracks available")
+                                    } else {
+                                        UiState.Success(songsWithArt)
+                                    }
+                                    page.copy(
+                                        title = artist.name?.takeIf { it.isNotBlank() } ?: initialTitle,
+                                        subtitle = statsSubtitle,
+                                        thumbnailUrl = artist.thumbnailUrl ?: initialArt,
+                                        songs = songsState,
+                                        sections = artist.sections,
+                                        description = artist.description,
+                                    )
+                                },
+                                onFailure = { err ->
+                                    page.copy(songs = UiState.Error(err.message ?: "Failed to load artist"))
+                                },
+                            )
+                        } else {
+                            page
+                        }
+                    }
+                }
+            } else {
+                val result = fetchBrowseSongs(browseId)
+                _detailStack.update { stack ->
+                    stack.map { page ->
+                        if (page.browseId == browseId && page.songs is UiState.Loading) {
+                            result.fold(
+                                onSuccess = { songPage ->
+                                    val header = songPage.header
+                                    val resolvedTitle = initialTitle.ifBlank { header?.title.orEmpty() }
+                                        .ifBlank { page.title }
+                                    val resolvedSubtitle = when {
+                                        resolvedType == BrowseType.ALBUM && header != null && header.subtitle.isNotBlank() ->
+                                            header.subtitle
+                                        initialSubtitle.isNullOrBlank() -> header?.subtitle
+                                        else -> initialSubtitle
+                                    }
+                                    val resolvedArt = initialArt ?: header?.thumbnailUrl
+                                    val songsWithArt = songPage.songs.map { song ->
+                                        if (song.thumbnailUrl == null && resolvedArt != null) {
+                                            song.copy(thumbnailUrl = resolvedArt)
+                                        } else {
+                                            song
+                                        }
+                                    }
+                                    val songsState = if (songsWithArt.isEmpty()) {
+                                        UiState.Error("No tracks here")
+                                    } else {
+                                        UiState.Success(songsWithArt)
+                                    }
+                                    page.copy(
+                                        title = resolvedTitle,
+                                        subtitle = resolvedSubtitle,
+                                        thumbnailUrl = resolvedArt,
+                                        songs = songsState,
+                                        continuation = songPage.continuation,
+                                        description = songPage.description,
+                                    )
+                                },
+                                onFailure = { err ->
+                                    page.copy(songs = UiState.Error(err.message ?: "Failed to load tracks"))
+                                },
+                            )
+                        } else {
+                            page
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun loadMoreDetail() {
+        val top = _detailStack.value.lastOrNull() ?: return
+        val token = top.continuation ?: return
+        if (top.loadingMore) return
+
+        val targetBrowseId = top.browseId
+        _detailStack.update { stack ->
+            stack.map { page ->
+                if (page.browseId == targetBrowseId) page.copy(loadingMore = true) else page
+            }
+        }
+        scope.launch {
+            val result = fetchMoreSongs(token)
+            _detailStack.update { stack ->
+                stack.map { page ->
+                    if (page.browseId != targetBrowseId) {
+                        page
+                    } else {
+                        result.fold(
+                            onSuccess = { nextPage ->
+                                val current = (page.songs as? UiState.Success)?.data.orEmpty()
+                                val nextSongs = nextPage.songs.map { song ->
+                                    if (song.thumbnailUrl == null && page.thumbnailUrl != null) {
+                                        song.copy(thumbnailUrl = page.thumbnailUrl)
+                                    } else {
+                                        song
+                                    }
+                                }
+                                val merged = (current + nextSongs).distinctBy { it.videoId }
+                                page.copy(
+                                    songs = UiState.Success(merged),
+                                    continuation = nextPage.continuation,
+                                    loadingMore = false,
+                                )
+                            },
+                            onFailure = { err ->
+                                showMessage(err.message ?: "Failed to load more tracks")
+                                page.copy(loadingMore = false)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun loadPlaylistEntries(browseId: String): Result<List<Song>> = fetchPlaylistEntries(browseId)
+
+    fun popDetail(): Boolean {
+        val current = _detailStack.value
+        if (current.isEmpty()) return false
+        val popped = current.last()
+        detailLoadJobs.remove(popped.browseId)?.cancel()
+        _detailStack.value = current.dropLast(1)
+        return true
+    }
+
+    fun clearDetail() {
+        detailLoadJobs.values.forEach { it.cancel() }
+        detailLoadJobs.clear()
+        _detailStack.value = emptyList()
     }
 
     // ── Search ───────────────────────────────────────────────────────────────
@@ -417,7 +1211,7 @@ class DesktopViewModel(
         }
     }
 
-    // ── Queue & Playback ─────────────────────────────────────────────────────
+    // ── Queue, Playback & Lyrics ─────────────────────────────────────────────
 
     fun playShelfItem(item: ShelfItem, shelf: HomeShelf) {
         val videoId = item.videoId ?: return
@@ -480,6 +1274,125 @@ class DesktopViewModel(
         showMessage("Playing \"${song.title}\" next")
     }
 
+    fun addToQueue(song: Song) {
+        addAllToQueue(listOf(song))
+        showMessage("Added \"${song.title}\" to queue")
+    }
+
+    fun addAllToQueue(songs: List<Song>) {
+        if (songs.isEmpty()) return
+        if (_queue.value.isEmpty() || _currentIndex.value !in _queue.value.indices) {
+            playQueue(songs, startIndex = 0)
+            return
+        }
+        synchronized(queueLock) {
+            val updated = _queue.value + songs
+            queueWindow = queueWindow?.extendTo(updated.size)
+                ?: QueueWindow.startAt(updated.size, _currentIndex.value, settings.shuffleEnabled.value)
+            _queue.value = updated
+        }
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        var moved = false
+        synchronized(queueLock) {
+            val list = _queue.value
+            if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) return
+            val updated = list.toMutableList()
+            val item = updated.removeAt(fromIndex)
+            updated.add(toIndex, item)
+            val cur = _currentIndex.value
+            val nextCur = when {
+                cur == fromIndex -> toIndex
+                fromIndex < cur && toIndex >= cur -> cur - 1
+                fromIndex > cur && toIndex <= cur -> cur + 1
+                else -> cur
+            }
+            _queue.value = updated
+            if (nextCur in updated.indices) {
+                _currentIndex.value = nextCur
+                _currentSong.value = updated[nextCur]
+                queueWindow = QueueWindow.startAt(
+                    canonicalSize = updated.size,
+                    canonicalIndex = nextCur,
+                    shuffle = settings.shuffleEnabled.value,
+                )
+            }
+            moved = true
+        }
+        if (moved) {
+            // Keep current playing stream undisturbed while queue order updates.
+        }
+    }
+
+    fun removeQueueItem(index: Int) {
+        var songToLoad: Song? = null
+        var becameEmpty = false
+        synchronized(queueLock) {
+            val list = _queue.value
+            if (index !in list.indices) return
+            val updated = list.toMutableList().apply { removeAt(index) }
+            if (updated.isEmpty()) {
+                becameEmpty = true
+            } else {
+                val cur = _currentIndex.value
+                val nextCur = when {
+                    index == cur -> index.coerceAtMost(updated.lastIndex)
+                    index < cur -> cur - 1
+                    else -> cur
+                }.coerceIn(0, updated.lastIndex)
+                _queue.value = updated
+                _currentIndex.value = nextCur
+                val target = updated[nextCur]
+                _currentSong.value = target
+                queueWindow = QueueWindow.startAt(
+                    canonicalSize = updated.size,
+                    canonicalIndex = nextCur,
+                    shuffle = settings.shuffleEnabled.value,
+                )
+                if (index == cur) {
+                    songToLoad = target
+                }
+            }
+        }
+        if (becameEmpty) {
+            clearQueue()
+        } else {
+            songToLoad?.let(::startLoadingSong)
+        }
+    }
+
+    fun jumpToQueueIndex(index: Int) {
+        val target = synchronized(queueLock) {
+            val list = _queue.value
+            if (index !in list.indices) return@synchronized null
+            val window = queueWindow
+            if (window != null) {
+                window.jumpTo(index)
+            } else {
+                queueWindow = QueueWindow.startAt(list.size, index, settings.shuffleEnabled.value)
+            }
+            _currentIndex.value = index
+            list[index].also { _currentSong.value = it }
+        } ?: return
+
+        startLoadingSong(target)
+    }
+
+    fun clearQueue() {
+        trackLoadJob?.cancel()
+        loadGeneration.incrementAndGet()
+        synchronized(queueLock) {
+            queueWindow = null
+            _queue.value = emptyList()
+            _currentIndex.value = -1
+            _currentSong.value = null
+        }
+        _playerExpanded.value = false
+        engine.setPlaying(false)
+        lyricsController.clear()
+    }
+
     fun next() {
         val targetIndex = synchronized(queueLock) {
             val window = queueWindow ?: return@synchronized null
@@ -495,7 +1408,7 @@ class DesktopViewModel(
 
     fun previous() {
         if (engine.state.value.positionMs > PREVIOUS_RESTART_THRESHOLD_MS) {
-            engine.seekMs(0L)
+            seekToMs(0L)
             return
         }
         val targetIndex = synchronized(queueLock) {
@@ -507,7 +1420,7 @@ class DesktopViewModel(
         }
 
         if (targetIndex == null) {
-            engine.seekMs(0L)
+            seekToMs(0L)
         } else {
             _queue.value.getOrNull(targetIndex)?.let(::startLoadingSong)
         }
@@ -518,13 +1431,46 @@ class DesktopViewModel(
     }
 
     fun seekToMs(ms: Long) {
+        playbackPosition.seeks += 1
         engine.seekMs(ms)
+    }
+
+    fun seekFraction(fraction: Float) {
+        val duration = engine.state.value.durationMs
+        if (duration > 0L) {
+            seekToMs((fraction.coerceIn(0f, 1f) * duration).toLong())
+        }
     }
 
     fun setVolume(fraction: Float) {
         val clamped = fraction.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f
         engine.setVolume(clamped)
         settings.setDesktopVolume(clamped)
+    }
+
+    fun toggleShuffle() {
+        val next = !settings.shuffleEnabled.value
+        settings.setShuffleEnabled(next)
+        synchronized(queueLock) {
+            queueWindow?.setShuffle(next)
+        }
+    }
+
+    fun cycleRepeatMode() {
+        val next = when (settings.repeatMode.value) {
+            RepeatModes.OFF -> RepeatModes.ALL
+            RepeatModes.ALL -> RepeatModes.ONE
+            else -> RepeatModes.OFF
+        }
+        settings.setRepeatMode(next)
+    }
+
+    fun toggleAutoplay() {
+        settings.setAutoplay(!settings.autoplay.value)
+    }
+
+    fun selectLyricsProvider(source: LyricsSource) {
+        lyricsController.selectProvider(source)
     }
 
     fun isLiked(videoId: String): Boolean =
@@ -565,6 +1511,7 @@ class DesktopViewModel(
         val generation = loadGeneration.incrementAndGet()
         trackLoadJob?.cancel()
         _errorBanner.value = null
+        lyricsController.loadForSong(song)
         trackLoadJob = scope.launch {
             try {
                 val resolved = resolveStream(song)
@@ -589,8 +1536,15 @@ class DesktopViewModel(
     fun close() {
         trackLoadJob?.cancel()
         homeLoadJob?.cancel()
+        exploreLoadJob?.cancel()
+        mixesLoadJob?.cancel()
+        libraryLoadJob?.cancel()
+        localScanJob?.cancel()
+        detailLoadJobs.values.forEach { it.cancel() }
+        detailLoadJobs.clear()
         suggestJob?.cancel()
         searchJob?.cancel()
+        lyricsController.close()
         ownedScope?.cancel()
     }
 
@@ -598,6 +1552,15 @@ class DesktopViewModel(
         is SearchResult.TopTrack -> "v:${row.song.videoId}"
         is SearchResult.Track -> "v:${row.song.videoId}"
         is SearchResult.Browse -> "b:${row.item.browseId}"
+    }
+
+    private fun inferBrowseType(browseId: String): BrowseType = when {
+        browseId.startsWith("UC") -> BrowseType.ARTIST
+        browseId.startsWith("MPREb") || browseId.startsWith("VLOLAK") || browseId.startsWith("OLAK") ->
+            BrowseType.ALBUM
+        browseId.startsWith("VL") || browseId.startsWith("PL") || browseId.startsWith("RD") ->
+            BrowseType.PLAYLIST
+        else -> BrowseType.OTHER
     }
 
     private companion object {

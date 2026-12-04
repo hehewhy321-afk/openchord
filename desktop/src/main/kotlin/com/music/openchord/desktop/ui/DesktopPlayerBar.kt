@@ -1,6 +1,7 @@
 package com.music.openchord.desktop.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -64,6 +67,8 @@ fun DesktopPlayerBar(
     onNext: () -> Unit,
     onSeekMs: (Long) -> Unit,
     onVolumeChange: (Float) -> Unit,
+    onExpandPlayer: () -> Unit = {},
+    onOpenAppearance: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -86,47 +91,56 @@ fun DesktopPlayerBar(
                     modifier = Modifier.weight(0.32f),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .size(52.dp)
+                            .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                        contentAlignment = Alignment.Center,
+                            .clickable(enabled = currentSong != null, onClick = onExpandPlayer)
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (currentSong?.thumbnailUrl != null) {
-                            AsyncImage(
-                                model = currentSong.artworkAt(ROW_ART_PX),
-                                contentDescription = currentSong.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (currentSong?.thumbnailUrl != null) {
+                                AsyncImage(
+                                    model = currentSong.artworkAt(ROW_ART_PX),
+                                    contentDescription = currentSong.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = BitChordIcons.MusicNote,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = currentSong?.title ?: "Nothing playing",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                        } else {
-                            Icon(
-                                imageVector = BitChordIcons.MusicNote,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(24.dp),
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = currentSong?.artist?.ifBlank { "OpenChord Desktop" }
+                                    ?: "Pick a track to start",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = currentSong?.title ?: "Nothing playing",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = currentSong?.artist?.ifBlank { "OpenChord Desktop" }
-                                ?: "Pick a track to start",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                     IconButton(
                         onClick = onToggleLike,
@@ -267,12 +281,23 @@ fun DesktopPlayerBar(
                     }
                 }
 
-                // Right: volume slider + mute toggle
+                // Right: appearance, volume slider + mute toggle, expand
                 Row(
                     modifier = Modifier.weight(0.24f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.End,
                 ) {
+                    IconButton(
+                        onClick = onOpenAppearance,
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Palette,
+                            contentDescription = "Player Appearance",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                     var lastNonZeroVolume by remember { mutableFloatStateOf(1f) }
                     val vol = playbackState.volume.coerceIn(0f, 1f)
                     if (vol > 0.01f) lastNonZeroVolume = vol
@@ -299,7 +324,7 @@ fun DesktopPlayerBar(
                         value = vol,
                         onValueChange = onVolumeChange,
                         modifier = Modifier
-                            .width(120.dp)
+                            .width(110.dp)
                             .height(24.dp),
                         colors = SliderDefaults.colors(
                             thumbColor = MaterialTheme.colorScheme.primary,
@@ -307,6 +332,18 @@ fun DesktopPlayerBar(
                             inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
                         ),
                     )
+                    IconButton(
+                        onClick = onExpandPlayer,
+                        enabled = currentSong != null,
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowUp,
+                            contentDescription = "Expand Now Playing",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }

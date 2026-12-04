@@ -98,6 +98,7 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     }
     private val mapSerializer = MapSerializer(String.serializer(), StoredPrefValue.serializer())
     private val historySerializer = ListSerializer(SearchHistoryEntity.serializer())
+    private val stringListSerializer = ListSerializer(String.serializer())
     private val rawPrefs = LinkedHashMap<String, StoredPrefValue>()
 
     private val _animatedCanvas = MutableStateFlow(true)
@@ -354,6 +355,9 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     private val _appLanguage = MutableStateFlow("")
     val appLanguage: StateFlow<String> = _appLanguage.asStateFlow()
 
+    private val _localFolders = MutableStateFlow<List<String>>(emptyList())
+    val localFolders: StateFlow<List<String>> = _localFolders.asStateFlow()
+
     /** Effective stream quality ceiling for the current connection and override. */
     val effectiveAudioQuality: AudioQuality
         get() = ceilingFor(
@@ -486,6 +490,23 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     private fun saveSearchHistory(entries: List<SearchHistoryEntity>) {
         val encoded = json.encodeToString(historySerializer, entries)
         updateString(KEY_HISTORY, encoded, _searchHistory, entries)
+    }
+
+    fun setLocalFolders(folders: List<String>) {
+        val normalized = folders.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val encoded = json.encodeToString(stringListSerializer, normalized)
+        updateString(KEY_LOCAL_FOLDERS, encoded, _localFolders, normalized)
+    }
+
+    fun addLocalFolder(path: String): Boolean {
+        val clean = path.trim()
+        if (clean.isEmpty() || clean in _localFolders.value) return false
+        setLocalFolders(_localFolders.value + clean)
+        return true
+    }
+
+    fun removeLocalFolder(path: String) {
+        setLocalFolders(_localFolders.value - path)
     }
 
     fun setAnimatedCanvas(value: Boolean) = updateBoolean(KEY_ANIMATED_CANVAS, value, _animatedCanvas)
@@ -770,6 +791,9 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
             ?: 1.0f
         _mpvPathOverride.value = readString(KEY_MPV_PATH_OVERRIDE)?.trim()?.takeIf { it.isNotEmpty() }
         _appLanguage.value = readString(KEY_APP_LANGUAGE).orEmpty()
+        _localFolders.value = readString(KEY_LOCAL_FOLDERS)?.let { encoded ->
+            runCatching { json.decodeFromString(stringListSerializer, encoded) }.getOrNull()
+        }?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct() ?: emptyList()
     }
 
     private fun migrateLegacyQualityLocked() {
@@ -944,9 +968,11 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         const val KEY_DESKTOP_VOLUME = "desktop_volume"
         const val KEY_MPV_PATH_OVERRIDE = "mpv_path_override"
         const val KEY_APP_LANGUAGE = "app_language"
+        const val KEY_LOCAL_FOLDERS = "desktop_local_folders"
 
         private val DEVICE_LOCAL = setOf(
             KEY_MPV_PATH_OVERRIDE,
+            KEY_LOCAL_FOLDERS,
         )
 
         private val LEGACY_SOURCES = setOf(

@@ -24,6 +24,7 @@ import com.music.bitchord.ui.AppUi
 import com.music.bitchord.ui.player.PlayerBack
 import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.openchord.desktop.audio.MpvAudioEngine
+import com.music.openchord.desktop.auth.DesktopAuthStore
 import com.music.openchord.desktop.platform.DesktopAppUiHost
 import com.music.openchord.desktop.platform.DesktopPaths
 import com.music.openchord.desktop.platform.DesktopPlayerHost
@@ -34,6 +35,8 @@ import com.music.openchord.desktop.ui.DesktopShell
 fun main() {
     val dirs = DesktopPaths.current().ensureCreated()
     val settings = DesktopSettingsStore(dirs.settingsFile())
+    val authStore = DesktopAuthStore(dirs.configDir.resolve("auth.json"))
+    authStore.applyToInnertube()
     DesktopStreamHooks.install(dirs = dirs, settings = settings)
     LyricsTranslation.cacheDir = dirs.cacheDir.toFile()
 
@@ -41,7 +44,11 @@ fun main() {
         dataDir = dirs.dataDir,
         overridePath = { settings.mpvPathOverride.value },
     )
-    val viewModel = DesktopViewModel(settings = settings, engine = engine)
+    val viewModel = DesktopViewModel(
+        settings = settings,
+        engine = engine,
+        authStore = authStore,
+    )
 
     AppUi.install(DesktopAppUiHost(settings = settings))
     PlayerPlatform.install(
@@ -56,7 +63,7 @@ fun main() {
         val windowState = rememberWindowState(width = 1180.dp, height = 780.dp)
         val searchFocusRequester = remember { FocusRequester() }
         var searchFocusRequestCount by remember { mutableIntStateOf(0) }
-        var isSearchFieldFocused by remember { mutableStateOf(false) }
+        var isTextInputFocused by remember { mutableStateOf(false) }
 
         DisposableEffect(Unit) {
             onDispose {
@@ -81,16 +88,33 @@ fun main() {
                 } else {
                     when {
                         event.key == Key.Escape -> {
-                            PlayerBack.dispatch()
+                            when {
+                                PlayerBack.dispatch() -> true
+                                viewModel.appearanceOpen.value -> {
+                                    viewModel.closeAppearance()
+                                    true
+                                }
+                                viewModel.signInOpen.value -> {
+                                    viewModel.closeSignIn()
+                                    true
+                                }
+                                viewModel.playerExpanded.value -> {
+                                    viewModel.collapsePlayer()
+                                    true
+                                }
+                                else -> viewModel.popDetail()
+                            }
                         }
                         (event.isCtrlPressed || event.isMetaPressed) &&
                             (event.key == Key.K || event.key == Key.F) -> {
+                            viewModel.collapsePlayer()
+                            viewModel.clearDetail()
                             viewModel.selectTab(DesktopTab.SEARCH)
                             searchFocusRequestCount += 1
                             true
                         }
                         event.key == Key.Spacebar &&
-                            !isSearchFieldFocused &&
+                            !isTextInputFocused &&
                             !event.isCtrlPressed &&
                             !event.isMetaPressed &&
                             !event.isAltPressed -> {
@@ -107,8 +131,8 @@ fun main() {
                 viewModel = viewModel,
                 searchFocusRequester = searchFocusRequester,
                 searchFocusRequestCount = searchFocusRequestCount,
-                onSearchFieldFocusChanged = { focused ->
-                    isSearchFieldFocused = focused
+                onTextInputFocusChanged = { focused ->
+                    isTextInputFocused = focused
                     if (!focused && viewModel.activeTab.value == DesktopTab.HOME) {
                         focusManager.clearFocus(force = true)
                     }
