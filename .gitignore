@@ -96,3 +96,6 @@ AGENTS.md
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Superpowers SDD scratch
+.superpowers/
