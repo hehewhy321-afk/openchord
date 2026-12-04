@@ -1,0 +1,119 @@
+package com.music.openchord.desktop
+
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import com.music.bitchord.data.lyrics.LyricsTranslation
+import com.music.bitchord.ui.AppUi
+import com.music.bitchord.ui.player.PlayerBack
+import com.music.bitchord.ui.player.PlayerPlatform
+import com.music.openchord.desktop.audio.MpvAudioEngine
+import com.music.openchord.desktop.platform.DesktopAppUiHost
+import com.music.openchord.desktop.platform.DesktopPaths
+import com.music.openchord.desktop.platform.DesktopPlayerHost
+import com.music.openchord.desktop.platform.DesktopSettingsStore
+import com.music.openchord.desktop.platform.DesktopStreamHooks
+import com.music.openchord.desktop.ui.DesktopShell
+
+fun main() {
+    val dirs = DesktopPaths.current().ensureCreated()
+    val settings = DesktopSettingsStore(dirs.settingsFile())
+    DesktopStreamHooks.install(dirs = dirs, settings = settings)
+    LyricsTranslation.cacheDir = dirs.cacheDir.toFile()
+
+    val engine = MpvAudioEngine(
+        dataDir = dirs.dataDir,
+        overridePath = { settings.mpvPathOverride.value },
+    )
+    val viewModel = DesktopViewModel(settings = settings, engine = engine)
+
+    AppUi.install(DesktopAppUiHost(settings = settings))
+    PlayerPlatform.install(
+        DesktopPlayerHost(
+            settings = settings,
+            engine = engine,
+            onBannerMessage = viewModel::showMessage,
+        ),
+    )
+
+    application {
+        val windowState = rememberWindowState(width = 1180.dp, height = 780.dp)
+        val searchFocusRequester = remember { FocusRequester() }
+        var searchFocusRequestCount by remember { mutableIntStateOf(0) }
+        var isSearchFieldFocused by remember { mutableStateOf(false) }
+
+        DisposableEffect(Unit) {
+            onDispose {
+                viewModel.close()
+                engine.shutdown()
+            }
+        }
+
+        val shutdownAndExit = {
+            viewModel.close()
+            engine.shutdown()
+            exitApplication()
+        }
+
+        Window(
+            onCloseRequest = shutdownAndExit,
+            state = windowState,
+            title = DesktopAppInfo.APP_NAME,
+            onPreviewKeyEvent = { event ->
+                if (event.type != KeyEventType.KeyDown) {
+                    false
+                } else {
+                    when {
+                        event.key == Key.Escape -> {
+                            PlayerBack.dispatch()
+                        }
+                        (event.isCtrlPressed || event.isMetaPressed) &&
+                            (event.key == Key.K || event.key == Key.F) -> {
+                            viewModel.selectTab(DesktopTab.SEARCH)
+                            searchFocusRequestCount += 1
+                            true
+                        }
+                        event.key == Key.Spacebar &&
+                            !isSearchFieldFocused &&
+                            !event.isCtrlPressed &&
+                            !event.isMetaPressed &&
+                            !event.isAltPressed -> {
+                            viewModel.togglePlayPause()
+                            true
+                        }
+                        else -> false
+                    }
+                }
+            },
+        ) {
+            val focusManager = LocalFocusManager.current
+            DesktopShell(
+                viewModel = viewModel,
+                searchFocusRequester = searchFocusRequester,
+                searchFocusRequestCount = searchFocusRequestCount,
+                onSearchFieldFocusChanged = { focused ->
+                    isSearchFieldFocused = focused
+                    if (!focused && viewModel.activeTab.value == DesktopTab.HOME) {
+                        focusManager.clearFocus(force = true)
+                    }
+                },
+            )
+        }
+    }
+}

@@ -1,0 +1,338 @@
+package com.music.openchord.desktop
+
+import com.music.bitchord.data.LikeState
+import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.model.HomeFeed
+import com.music.bitchord.data.model.HomeShelf
+import com.music.bitchord.data.model.LikeStatus
+import com.music.bitchord.data.model.SearchFilter
+import com.music.bitchord.data.model.SearchResult
+import com.music.bitchord.data.model.ShelfItem
+import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.UiState
+import com.music.bitchord.ui.player.RepeatModes
+import com.music.openchord.desktop.audio.MissingMpvException
+import com.music.openchord.desktop.audio.MpvAudioEngine
+import com.music.openchord.desktop.audio.MpvEvent
+import com.music.openchord.desktop.audio.MpvIpcSession
+import com.music.openchord.desktop.platform.DesktopSettingsStore
+import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class DesktopViewModelTest {
+
+    private lateinit var tempSettingsFile: java.nio.file.Path
+    private lateinit var settings: DesktopSettingsStore
+
+    @Before
+    fun setUp() {
+        LikeState.clear()
+        tempSettingsFile = Files.createTempFile("openchord-vm-test", ".json")
+        settings = DesktopSettingsStore(tempSettingsFile)
+    }
+
+    @After
+    fun tearDown() {
+        LikeState.clear()
+        Files.deleteIfExists(tempSettingsFile)
+    }
+
+    @Test(timeout = 10_000L)
+    fun `playQueue next previous and trackEnded auto-advance drive engine cleanly`(): Unit = runBlocking {
+        val fakeSession = FakeMpvIpcSession()
+        val engine = MpvAudioEngine(sessionFactory = { fakeSession })
+        val resolvedUrls = mutableListOf<String>()
+        val tracks = listOf(
+            Song(videoId = "v1", title = "One", artist = "Artist A", thumbnailUrl = null),
+            Song(videoId = "v2", title = "Two", artist = "Artist B", thumbnailUrl = null),
+            Song(videoId = "v3", title = "Three", artist = "Artist C", thumbnailUrl = null),
+        )
+        val vm = DesktopViewModel(
+            settings = settings,
+            engine = engine,
+            resolveStream = { song ->
+                val url = "https://stream.example/${song.videoId}"
+                resolvedUrls += url
+                ResolvedStream(url = url, headers = mapOf("X-Track" to song.videoId))
+            },
+            autoLoadHome = false,
+        )
+        try {
+            vm.playQueue(tracks, startIndex = 0)
+            withTimeout(2_000) {
+                while (fakeSession.loadUrls.size < 1) delay(10)
+            }
+            assertEquals("v1", vm.currentSong.value?.videoId)
+            assertEquals(0, vm.currentIndex.value)
+            assertEquals("https://stream.example/v1", fakeSession.loadUrls.last())
+
+            // Explicit next
+            vm.next()
+            withTimeout(2_000) {
+                while (fakeSession.loadUrls.size < 2) delay(10)
+            }
+            assertEquals("v2", vm.currentSong.value?.videoId)
+            assertEquals(1, vm.currentIndex.value)
+
+            // Explicit previous
+            vm.previous()
+            withTimeout(2_000) {
+                while (fakeSession.loadUrls.size < 3) delay(10)
+            }
+            assertEquals("v1", vm.currentSong.value?.videoId)
+            assertEquals(0, vm.currentIndex.value)
+
+            // Natural EOF auto-advances to v2
+            fakeSession.emitEvent(MpvEvent.EndFile(reason = "eof"))
+            withTimeout(2_000) {
+                vm.currentSong.first { it?.videoId == "v2" }
+            }
+            assertEquals(1, vm.currentIndex.value)
+        } finally {
+            vm.close()
+            engine.shutdown()
+        }
+    }
+
+    @Test(timeout = 10_000L)
+    fun `trackEnded respects RepeatModes ONE and ALL`(): Unit = runBlocking {
+        val fakeSession = FakeMpvIpcSession()
+        val engine = MpvAudioEngine(sessionFactory = { fakeSession })
+        val tracks = listOf(
+            Song(videoId = "v1", title = "One", artist = "Artist", thumbnailUrl = null),
+            Song(videoId = "v2", title = "Two", artist = "Artist", thumbnailUrl = null),
+        )
+        val vm = DesktopViewModel(
+            settings = settings,
+            engine = engine,
+            resolveStream = { song -> ResolvedStream("https://stream.example/${song.videoId}") },
+            autoLoadHome = false,
+        )
+        try {
+            settings.setRepeatMode(RepeatModes.ONE)
+            vm.playQueue(tracks, startIndex = 0)
+            withTimeout(2_000) {
+                while (fakeSession.loadUrls.size < 1) delay(10)
+            }
+
+            fakeSession.emitEvent(MpvEvent.EndFile(reason = "eof"))
+            withTimeout(2_000) {
+                while (fakeSession.loadUrls.size < 2) delay(10)
+            }
+            assertEquals("v1", vm.currentSong.value?.videoId)
+
+            settings.setRepeatMode(RepeatModes.ALL)
+            vm.next()
+            withTimeout(2_000) {
+                vm.currentSong.first { it?.videoId == "v2" }
+            }
+            // EOF at end of queue wraps back to v1 when RepeatModes.ALL is active
+            fakeSession.emitEvent(MpvEvent.EndFile(reason = "eof"))
+            withTimeout(2_000) {
+                vm.currentSong.first { it?.videoId == "v1" }
+            }
+        } finally {
+            vm.close()
+            engine.shutdown()
+        }
+    }
+
+    @Test
+    fun `toggleLike updates local LikeState without requiring sign-in`() {
+        val engine = MpvAudioEngine(sessionFactory = { FakeMpvIpcSession() })
+        val vm = DesktopViewModel(settings = settings, engine = engine, autoLoadHome = false)
+        try {
+            val song = Song(videoId = "local-like-1", title = "Track", artist = "Artist", thumbnailUrl = null)
+            assertFalse(vm.isLiked(song.videoId))
+
+            vm.toggleLike(song)
+            assertTrue(vm.isLiked(song.videoId))
+            assertEquals(LikeStatus.LIKE, LikeState.overrides.value[song.videoId])
+
+            vm.toggleLike(song)
+            assertFalse(vm.isLiked(song.videoId))
+            assertEquals(LikeStatus.INDIFFERENT, LikeState.overrides.value[song.videoId])
+        } finally {
+            vm.close()
+            engine.shutdown()
+        }
+    }
+
+    @Test(timeout = 10_000L)
+    fun `debounced search suggestions filter change and submit update state cleanly`(): Unit = runBlocking {
+        val engine = MpvAudioEngine(sessionFactory = { FakeMpvIpcSession() })
+        val hitSong = Song(videoId = "hit-1", title = "Around the World", artist = "Daft Punk", thumbnailUrl = null)
+        val requestedFilters = mutableListOf<SearchFilter>()
+        val vm = DesktopViewModel(
+            settings = settings,
+            engine = engine,
+            fetchSuggestions = { q -> Result.success(listOf("$q punk", "$q discovery")) },
+            fetchTypeahead = {
+                Result.success(YtMusicRepository.SearchPage(listOf(SearchResult.Track(hitSong)), continuation = null))
+            },
+            fetchSearchPage = { q, filter ->
+                requestedFilters += filter
+                Result.success(
+                    YtMusicRepository.SearchPage(
+                        rows = listOf(SearchResult.Track(hitSong.copy(title = "$q (${filter.name})"))),
+                        continuation = null,
+                    ),
+                )
+            },
+            searchDebounceMs = 15L,
+            autoLoadHome = false,
+        )
+        try {
+            vm.onQueryChange("daft")
+            withTimeout(2_000) {
+                vm.suggestions.first { it.size == 3 }
+            }
+            assertEquals(listOf("daft", "daft punk", "daft discovery"), vm.suggestions.value)
+            assertEquals(1, vm.typeaheadResults.value.size)
+
+            vm.submitSearch()
+            withTimeout(2_000) {
+                vm.searchResults.first { it is UiState.Success }
+            }
+            assertTrue(vm.suggestions.value.isEmpty())
+            assertTrue(vm.typeaheadResults.value.isEmpty())
+            val firstSuccess = (vm.searchResults.value as UiState.Success).data
+            assertEquals("daft (ALL)", (firstSuccess.first() as SearchResult.Track).song.title)
+
+            vm.onFilterChange(SearchFilter.SONGS)
+            withTimeout(2_000) {
+                vm.searchResults.first { state ->
+                    state is UiState.Success &&
+                        (state.data.firstOrNull() as? SearchResult.Track)?.song?.title == "daft (SONGS)"
+                }
+            }
+            assertEquals(listOf(SearchFilter.ALL, SearchFilter.SONGS), requestedFilters)
+
+            vm.onQueryChange("")
+            assertNull(vm.searchResults.value)
+            assertTrue(vm.suggestions.value.isEmpty())
+        } finally {
+            vm.close()
+            engine.shutdown()
+        }
+    }
+
+    @Test(timeout = 10_000L)
+    fun `missing mpv and stream resolution failures surface non-crashing error banners`(): Unit = runBlocking {
+        val missingEngine = MpvAudioEngine(
+            sessionFactory = { throw MissingMpvException(listOf("/usr/bin/mpv")) },
+        )
+        val vmMissing = DesktopViewModel(
+            settings = settings,
+            engine = missingEngine,
+            resolveStream = { ResolvedStream("https://example.com/a.opus") },
+            autoLoadHome = false,
+        )
+        try {
+            vmMissing.playSong(Song(videoId = "v1", title = "A", artist = "B", thumbnailUrl = null))
+            withTimeout(2_000) {
+                vmMissing.mpvMissing.first { it }
+            }
+            assertFalse(vmMissing.errorBanner.value.isNullOrBlank())
+        } finally {
+            vmMissing.close()
+            missingEngine.shutdown()
+        }
+
+        val okEngine = MpvAudioEngine(sessionFactory = { FakeMpvIpcSession() })
+        val vmStreamError = DesktopViewModel(
+            settings = settings,
+            engine = okEngine,
+            resolveStream = { throw IllegalStateException("network offline") },
+            autoLoadHome = false,
+        )
+        try {
+            vmStreamError.playSong(Song(videoId = "v2", title = "C", artist = "D", thumbnailUrl = null))
+            withTimeout(2_000) {
+                vmStreamError.errorBanner.first { it != null }
+            }
+            assertTrue(vmStreamError.errorBanner.value!!.contains("network offline"))
+            vmStreamError.dismissError()
+            assertNull(vmStreamError.errorBanner.value)
+        } finally {
+            vmStreamError.close()
+            okEngine.shutdown()
+        }
+    }
+
+    @Test(timeout = 10_000L)
+    fun `home feed load and continuation paging populate homeState`(): Unit = runBlocking {
+        val engine = MpvAudioEngine(sessionFactory = { FakeMpvIpcSession() })
+        val shelf1 = HomeShelf("Quick picks", listOf(ShelfItem("Song 1", "Artist 1", null, "v1", null)))
+        val shelf2 = HomeShelf("Trending", listOf(ShelfItem("Song 2", "Artist 2", null, "v2", null)))
+        val vm = DesktopViewModel(
+            settings = settings,
+            engine = engine,
+            fetchHome = { Result.success(HomeFeed(listOf(shelf1), continuation = "cont-1")) },
+            fetchMoreHome = { token ->
+                assertEquals("cont-1", token)
+                Result.success(HomeFeed(listOf(shelf2), continuation = null))
+            },
+            autoLoadHome = true,
+        )
+        try {
+            withTimeout(2_000) {
+                vm.homeState.first { it is UiState.Success }
+            }
+            assertEquals(1, (vm.homeState.value as UiState.Success).data.size)
+
+            vm.loadMoreHome()
+            withTimeout(2_000) {
+                vm.homeState.first { it is UiState.Success && it.data.size == 2 }
+            }
+            assertEquals(listOf("Quick picks", "Trending"), (vm.homeState.value as UiState.Success).data.map { it.title })
+        } finally {
+            vm.close()
+            engine.shutdown()
+        }
+    }
+
+    private class FakeMpvIpcSession : MpvIpcSession {
+        private val _events = MutableSharedFlow<MpvEvent>(
+            replay = 0,
+            extraBufferCapacity = 32,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
+        override val events: SharedFlow<MpvEvent> = _events.asSharedFlow()
+        val loadUrls = CopyOnWriteArrayList<String>()
+
+        override suspend fun sendCommand(vararg args: JsonElement): JsonElement {
+            val cmd = args.firstOrNull()?.jsonPrimitive?.content
+            if (cmd == "loadfile" && args.size > 1) {
+                loadUrls.add(args[1].jsonPrimitive.content)
+            }
+            return JsonNull
+        }
+
+        override suspend fun observeProperty(id: Int, name: String) = Unit
+
+        suspend fun emitEvent(event: MpvEvent) {
+            _events.emit(event)
+        }
+
+        override fun close() = Unit
+    }
+}
