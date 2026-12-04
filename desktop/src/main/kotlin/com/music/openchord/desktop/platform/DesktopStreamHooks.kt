@@ -5,7 +5,10 @@ import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.innertube.InnerTubeXResolver
 import com.music.bitchord.data.innertube.Innertube
 import com.music.bitchord.data.innertube.StreamResolver
+import com.music.bitchord.data.innertube.potoken.PoTokenGenerator
 import com.music.openchord.desktop.DesktopAppInfo
+import com.music.openchord.desktop.auth.DesktopPoTokenMinter
+import com.music.openchord.desktop.auth.JavaFxRuntime
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.serialization.Serializable
@@ -83,7 +86,7 @@ object DesktopStreamHooks {
 
     /**
      * Wires [MonotonicClock], [TrackLog], [StreamResolver], [Innertube], and initializes
-     * [InnerTubeXResolver] (`poTokenProvider = null` for M1; M2 adds JavaFX WebView minter).
+     * [InnerTubeXResolver] with a JavaFX WebView [PoTokenGenerator].
      */
     fun install(
         dirs: DesktopPaths.Directories,
@@ -116,10 +119,14 @@ object DesktopStreamHooks {
         InnerTubeXResolver.debugLogging = debugLogging
 
         val configStore = FileBackedInnerTubeConfigStore(dirs.dataDir.resolve("innertubex_config.json"))
+        val poTokenGenerator = PoTokenGenerator(
+            createMinter = { DesktopPoTokenMinter.create() },
+            available = { JavaFxRuntime.isSupported() },
+        )
         InnerTubeXResolver.init(
             filesDir = dirs.dataDir.toFile(),
             store = configStore,
-            poTokenProvider = null,
+            poTokenProvider = poTokenGenerator.asTokenProvider(),
         )
     }
 }

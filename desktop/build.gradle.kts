@@ -39,6 +39,14 @@ sourceSets.main {
     resources.srcDir(generateDesktopVersionResource)
 }
 
+val javafxVersion = "21.0.5"
+val javafxPlatform = when {
+    System.getProperty("os.name").contains("Windows", ignoreCase = true) -> "win"
+    System.getProperty("os.name").contains("Mac", ignoreCase = true) ->
+        if (System.getProperty("os.arch").contains("aarch64", ignoreCase = true)) "mac-aarch64" else "mac"
+    else -> "linux"
+}
+
 dependencies {
     implementation(project(":shared"))
     implementation(project(":sharedUi"))
@@ -46,6 +54,13 @@ dependencies {
     implementation(compose.desktop.currentOs.substringBeforeLast(':') + ":$CMP_DESKTOP")
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
+
+    implementation("org.openjfx:javafx-base:$javafxVersion:$javafxPlatform")
+    implementation("org.openjfx:javafx-graphics:$javafxVersion:$javafxPlatform")
+    implementation("org.openjfx:javafx-controls:$javafxVersion:$javafxPlatform")
+    implementation("org.openjfx:javafx-web:$javafxVersion:$javafxPlatform")
+    implementation("org.openjfx:javafx-media:$javafxVersion:$javafxPlatform")
+    implementation("org.openjfx:javafx-swing:$javafxVersion:$javafxPlatform")
 
     testImplementation(kotlin("test"))
     testImplementation("junit:junit:4.13.2")
