@@ -2,6 +2,7 @@ package com.music.openchord.desktop
 
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.appearance.LyricsWordAnimation
 import com.music.bitchord.data.innertube.Innertube
 import com.music.bitchord.data.innertube.InnertubeParser
 import com.music.bitchord.data.lyrics.LyricLine
@@ -17,6 +18,7 @@ import com.music.bitchord.data.model.LibraryPage
 import com.music.bitchord.data.model.MoodGenre
 import com.music.bitchord.data.model.MoodGenreSection
 import com.music.bitchord.data.model.ShelfItem
+import com.music.bitchord.data.model.ShelfLayout
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
 import com.music.openchord.desktop.audio.MpvAudioEngine
@@ -26,7 +28,10 @@ import com.music.openchord.desktop.auth.DesktopAccountSession
 import com.music.openchord.desktop.auth.DesktopAuthStore
 import com.music.openchord.desktop.media.DesktopLyricsController
 import com.music.openchord.desktop.media.LyricsFetchOutcome
+import com.music.openchord.desktop.platform.DesktopLyricsPreset
 import com.music.openchord.desktop.platform.DesktopSettingsStore
+import com.music.openchord.desktop.ui.filterVisibleHomeState
+import com.music.openchord.desktop.ui.mapDesktopLyricsPresetToWordAnimation
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
@@ -460,6 +465,36 @@ class DesktopNavigationAndPlayerTest {
             vm.close()
             engine.shutdown()
         }
+    }
+
+    @Test
+    fun `shell helpers map lyrics presets and filter home shelves per visibility flags`() {
+        assertEquals(LyricsWordAnimation.SPRING_BUMP, mapDesktopLyricsPresetToWordAnimation(DesktopLyricsPreset.SPRING_BUMP))
+        assertEquals(LyricsWordAnimation.KINETIC_WAVE, mapDesktopLyricsPresetToWordAnimation(DesktopLyricsPreset.KINETIC_WAVE))
+        assertEquals(LyricsWordAnimation.KARAOKE_POP, mapDesktopLyricsPresetToWordAnimation(DesktopLyricsPreset.KARAOKE_POP))
+        assertEquals(LyricsWordAnimation.GLASS_FLOAT, mapDesktopLyricsPresetToWordAnimation(DesktopLyricsPreset.GLASS_FLOAT))
+        assertEquals(LyricsWordAnimation.DEFAULT, mapDesktopLyricsPresetToWordAnimation(DesktopLyricsPreset.AUTO))
+
+        val recents = HomeShelf(YtMusicRepository.RECENT_TITLE, listOf(ShelfItem("Recent", "Art", null, "r1", null)))
+        val videos = HomeShelf(
+            "Music videos",
+            listOf(ShelfItem("Clip", "Art", null, "v1", null, isVideo = true)),
+            layout = ShelfLayout.VIDEO,
+        )
+        val topPicks = HomeShelf("Top Picks", listOf(ShelfItem("Pick", "Art", null, "p1", null)))
+        val moods = HomeShelf("Moods and genres", listOf(ShelfItem("Chill", "", null, null, "FEmood")))
+        val quickPicks = HomeShelf("Quick picks", listOf(ShelfItem("Song", "Art", null, "s1", null)))
+
+        val state = UiState.Success(listOf(recents, videos, topPicks, moods, quickPicks))
+        val filtered = filterVisibleHomeState(
+            state = state,
+            hideRecents = true,
+            hideHomeVideos = true,
+            hideTopPicks = true,
+            hideHomeMoods = true,
+        ) as UiState.Success
+
+        assertEquals(listOf("Quick picks"), filtered.data.map { it.title })
     }
 
     private class FakeMpvIpcSession : MpvIpcSession {

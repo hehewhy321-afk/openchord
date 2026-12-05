@@ -27,6 +27,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -160,6 +161,61 @@ class MpvIpcClientTest {
 
             supervisor.close()
             assertTrue(fakeProcess.destroyed)
+        } finally {
+            tempRoot.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `process supervisor switches between headless no-video and wid video mode with fallback`() {
+        val tempRoot = Files.createTempDirectory("mpv-supervisor-video-test")
+        try {
+            val fakeBin = tempRoot.resolve("bin/mpv").also {
+                Files.createDirectories(it.parent)
+                Files.writeString(it, "fake")
+                it.toFile().setExecutable(true)
+            }
+            val capturedCommands = mutableListOf<List<String>>()
+            var failVideoLaunch = false
+            val supervisor = MpvProcessSupervisor(
+                dataDir = tempRoot.resolve("data"),
+                overridePath = { fakeBin.toString() },
+                appDir = null,
+                pathEnv = "",
+                isWindows = false,
+                processStarter = { cmd ->
+                    capturedCommands += cmd
+                    if (failVideoLaunch && cmd.any { it.startsWith("--wid=") }) {
+                        throw IllegalStateException("X11 BadWindow")
+                    }
+                    FakeProcess()
+                },
+            )
+
+            // Starts headless by default
+            val headless = supervisor.start()
+            assertNull(headless.videoWid)
+            assertTrue(capturedCommands.last().contains("--no-video"))
+
+            // Restarts with --wid=987654 and omits --no-video
+            val videoLaunch = supervisor.restartForVideo(987654L)
+            assertEquals(987654L, videoLaunch.videoWid)
+            val videoCmd = capturedCommands.last()
+            assertTrue(videoCmd.contains("--wid=987654"))
+            assertFalse(videoCmd.contains("--no-video"))
+
+            // Detaching video restarts back in --no-video mode
+            val detached = supervisor.restartForVideo(null)
+            assertNull(detached.videoWid)
+            assertTrue(capturedCommands.last().contains("--no-video"))
+
+            // Failed video launch falls back gracefully to --no-video
+            failVideoLaunch = true
+            val fallback = supervisor.restartForVideo(112233L)
+            assertNull(fallback.videoWid)
+            assertTrue(capturedCommands.last().contains("--no-video"))
+
+            supervisor.close()
         } finally {
             tempRoot.toFile().deleteRecursively()
         }

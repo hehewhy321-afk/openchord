@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import com.music.bitchord.ui.components.ShelfRow
@@ -1092,6 +1093,7 @@ private fun HomeHeroPickCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .widthIn(max = 760.dp)
             .padding(horizontal = PAGE_GUTTER)
             .padding(bottom = 22.dp)
             .clip(shape)
@@ -1160,6 +1162,7 @@ private fun HomeHeroShelfCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .widthIn(max = 760.dp)
             .padding(horizontal = PAGE_GUTTER)
             .padding(bottom = 22.dp)
             .clip(shape)
@@ -1226,60 +1229,65 @@ private fun HomeHopInSection(
 ) {
     val pillShape = coverCornerShape(12.dp)
     val artShape = coverCornerShape(8.dp)
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = PAGE_GUTTER)
             .padding(bottom = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(
-            text = "Hop Back In",
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        items.chunked(2).forEach { pair ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                pair.forEach { item ->
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(pillShape)
-                            .thumbnailBorder(pillShape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
-                            .longPressMenuClickable(
-                                onClick = { onItemClick(item) },
-                                onLongClick = onItemLongPress?.let { { it(item) } },
-                            )
-                            .contextClick(onItemLongPress?.let { { it(item) } })
-                            .padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        AsyncImage(
-                            model = item.thumbnailUrl.artworkAt(ROW_ART_PX),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
+        val columns = if (maxWidth >= 860.dp) 4 else 2
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "Hop Back In",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            items.chunked(columns).forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    rowItems.forEach { item ->
+                        Row(
                             modifier = Modifier
-                                .size(44.dp)
-                                .clip(artShape)
-                                .background(MaterialTheme.colorScheme.surface),
-                        )
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
+                                .weight(1f)
+                                .clip(pillShape)
+                                .thumbnailBorder(pillShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+                                .longPressMenuClickable(
+                                    onClick = { onItemClick(item) },
+                                    onLongClick = onItemLongPress?.let { { it(item) } },
+                                )
+                                .contextClick(onItemLongPress?.let { { it(item) } })
+                                .padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            AsyncImage(
+                                model = item.thumbnailUrl.artworkAt(ROW_ART_PX),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(artShape)
+                                    .background(MaterialTheme.colorScheme.surface),
+                            )
+                            Text(
+                                text = item.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
-                }
-                if (pair.size == 1) {
-                    Spacer(Modifier.weight(1f))
+                    repeat(columns - rowItems.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }

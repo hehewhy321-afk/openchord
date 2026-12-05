@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -109,11 +110,12 @@ fun TurntablePlayerStyle(
         else armFraction.animateTo(liveFraction, tween(220))
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0xFF101013)),
     ) {
+        val compactHeight = maxHeight < 640.dp
         MeshGradientBackground(
             palette = palette,
             trackKey = params.song.videoId,
@@ -130,7 +132,7 @@ fun TurntablePlayerStyle(
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
-                .padding(bottom = 18.dp),
+                .padding(bottom = if (compactHeight) 10.dp else 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             ModernStyleHeader(params = params)
@@ -321,6 +323,7 @@ fun TurntablePlayerStyle(
             // Song metadata + progress time readout + controls
             Column(
                 modifier = Modifier
+                    .widthIn(max = 680.dp)
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -328,12 +331,12 @@ fun TurntablePlayerStyle(
                 Text(
                     text = params.song.title,
                     color = Color.White,
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = if (compactHeight) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(if (compactHeight) 2.dp else 4.dp))
                 Text(
                     text = params.song.artist,
                     color = Color.White.copy(alpha = 0.72f),
@@ -341,7 +344,7 @@ fun TurntablePlayerStyle(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(if (compactHeight) 6.dp else 10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -363,8 +366,8 @@ fun TurntablePlayerStyle(
                         style = MaterialTheme.typography.labelMedium,
                     )
                 }
-                Spacer(Modifier.height(16.dp))
-                ModernTransportStrip(params = params)
+                Spacer(Modifier.height(if (compactHeight) 10.dp else 16.dp))
+                ModernTransportStrip(params = params, compact = compactHeight)
             }
         }
     }

@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.appearance.BlurQuality
 import com.music.bitchord.data.appearance.CustomizationDefaults
 import com.music.bitchord.data.appearance.HomeStyle
+import com.music.bitchord.data.appearance.LyricsWordAnimation
 import com.music.bitchord.data.appearance.PlaylistStyle
 
 /**
@@ -23,6 +24,8 @@ val LocalElementBlurEnabled = compositionLocalOf { true }
 val LocalAnimationSpeed = compositionLocalOf { CustomizationDefaults.ANIMATION_SPEED }
 val LocalHomeStyle = compositionLocalOf { HomeStyle.LISTEN_NOW }
 val LocalPlaylistStyle = compositionLocalOf { PlaylistStyle.CLASSIC }
+val LocalLyricsWordAnimation = compositionLocalOf { LyricsWordAnimation.DEFAULT }
+val LocalMinimalPlayerMode = compositionLocalOf { false }
 
 /** Derives a proportional cover corner radius scaled relative to the default 12dp square card corner. */
 @Composable

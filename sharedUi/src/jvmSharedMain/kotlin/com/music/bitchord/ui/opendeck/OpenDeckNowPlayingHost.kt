@@ -12,10 +12,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -74,6 +77,7 @@ internal fun OpenDeckNowPlayingHost(
     lyricsOverlayContent: @Composable () -> Unit,
     queueOverlayContent: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    onRequestCollapse: (() -> Unit)? = null,
 ) {
     val pageBg = skin.colors.pageBg.toComposeColor()
 
@@ -398,6 +402,23 @@ internal fun OpenDeckNowPlayingHost(
                     onOpenMenu = onOpenMenu,
                     onOpenAppearance = onOpenAppearance,
                 )
+            }
+            if (onRequestCollapse != null) {
+                IconButton(
+                    onClick = onRequestCollapse,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.union(stableStatusBarInsets()))
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .size(36.dp)
+                        .background(Color.Black.copy(alpha = 0.28f), CircleShape),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Collapse player",
+                        tint = Color.White,
+                    )
+                }
             }
         }
     }

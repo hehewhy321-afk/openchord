@@ -1,9 +1,11 @@
 package com.music.openchord.desktop.platform
 
 import com.music.bitchord.data.Http
+import com.music.bitchord.data.innertube.PlayerClient
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.model.Song
 import java.io.IOException
+import java.io.OutputStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -29,8 +31,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 
 @Serializable
 data class DownloadedTrackEntry(
@@ -81,6 +85,7 @@ class DesktopDownloadsManager(
 ) {
     private val indexLock = Any()
     private val perTrackLocks = ConcurrentHashMap<String, Mutex>()
+    private val activeJobs = ConcurrentHashMap<String, Job>()
     private val concurrencySemaphore = Semaphore(maxConcurrent.coerceAtLeast(1))
     private val json = Json {
         ignoreUnknownKeys = true
@@ -127,16 +132,32 @@ class DesktopDownloadsManager(
             return Result.failure(IllegalArgumentException("Cannot download local or blank videoId"))
         }
 
-        val trackMutex = perTrackLocks.computeIfAbsent(song.videoId) { Mutex() }
-        return trackMutex.withLock {
-            existingValidEntry(song.videoId)?.let { return@withLock Result.success(it) }
+        val job = currentCoroutineContext()[Job]
+        if (job != null) {
+            activeJobs[song.videoId] = job
+        }
+        try {
+            val trackMutex = perTrackLocks.computeIfAbsent(song.videoId) { Mutex() }
+            return trackMutex.withLock {
+                existingValidEntry(song.videoId)?.let { return@withLock Result.success(it) }
 
-            concurrencySemaphore.withPermit {
-                existingValidEntry(song.videoId)?.let { return@withPermit Result.success(it) }
-                executeDownload(song)
+                concurrencySemaphore.withPermit {
+                    existingValidEntry(song.videoId)?.let { return@withPermit Result.success(it) }
+                    executeDownload(song)
+                }
+            }
+        } finally {
+            if (job != null) {
+                activeJobs.remove(song.videoId, job)
             }
         }
     }
+
+    fun cancelDownload(videoId: String) {
+        activeJobs[videoId]?.cancel()
+    }
+
+    fun removeDownload(videoId: String) = deleteDownload(videoId)
 
     suspend fun syncLikedSongs(likedSongs: List<Song>) {
         val toDownload = likedSongs
@@ -203,46 +224,13 @@ class DesktopDownloadsManager(
 
             _activeProgress.update { it + (song.videoId to 0f) }
 
-            val requestBuilder = Request.Builder().url(resolved.url).get()
-            resolved.headers.forEach { (name, value) ->
-                requestBuilder.header(name, value)
-            }
-            val call = client.newCall(requestBuilder.build())
-            val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
-                if (cause != null) call.cancel()
-            }
-
-            try {
-                call.execute().use { response ->
-                    if (!response.isSuccessful) {
-                        throw IOException("HTTP ${response.code} downloading ${song.videoId}")
-                    }
-                    val body = response.body
-                    val totalBytes = body.contentLength()
-                    var bytesRead = 0L
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-
-                    body.byteStream().use { input ->
-                        Files.newOutputStream(tempFile).use { output ->
-                            while (true) {
-                                currentCoroutineContext().ensureActive()
-                                val read = input.read(buffer)
-                                if (read < 0) break
-                                if (read > 0) {
-                                    output.write(buffer, 0, read)
-                                    bytesRead += read
-                                    if (totalBytes > 0L) {
-                                        val progress = (bytesRead.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                                        _activeProgress.update { it + (song.videoId to progress) }
-                                    }
-                                }
-                            }
-                            output.flush()
-                        }
-                    }
+            Files.newOutputStream(tempFile).use { output ->
+                if (isGooglevideoUrl(resolved.url)) {
+                    downloadChunked(song = song, initial = resolved, output = output)
+                } else {
+                    downloadDirect(song = song, resolved = resolved, output = output)
                 }
-            } finally {
-                cancelHandle?.dispose()
+                output.flush()
             }
 
             currentCoroutineContext().ensureActive()
@@ -253,7 +241,7 @@ class DesktopDownloadsManager(
                 videoId = song.videoId,
                 title = song.title,
                 artist = song.artist,
-                thumbnailUrl = song.thumbnailUrl,
+                thumbnailUrl = song.thumbnailUrl?.takeIf { it.isNotBlank() },
                 durationText = song.durationText,
                 albumName = song.albumName,
                 filePath = targetFile.toString(),
@@ -275,6 +263,172 @@ class DesktopDownloadsManager(
             }
         }
     }
+
+    private suspend fun downloadChunked(
+        song: Song,
+        initial: ResolvedDownload,
+        output: OutputStream,
+    ) {
+        var activeUrl = initial.url
+        var activeHeaders = initial.headers
+        val totalBytes = resolveContentLength(activeUrl, activeHeaders)
+            ?: throw IOException("Track unavailable: missing content length for ${song.videoId}")
+
+        var bytesRead = 0L
+        var reresolved = false
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+
+        while (bytesRead < totalBytes) {
+            currentCoroutineContext().ensureActive()
+            val maxChunk = minOf(MAX_RANGE_CHUNK_BYTES, PlayerClient.rangeBytesFor(activeUrl))
+            val chunkLen = minOf(maxChunk, totalBytes - bytesRead)
+            val rangeHeader = "bytes=$bytesRead-${bytesRead + chunkLen - 1}"
+
+            val requestBuilder = Request.Builder()
+                .url(activeUrl)
+                .header("Range", rangeHeader)
+            val headersToSend = activeHeaders.ifEmpty { StreamResolver.mediaHeadersFor(activeUrl) }
+            headersToSend.forEach { (name, value) ->
+                requestBuilder.header(name, value)
+            }
+
+            executeCancellable(requestBuilder.build()).use { response ->
+                if (response.code in REFUSAL_CODES) {
+                    StreamResolver.onPlaybackRefused(activeUrl, response.code)
+                    if (reresolved) {
+                        throw IOException("HTTP ${response.code} downloading ${song.videoId} at ${bytesRead}B")
+                    }
+                    reresolved = true
+                    val next = resolver(song)
+                        ?: throw IOException("Could not re-resolve stream for ${song.videoId}")
+                    val nextTotal = resolveContentLength(next.url, next.headers)
+                    if (nextTotal != totalBytes) {
+                        throw IOException("Stream changed mid-download for ${song.videoId}")
+                    }
+                    activeUrl = next.url
+                    activeHeaders = next.headers
+                    return@use
+                }
+
+                if (response.code !in 200..299) {
+                    throw IOException("HTTP ${response.code} downloading ${song.videoId}")
+                }
+
+                val body = response.body
+                var readForChunk = 0L
+                body.byteStream().use { input ->
+                    while (readForChunk < chunkLen) {
+                        currentCoroutineContext().ensureActive()
+                        val wanted = minOf(buffer.size.toLong(), chunkLen - readForChunk).toInt()
+                        val read = input.read(buffer, 0, wanted)
+                        if (read < 0) break
+                        if (read > 0) {
+                            output.write(buffer, 0, read)
+                            readForChunk += read
+                            bytesRead += read
+                            val progress = (bytesRead.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                            _activeProgress.update { it + (song.videoId to progress) }
+                        }
+                    }
+                }
+                if (readForChunk == 0L) {
+                    throw IOException("Download stalled at ${bytesRead}B for ${song.videoId}")
+                }
+            }
+        }
+
+        if (bytesRead != totalBytes) {
+            throw IOException("Incomplete download for ${song.videoId}: $bytesRead/$totalBytes bytes")
+        }
+    }
+
+    private suspend fun downloadDirect(
+        song: Song,
+        resolved: ResolvedDownload,
+        output: OutputStream,
+    ) {
+        val requestBuilder = Request.Builder().url(resolved.url).get()
+        resolved.headers.forEach { (name, value) ->
+            requestBuilder.header(name, value)
+        }
+        executeCancellable(requestBuilder.build()).use { response ->
+            if (!response.isSuccessful) {
+                throw IOException("HTTP ${response.code} downloading ${song.videoId}")
+            }
+            val body = response.body
+            val totalBytes = body.contentLength()
+            var bytesRead = 0L
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+
+            body.byteStream().use { input ->
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    if (read > 0) {
+                        output.write(buffer, 0, read)
+                        bytesRead += read
+                        if (totalBytes > 0L) {
+                            val progress = (bytesRead.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                            _activeProgress.update { it + (song.videoId to progress) }
+                        }
+                    }
+                }
+            }
+
+            if (totalBytes > 0L && bytesRead != totalBytes) {
+                throw IOException("Incomplete download for ${song.videoId}: $bytesRead/$totalBytes bytes")
+            }
+            if (bytesRead <= 0L) {
+                throw IOException("Empty response downloading ${song.videoId}")
+            }
+        }
+    }
+
+    private suspend fun executeCancellable(request: Request): Response {
+        val call = client.newCall(request)
+        val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) call.cancel()
+        }
+        return try {
+            call.execute()
+        } finally {
+            cancelHandle?.dispose()
+        }
+    }
+
+    private suspend fun resolveContentLength(url: String, headers: Map<String, String>): Long? {
+        url.toHttpUrlOrNull()?.queryParameter("clen")?.toLongOrNull()
+            ?.takeIf { it > 0L }
+            ?.let { return it }
+
+        val requestBuilder = Request.Builder()
+            .url(url)
+            .header("Range", "bytes=0-0")
+        val headersToSend = headers.ifEmpty { StreamResolver.mediaHeadersFor(url) }
+        headersToSend.forEach { (name, value) ->
+            requestBuilder.header(name, value)
+        }
+        return runCatching {
+            executeCancellable(requestBuilder.build()).use { response ->
+                if (response.code == 206) {
+                    response.header("Content-Range")
+                        ?.substringAfter('/', "")
+                        ?.toLongOrNull()
+                        ?.takeIf { it > 0L }
+                } else if (response.isSuccessful) {
+                    response.header("Content-Length")
+                        ?.toLongOrNull()
+                        ?.takeIf { it > 0L }
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()
+    }
+
+    private fun isGooglevideoUrl(url: String): Boolean =
+        url.toHttpUrlOrNull()?.host?.endsWith("googlevideo.com", ignoreCase = true) == true
 
     private fun loadIndex() {
         if (!Files.isRegularFile(indexFile)) return
@@ -332,6 +486,8 @@ class DesktopDownloadsManager(
     companion object {
         private const val DEFAULT_MAX_CONCURRENT = 3
         private const val DEFAULT_BUFFER_SIZE = 16 * 1024
+        private const val MAX_RANGE_CHUNK_BYTES = 512L * 1024L
+        private val REFUSAL_CODES = setOf(403, 404, 410)
         private val SAFE_NAME_REGEX = Regex("[^A-Za-z0-9_-]")
         private val SAFE_EXT_REGEX = Regex("[^a-z0-9]")
 

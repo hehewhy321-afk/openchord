@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -128,9 +130,10 @@ fun DesktopSourcesScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = PAGE_GUTTER, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Column {
+        Column(modifier = Modifier.fillMaxWidth().widthIn(max = 1040.dp)) {
             Text(
                 text = "Network Sources & Listen Together",
                 style = MaterialTheme.typography.headlineSmall,
@@ -148,7 +151,7 @@ fun DesktopSourcesScreen(
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().widthIn(max = 1040.dp),
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -185,7 +188,7 @@ fun DesktopSourcesScreen(
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().widthIn(max = 1040.dp),
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -197,6 +200,7 @@ fun DesktopSourcesScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -205,6 +209,8 @@ fun DesktopSourcesScreen(
                             text = "WebDAV Server (${webdavSongs.size} tracks)",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     if (webdavLoading) {
@@ -223,29 +229,41 @@ fun DesktopSourcesScreen(
                         .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(
-                        value = davUserInput,
-                        onValueChange = { davUserInput = it },
-                        singleLine = true,
-                        label = { Text("Username") },
-                        modifier = Modifier
-                            .weight(1f)
-                            .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
-                    )
-                    OutlinedTextField(
-                        value = davPassInput,
-                        onValueChange = { davPassInput = it },
-                        singleLine = true,
-                        label = { Text("Password") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier
-                            .weight(1f)
-                            .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
-                    )
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val stackCreds = maxWidth < 520.dp
+                    val userField: @Composable (Modifier) -> Unit = { fieldMod ->
+                        OutlinedTextField(
+                            value = davUserInput,
+                            onValueChange = { davUserInput = it },
+                            singleLine = true,
+                            label = { Text("Username") },
+                            modifier = fieldMod.onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
+                        )
+                    }
+                    val passField: @Composable (Modifier) -> Unit = { fieldMod ->
+                        OutlinedTextField(
+                            value = davPassInput,
+                            onValueChange = { davPassInput = it },
+                            singleLine = true,
+                            label = { Text("Password") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = fieldMod.onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
+                        )
+                    }
+                    if (stackCreds) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            userField(Modifier.fillMaxWidth())
+                            passField(Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            userField(Modifier.weight(1f))
+                            passField(Modifier.weight(1f))
+                        }
+                    }
                 }
 
                 FlowRow(
@@ -314,7 +332,7 @@ fun DesktopSourcesScreen(
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().widthIn(max = 1040.dp),
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -326,6 +344,7 @@ fun DesktopSourcesScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -334,6 +353,8 @@ fun DesktopSourcesScreen(
                             text = "SMB / Windows Share (${smbSongs.size} tracks)",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     if (smbLoading) {
@@ -341,64 +362,95 @@ fun DesktopSourcesScreen(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(
-                        value = smbHostInput,
-                        onValueChange = { smbHostInput = it },
-                        singleLine = true,
-                        label = { Text("Host") },
-                        placeholder = { Text("nas.local") },
-                        modifier = Modifier
-                            .weight(1f)
-                            .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
-                    )
-                    OutlinedTextField(
-                        value = smbShareInput,
-                        onValueChange = { smbShareInput = it },
-                        singleLine = true,
-                        label = { Text("Share") },
-                        placeholder = { Text("music") },
-                        modifier = Modifier
-                            .weight(1f)
-                            .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
-                    )
-                    OutlinedTextField(
-                        value = smbBaseInput,
-                        onValueChange = { smbBaseInput = it },
-                        singleLine = true,
-                        label = { Text("Subfolder (optional)") },
-                        modifier = Modifier
-                            .weight(1f)
-                            .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
-                    )
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val stackTargets = maxWidth < 620.dp
+                    val hostField: @Composable (Modifier) -> Unit = { fieldMod ->
+                        OutlinedTextField(
+                            value = smbHostInput,
+                            onValueChange = { smbHostInput = it },
+                            singleLine = true,
+                            label = { Text("Host") },
+                            placeholder = { Text("nas.local") },
+                            modifier = fieldMod.onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
+                        )
+                    }
+                    val shareField: @Composable (Modifier) -> Unit = { fieldMod ->
+                        OutlinedTextField(
+                            value = smbShareInput,
+                            onValueChange = { smbShareInput = it },
+                            singleLine = true,
+                            label = { Text("Share") },
+                            placeholder = { Text("music") },
+                            modifier = fieldMod.onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
+                        )
+                    }
+                    val baseField: @Composable (Modifier) -> Unit = { fieldMod ->
+                        OutlinedTextField(
+                            value = smbBaseInput,
+                            onValueChange = { smbBaseInput = it },
+                            singleLine = true,
+                            label = { Text("Subfolder (optional)") },
+                            modifier = fieldMod.onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
+                        )
+                    }
+                    if (stackTargets) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                hostField(Modifier.weight(1f))
+                                shareField(Modifier.weight(1f))
+                            }
+                            baseField(Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            hostField(Modifier.weight(1f))
+                            shareField(Modifier.weight(1f))
+                            baseField(Modifier.weight(1f))
+                        }
+                    }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(
-                        value = smbUserInput,
-                        onValueChange = { smbUserInput = it },
-                        singleLine = true,
-                        label = { Text("Username (blank for guest)") },
-                        modifier = Modifier
-                            .weight(1f)
-                            .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
-                    )
-                    OutlinedTextField(
-                        value = smbPassInput,
-                        onValueChange = { smbPassInput = it },
-                        singleLine = true,
-                        label = { Text("Password") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier
-                            .weight(1f)
-                            .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
-                    )
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val stackCreds = maxWidth < 520.dp
+                    val userField: @Composable (Modifier) -> Unit = { fieldMod ->
+                        OutlinedTextField(
+                            value = smbUserInput,
+                            onValueChange = { smbUserInput = it },
+                            singleLine = true,
+                            label = { Text("Username (blank for guest)") },
+                            modifier = fieldMod.onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
+                        )
+                    }
+                    val passField: @Composable (Modifier) -> Unit = { fieldMod ->
+                        OutlinedTextField(
+                            value = smbPassInput,
+                            onValueChange = { smbPassInput = it },
+                            singleLine = true,
+                            label = { Text("Password") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = fieldMod.onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
+                        )
+                    }
+                    if (stackCreds) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            userField(Modifier.fillMaxWidth())
+                            passField(Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            userField(Modifier.weight(1f))
+                            passField(Modifier.weight(1f))
+                        }
+                    }
                 }
 
                 FlowRow(
@@ -494,22 +546,41 @@ fun DesktopListenTogetherSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OutlinedTextField(
-                value = serverInput,
-                onValueChange = { serverInput = it },
-                singleLine = true,
-                label = { Text("Party Server URL") },
-                modifier = Modifier
-                    .weight(1f)
-                    .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
-            )
-            OutlinedButton(onClick = { onSaveServerUrl(serverInput) }) {
-                Text("Save URL")
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            if (maxWidth < 460.dp) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = serverInput,
+                        onValueChange = { serverInput = it },
+                        singleLine = true,
+                        label = { Text("Party Server URL") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
+                    )
+                    OutlinedButton(onClick = { onSaveServerUrl(serverInput) }) {
+                        Text("Save URL")
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = serverInput,
+                        onValueChange = { serverInput = it },
+                        singleLine = true,
+                        label = { Text("Party Server URL") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
+                    )
+                    OutlinedButton(onClick = { onSaveServerUrl(serverInput) }) {
+                        Text("Save URL")
+                    }
+                }
             }
         }
 
@@ -524,28 +595,63 @@ fun DesktopListenTogetherSection(
                     .fillMaxWidth()
                     .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(onClick = { onCreateRoom(displayNameInput) }) {
-                    Text("Create Room")
-                }
-                OutlinedTextField(
-                    value = joinCodeInput,
-                    onValueChange = { joinCodeInput = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(6) },
-                    singleLine = true,
-                    label = { Text("6-char Room Code") },
-                    modifier = Modifier
-                        .weight(1f)
-                        .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
-                )
-                OutlinedButton(
-                    onClick = { onJoinRoom(joinCodeInput, displayNameInput) },
-                    enabled = joinCodeInput.length == 6,
-                ) {
-                    Text("Join")
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val isCompact = maxWidth < 460.dp
+                if (isCompact) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { onCreateRoom(displayNameInput) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Create Room")
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = joinCodeInput,
+                                onValueChange = { joinCodeInput = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(6) },
+                                singleLine = true,
+                                label = { Text("6-char Room Code") },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
+                            )
+                            OutlinedButton(
+                                onClick = { onJoinRoom(joinCodeInput, displayNameInput) },
+                                enabled = joinCodeInput.length == 6,
+                            ) {
+                                Text("Join")
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(onClick = { onCreateRoom(displayNameInput) }) {
+                            Text("Create Room")
+                        }
+                        OutlinedTextField(
+                            value = joinCodeInput,
+                            onValueChange = { joinCodeInput = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(6) },
+                            singleLine = true,
+                            label = { Text("6-char Room Code") },
+                            modifier = Modifier
+                                .weight(1f)
+                                .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
+                        )
+                        OutlinedButton(
+                            onClick = { onJoinRoom(joinCodeInput, displayNameInput) },
+                            enabled = joinCodeInput.length == 6,
+                        ) {
+                            Text("Join")
+                        }
+                    }
                 }
             }
         } else {
@@ -554,14 +660,15 @@ fun DesktopListenTogetherSection(
                 ListenTogetherConnectionState.CONNECTING -> "Connecting…"
                 ListenTogetherConnectionState.OFFLINE -> "Offline"
             }
-            Row(
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
                     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
                     .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(

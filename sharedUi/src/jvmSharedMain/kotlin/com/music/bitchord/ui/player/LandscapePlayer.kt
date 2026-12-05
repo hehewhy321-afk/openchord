@@ -31,11 +31,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -149,6 +152,7 @@ internal fun LandscapePlayerLayout(
     lyricsPane: @Composable () -> Unit,
     queuePane: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    onRequestCollapse: (() -> Unit)? = null,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
         background(Modifier.fillMaxSize())
@@ -258,6 +262,26 @@ internal fun LandscapePlayerLayout(
                     .additiveChrome(LocalPlayerChrome.current)
                     .background(chromeWhite(0.70f)),
             )
+
+            if (onRequestCollapse != null) {
+                IconButton(
+                    onClick = onRequestCollapse,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 12.dp, top = 4.dp)
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .additiveChrome(LocalPlayerChrome.current)
+                        .background(chromeWhite(0.12f)),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Collapse player",
+                        tint = chromeWhite(0.88f),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
         }
     }
 }

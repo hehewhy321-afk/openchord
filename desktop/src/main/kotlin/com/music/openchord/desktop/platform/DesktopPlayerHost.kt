@@ -7,7 +7,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.canvas.CanvasArtwork
@@ -26,6 +28,7 @@ import com.music.bitchord.ui.player.PlayerSettingsSource
 import com.music.bitchord.ui.player.SystemVolume
 import com.music.openchord.desktop.audio.AudioDeviceInfo
 import com.music.openchord.desktop.audio.MpvAudioEngine
+import com.music.openchord.desktop.audio.MpvVideoSurface
 import dev.chrisbanes.haze.HazeState
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
@@ -49,6 +52,7 @@ class DesktopPlayerHost(
     private val onBannerMessage: (String) -> Unit = {},
     externalScope: CoroutineScope? = null,
     override val party: StateFlow<PartyUi> = MutableStateFlow(PartyUi()).asStateFlow(),
+    private val videoModeEnabled: StateFlow<Boolean> = MutableStateFlow(true),
 ) : PlayerHost {
 
     private val scope: CoroutineScope = externalScope ?: CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -72,7 +76,27 @@ class DesktopPlayerHost(
                 initialValue = formatOutputUi(engine.activeSampleRateHz.value),
             )
 
-    override val musicVideoSupported: Boolean get() = false
+    override val musicVideoSupported: Boolean get() = true
+
+    override fun showsMusicVideoPicture(videoId: String): Boolean = videoModeEnabled.value
+
+    @Composable
+    override fun MusicVideo(
+        videoId: String,
+        fit: Boolean,
+        onRenderedChanged: (Boolean) -> Unit,
+        modifier: Modifier,
+    ) {
+        val attached by engine.videoAttached.collectAsStateWithLifecycle()
+        LaunchedEffect(videoId, attached) {
+            onRenderedChanged(attached)
+        }
+        // Keep SwingPanel free of overlaid Compose controls so heavyweight AWT painting stays clean.
+        MpvVideoSurface(
+            engine = engine,
+            modifier = modifier,
+        )
+    }
 
     override val lyricsShareAvailable: Boolean get() = false
 

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -286,12 +287,27 @@ private fun BedsideClockPage(
     onCycleFace: () -> Unit,
     onOpenMusic: () -> Unit,
 ) {
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 28.dp),
         contentAlignment = Alignment.Center,
     ) {
+        val compactHeight = maxHeight < 600.dp
+        val minDim = minOf(maxWidth, maxHeight)
+        val bigClockSp = when {
+            minDim < 360.dp -> 56.sp
+            minDim < 500.dp -> 74.sp
+            else -> 96.sp
+        }
+        val stackedClockSp = when {
+            maxHeight < 520.dp -> 68.sp
+            maxHeight < 680.dp -> 86.sp
+            else -> 112.sp
+        }
+        val stackedLineSp = (stackedClockSp.value * 0.93f).sp
+        val analogSize = minOf(maxWidth * 0.56f, maxHeight * 0.42f).coerceIn(130.dp, 240.dp)
+
         if (face == BedsideClockFace.COVER) {
             AsyncImage(
                 model = artUrl.artworkAt(PLAYER_ART_PX),
@@ -319,8 +335,8 @@ private fun BedsideClockPage(
                         Text(
                             text = "${clock.hours}:${clock.minutes}",
                             color = ink,
-                            fontSize = 96.sp,
-                            lineHeight = 96.sp,
+                            fontSize = bigClockSp,
+                            lineHeight = bigClockSp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = (-4).sp,
                         )
@@ -328,9 +344,9 @@ private fun BedsideClockPage(
                         Text(
                             text = clock.amPm,
                             color = ink.copy(alpha = 0.6f),
-                            fontSize = 24.sp,
+                            fontSize = (bigClockSp.value * 0.25f).sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(bottom = 14.dp),
+                            modifier = Modifier.padding(bottom = if (compactHeight) 8.dp else 14.dp),
                         )
                     }
                 }
@@ -338,20 +354,20 @@ private fun BedsideClockPage(
                     Text(
                         text = clock.hours.padStart(2, '0'),
                         color = ink,
-                        fontSize = 112.sp,
-                        lineHeight = 104.sp,
+                        fontSize = stackedClockSp,
+                        lineHeight = stackedLineSp,
                         fontWeight = FontWeight.ExtraBold,
                     )
                     Text(
                         text = clock.minutes,
                         color = ink.copy(alpha = 0.72f),
-                        fontSize = 112.sp,
-                        lineHeight = 104.sp,
+                        fontSize = stackedClockSp,
+                        lineHeight = stackedLineSp,
                         fontWeight = FontWeight.ExtraBold,
                     )
                 }
                 BedsideClockFace.ANALOG -> {
-                    Canvas(modifier = Modifier.size(210.dp)) {
+                    Canvas(modifier = Modifier.size(analogSize)) {
                         val c = Offset(size.width / 2f, size.height / 2f)
                         val r = minOf(size.width, size.height) * 0.45f
                         drawCircle(color = ink.copy(alpha = 0.18f), radius = r, center = c, style = Stroke(2.dp.toPx()))
@@ -394,13 +410,13 @@ private fun BedsideClockPage(
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(if (compactHeight) 8.dp else 14.dp))
             Text(
                 text = clock.dateLabel,
                 color = ink.copy(alpha = 0.68f),
                 style = MaterialTheme.typography.titleMedium,
             )
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(if (compactHeight) 12.dp else 22.dp))
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(16.dp))
@@ -436,69 +452,79 @@ private fun BedsideSongPage(
 ) {
     val duration = params.durationMs.coerceAtLeast(1L)
     val frac = (params.positionMs.toFloat() / duration).coerceIn(0f, 1f)
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = "${clock.hours}:${clock.minutes}",
-            color = ink.copy(alpha = 0.55f),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-        )
-        Spacer(Modifier.height(18.dp))
-        AsyncImage(
-            model = params.remoteArtUrl.artworkAt(PLAYER_ART_PX),
-            contentDescription = params.song.title,
-            contentScale = ContentScale.Crop,
+        val compactHeight = maxHeight < 620.dp
+        val artSize = minOf(maxWidth * 0.45f, maxHeight * 0.34f).coerceIn(110.dp, 240.dp)
+        Column(
             modifier = Modifier
-                .size(210.dp)
-                .clip(coverCornerShape(22.dp))
-                .background(ink.copy(alpha = 0.08f)),
-        )
-        Spacer(Modifier.height(20.dp))
-        Text(
-            text = params.song.title,
-            color = ink,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = params.song.artist,
-            color = ink.copy(alpha = 0.65f),
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(18.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(3.dp)
-                .clip(CircleShape)
-                .background(ink.copy(alpha = 0.2f)),
+                .widthIn(max = 560.dp)
+                .fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
+            Text(
+                text = "${clock.hours}:${clock.minutes}",
+                color = ink.copy(alpha = 0.55f),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(if (compactHeight) 10.dp else 18.dp))
+            AsyncImage(
+                model = params.remoteArtUrl.artworkAt(PLAYER_ART_PX),
+                contentDescription = params.song.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(artSize)
+                    .clip(coverCornerShape(22.dp))
+                    .background(ink.copy(alpha = 0.08f)),
+            )
+            Spacer(Modifier.height(if (compactHeight) 12.dp else 20.dp))
+            Text(
+                text = params.song.title,
+                color = ink,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = params.song.artist,
+                color = ink.copy(alpha = 0.65f),
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(if (compactHeight) 10.dp else 18.dp))
             Box(
                 modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(frac)
-                    .background(ink),
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(ink.copy(alpha = 0.2f)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(frac)
+                        .background(ink),
+                )
+            }
+            Spacer(Modifier.height(if (compactHeight) 14.dp else 22.dp))
+            ModernTransportStrip(
+                params = params,
+                ink = ink,
+                accentFill = ink,
+                accentInk = Color.Black,
+                pillFill = ink.copy(alpha = 0.14f),
+                compact = compactHeight,
             )
         }
-        Spacer(Modifier.height(22.dp))
-        ModernTransportStrip(
-            params = params,
-            ink = ink,
-            accentFill = ink,
-            accentInk = Color.Black,
-            pillFill = ink.copy(alpha = 0.14f),
-        )
     }
 }
 

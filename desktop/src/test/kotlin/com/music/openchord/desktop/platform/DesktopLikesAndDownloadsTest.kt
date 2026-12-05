@@ -337,4 +337,88 @@ class DesktopLikesAndDownloadsTest {
             server.stop(0)
         }
     }
+
+    @Test(timeout = 10_000L)
+    fun `googlevideo download uses bounded 512KiB Range chunks and retries 403 via re-resolve`() = runBlocking {
+        val totalSize = 1_100_000 // > 2 chunks of 512 KiB
+        val fullPayload = ByteArray(totalSize) { idx -> ((idx * 31 + 7) and 0xFF).toByte() }
+        val requestedRanges = CopyOnWriteArrayList<String>()
+        val resolveCount = AtomicInteger(0)
+
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/videoplayback") { ex ->
+            val rangeHeader = ex.requestHeaders.getFirst("Range")
+            if (rangeHeader != null) {
+                requestedRanges += rangeHeader
+            }
+            val query = ex.requestURI.query.orEmpty()
+            // Fail on the second chunk of the first URL with HTTP 403
+            if (query.contains("attempt=1") && rangeHeader != null && !rangeHeader.startsWith("bytes=0-")) {
+                val err = "Forbidden".toByteArray()
+                ex.sendResponseHeaders(403, err.size.toLong())
+                ex.responseBody.use { it.write(err) }
+                return@createContext
+            }
+
+            val spec = rangeHeader?.removePrefix("bytes=").orEmpty()
+            val start = spec.substringBefore('-').toIntOrNull() ?: 0
+            val rawEnd = spec.substringAfter('-', "").toIntOrNull() ?: (totalSize - 1)
+            val end = minOf(rawEnd, totalSize - 1)
+            val slice = fullPayload.copyOfRange(start, end + 1)
+            ex.responseHeaders.add("Content-Range", "bytes $start-$end/$totalSize")
+            ex.responseHeaders.add("Content-Length", slice.size.toString())
+            ex.sendResponseHeaders(206, slice.size.toLong())
+            ex.responseBody.use { it.write(slice) }
+        }
+        server.start()
+        try {
+            val port = server.address.port
+            val client = okhttp3.OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val req = chain.request()
+                    val redirected = req.url.newBuilder()
+                        .scheme("http")
+                        .host("127.0.0.1")
+                        .port(port)
+                        .build()
+                    chain.proceed(req.newBuilder().url(redirected).build())
+                }
+                .build()
+
+            val downloadsDir = tempDir.resolve("gv-dl")
+            val indexFile = tempDir.resolve("gv-index.json")
+            val manager = DesktopDownloadsManager(
+                downloadsDir = downloadsDir,
+                indexFile = indexFile,
+                client = client,
+                resolver = { song ->
+                    val attempt = resolveCount.incrementAndGet()
+                    ResolvedDownload(
+                        url = "https://rr1---sn-test.googlevideo.com/videoplayback?id=${song.videoId}&clen=$totalSize&attempt=$attempt",
+                        headers = mapOf("User-Agent" to "OpenChord-Test"),
+                        extension = "m4a",
+                    )
+                },
+            )
+
+            val result = manager.downloadSong(sampleSong("gv1", "Range Track"))
+            assertTrue(result.isSuccess)
+            assertEquals(2, resolveCount.get())
+            val outFile = downloadsDir.resolve("gv1.m4a")
+            assertTrue(Files.isRegularFile(outFile))
+            assertEquals(fullPayload.toList(), Files.readAllBytes(outFile).toList())
+            assertTrue("Expected at least 3 Range requests", requestedRanges.size >= 3)
+            for (range in requestedRanges) {
+                val bounds = range.removePrefix("bytes=").split('-')
+                val len = bounds[1].toLong() - bounds[0].toLong() + 1L
+                assertTrue("Range chunk $range exceeded 512 KiB", len <= 512L * 1024L)
+            }
+
+            manager.removeDownload("gv1")
+            assertFalse(Files.exists(outFile))
+            assertFalse(manager.downloadedIds.value.contains("gv1"))
+        } finally {
+            server.stop(0)
+        }
+    }
 }

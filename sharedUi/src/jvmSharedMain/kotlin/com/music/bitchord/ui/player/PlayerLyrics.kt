@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -13,6 +14,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -134,6 +136,8 @@ import com.music.bitchord.data.lyrics.isGeniusSectionHeader
 import com.music.bitchord.data.lyrics.GrowingWord
 import com.music.bitchord.data.lyrics.LyricAlignment
 import com.music.bitchord.data.appearance.CustomizationDefaults
+import com.music.bitchord.data.appearance.LyricsWordAnimation
+import com.music.bitchord.ui.components.LocalLyricsWordAnimation
 import com.music.bitchord.ui.components.scaledMotionMs
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsSource
@@ -824,6 +828,8 @@ private fun SweptLyricLine(
     alignEnd: Boolean = false,
     laneLocked: Boolean = false,
     translationProgress: State<Float>? = null,
+    wordAnimation: LyricsWordAnimation = LyricsWordAnimation.DEFAULT,
+    reducedMotion: Boolean = false,
     /** What the words are set in — see [PanelVoice] for which lines differ. */
     color: Color = Color.White,
 ) {
@@ -887,8 +893,10 @@ private fun SweptLyricLine(
     // in is the thing being read; on a single line pinned between the credits
     // and the slider it has nothing to rise away from and reads as the strip
     // itself twitching.
+    val effectiveRise = rise || (wordAnimation != LyricsWordAnimation.DEFAULT && !reducedMotion)
+    val effectiveFeather = LyricsWordAnimationEffects.featherFor(wordAnimation, feather)
     val riseAgainst: (Modifier) -> Modifier = { inner ->
-        if (!rise) {
+        if (!effectiveRise) {
             inner
         } else {
             Modifier
@@ -904,6 +912,8 @@ private fun SweptLyricLine(
                             inset = glowRoom.toPx(),
                             peak = WORD_RISE.toPx(),
                             growth = growth,
+                            wordAnimation = wordAnimation,
+                            reducedMotion = reducedMotion,
                         )
                     }
                 }
@@ -922,7 +932,7 @@ private fun SweptLyricLine(
             // Not started: nothing lit, the dim copy is the whole of it.
             position <= line.timeMs -> Unit
             else -> layout?.let {
-                sweepTo(it, line.revealedChars(position), line.sweepSpans, feather)
+                sweepTo(it, line.revealedChars(position), line.sweepSpans, effectiveFeather)
             }
         }
     }
@@ -991,7 +1001,7 @@ private fun SweptLyricLine(
             modifier = riseAgainst(
                 Modifier
                     .graphicsLayer {
-                        compositingStrategy = if (feather) {
+                        compositingStrategy = if (effectiveFeather) {
                             CompositingStrategy.Offscreen
                         } else {
                             CompositingStrategy.Auto
@@ -1094,6 +1104,8 @@ private fun ContentDrawScope.riseWith(
     inset: Float,
     peak: Float,
     growth: CharGrowth,
+    wordAnimation: LyricsWordAnimation = LyricsWordAnimation.DEFAULT,
+    reducedMotion: Boolean = false,
 ) {
     if (!line.isLifted(positionMs)) {
         drawContent()
@@ -1143,7 +1155,20 @@ private fun ContentDrawScope.riseWith(
             } else {
                 // Only what is off the floor gets room above the row to be off
                 // it in; see [top].
-                sliceRisen(from, top - peak, to, bottom, -lift * peak)
+                val wScale = LyricsWordAnimationEffects.wordScale(
+                    mode = wordAnimation,
+                    wordLift = lift,
+                    wordIndex = index,
+                    positionMs = positionMs,
+                    reducedMotion = reducedMotion,
+                )
+                val wLiftMult = LyricsWordAnimationEffects.wordLiftMultiplier(
+                    mode = wordAnimation,
+                    wordIndex = index,
+                    positionMs = positionMs,
+                    reducedMotion = reducedMotion,
+                )
+                sliceRisen(from, top - peak * 1.5f, to, bottom, -lift * peak * wLiftMult, wordScale = wScale)
             }
             at = end
             edge = to
@@ -1270,10 +1295,18 @@ private fun ContentDrawScope.sliceRisen(
     to: Float,
     bottom: Float,
     dy: Float,
+    wordScale: Float = 1f,
 ) {
     if (to <= from) return
-    clipShiftedDown(left = from, top = top, right = to, bottom = bottom, dy = dy) {
-        this@sliceRisen.drawContent()
+    val overhang = if (wordScale > 1f) (to - from) * (wordScale - 1f) / 2f else 0f
+    clipShiftedDown(left = from - overhang, top = top, right = to + overhang, bottom = bottom, dy = dy) {
+        if (wordScale != 1f) {
+            scale(wordScale, wordScale, Offset((from + to) / 2f, (top + bottom) / 2f)) {
+                this@sliceRisen.drawContent()
+            }
+        } else {
+            this@sliceRisen.drawContent()
+        }
     }
 }
 
@@ -1896,6 +1929,7 @@ internal fun LyricsPanel(
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val animationSpeed by PlayerSettings.animationSpeed.collectAsStateWithLifecycle()
     val lyricsMotionStyle by PlayerSettings.lyricsMotionStyle.collectAsStateWithLifecycle()
+    val wordAnimation = LocalLyricsWordAnimation.current
     val lyricsGlow by PlayerSettings.lyricsGlow.collectAsStateWithLifecycle()
     val lyricsTextScale by PlayerSettings.lyricsTextScale.collectAsStateWithLifecycle()
     val lyricsLineSpacingScale by PlayerSettings.lyricsLineSpacingScale.collectAsStateWithLifecycle()
@@ -2157,7 +2191,11 @@ internal fun LyricsPanel(
             val blur by animateDpAsState(
                 targetValue = when {
                     !isSynced || reduceDynamicBlur || !lyricsBlur || !elementBlur || browsing || isActive -> 0.dp
-                    else -> LINE_FALLOFF_BLUR[step.coerceAtMost(LINE_FALLOFF_BLUR.lastIndex)]
+                    else -> LyricsWordAnimationEffects.inactiveBlurDp(
+                        mode = wordAnimation,
+                        baseBlurDp = LINE_FALLOFF_BLUR[step.coerceAtMost(LINE_FALLOFF_BLUR.lastIndex)],
+                        reducedMotion = reduceAnimation,
+                    )
                 },
                 animationSpec = tween(settleMs, easing = LYRIC_EASING),
                 label = "lyricBlur",
@@ -2296,15 +2334,20 @@ internal fun LyricsPanel(
                 val interaction = remember { MutableInteractionSource() }
                 val pressed by interaction.collectIsPressedAsState()
                 val scale by animateFloatAsState(
-                    targetValue = when {
-                        pressed -> PRESSED_SCALE
-                        isActive -> 1f
-                        else -> INACTIVE_SCALE
-                    },
-                    animationSpec = tween(
-                        durationMillis = if (pressed) 120 else LYRIC_SETTLE_MS,
-                        easing = LYRIC_EASING,
+                    targetValue = LyricsWordAnimationEffects.lineScale(
+                        mode = wordAnimation,
+                        isActive = isActive,
+                        pressed = pressed,
+                        pressedScale = PRESSED_SCALE,
+                        inactiveScale = INACTIVE_SCALE,
+                        reducedMotion = reduceAnimation,
                     ),
+                    animationSpec = when {
+                        pressed -> tween(durationMillis = 120, easing = LYRIC_EASING)
+                        !reduceAnimation && wordAnimation == LyricsWordAnimation.SPRING_BUMP && isActive ->
+                            spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMediumLow)
+                        else -> tween(durationMillis = settleMs, easing = LYRIC_EASING)
+                    },
                     label = "lyricScale",
                 )
                 // Apple's bloom on the line being sung. Fades in and out with
@@ -2473,6 +2516,8 @@ internal fun LyricsPanel(
                         alignEnd = alignEnd,
                         laneLocked = duet,
                         rise = lyricsMotionStyle.risesWords,
+                        wordAnimation = wordAnimation,
+                        reducedMotion = reduceAnimation,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     // A line the service handed back unchanged ("falling
@@ -2611,6 +2656,8 @@ private fun PanelVoice(
      * movement competes with the line being read and makes the row look busy.
      */
     rise: Boolean = true,
+    wordAnimation: LyricsWordAnimation = LyricsWordAnimation.DEFAULT,
+    reducedMotion: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     // Vazirmatn for Persian/Arabic-script lines; Latin lines keep the player's font.
@@ -2646,6 +2693,8 @@ private fun PanelVoice(
             alignEnd = alignEnd,
             laneLocked = laneLocked,
             translationProgress = translationProgress,
+            wordAnimation = wordAnimation,
+            reducedMotion = reducedMotion,
             color = Color.White,
         )
     } else if (line.isWordSynced) {
@@ -2670,6 +2719,8 @@ private fun PanelVoice(
             alignEnd = alignEnd,
             laneLocked = laneLocked,
             translationProgress = translationProgress,
+            wordAnimation = wordAnimation,
+            reducedMotion = reducedMotion,
             color = Color.White,
         )
     } else {

@@ -53,6 +53,7 @@ import com.music.openchord.desktop.platform.DesktopDownloadsManager
 import com.music.openchord.desktop.platform.DesktopLikesStore
 import com.music.openchord.desktop.platform.DesktopListenTogetherClient
 import com.music.openchord.desktop.platform.DesktopListeningStats
+import com.music.openchord.desktop.platform.DesktopPaths
 import com.music.openchord.desktop.platform.DesktopSettingsStore
 import com.music.openchord.desktop.platform.DesktopUpdateInfo
 import com.music.openchord.desktop.platform.DesktopUpdater
@@ -61,6 +62,7 @@ import com.music.openchord.desktop.platform.ListenTogetherConnectionState
 import java.io.Closeable
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.sin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -85,7 +87,10 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /** Top-level navigation destinations in the desktop shell. */
@@ -177,7 +182,9 @@ class DesktopViewModel(
     private val fetchArtistIdByName: suspend (String) -> Result<String?> = { name ->
         YtMusicRepository.findArtistPageId(name)
     },
-    private val scanLocalAudio: (List<Path>) -> List<Song> = LocalAudioScanner::scanFolders,
+    private val scanLocalAudio: (List<Path>) -> List<Song> = { folders ->
+        LocalAudioScanner.scanFolders(folders, coverCacheDir = DesktopPaths.current().cacheDir)
+    },
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     val likesStore: DesktopLikesStore? = null,
     val downloadsManager: DesktopDownloadsManager? = null,
@@ -221,6 +228,11 @@ class DesktopViewModel(
     ),
     private val checkUpdate: suspend () -> DesktopUpdateInfo? = { DesktopUpdater.checkLatest() },
     checkUpdatesOnStartup: Boolean = autoLoadHome,
+    private val fetchMoodGenreArtwork: suspend (String, String?) -> Result<String?> = { browseId, params ->
+        YtMusicRepository.moodGenreArtwork(browseId, params)
+    },
+    private val resolveAudioVersion: suspend (Song) -> Song = { YtMusicRepository.resolveAudio(it) },
+    private val resolveVideoVersion: suspend (Song) -> Song? = { YtMusicRepository.resolveVideo(it) },
 ) {
     interface DiscordPresenceBridge : Closeable {
         fun updatePresence(song: Song?, isPlaying: Boolean, positionMs: Long, durationMs: Long)
@@ -287,6 +299,7 @@ class DesktopViewModel(
     val exploreRefreshing: StateFlow<Boolean> = _exploreRefreshing.asStateFlow()
 
     private var exploreLoadJob: Job? = null
+    private var exploreArtworkJob: Job? = null
     private var exploreAttempted = false
 
     // ── Mixes ────────────────────────────────────────────────────────────────
@@ -396,6 +409,7 @@ class DesktopViewModel(
 
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
+    val searchQuery: StateFlow<String> get() = query
 
     private val _filter = MutableStateFlow(SearchFilter.ALL)
     val filter: StateFlow<SearchFilter> = _filter.asStateFlow()
@@ -489,6 +503,14 @@ class DesktopViewModel(
 
     private val loadGeneration = AtomicLong(0L)
     private var trackLoadJob: Job? = null
+    private var versionSwitchJob: Job? = null
+    private var energyPulseJob: Job? = null
+
+    private val _videoModeEnabled = MutableStateFlow(false)
+    val videoModeEnabled: StateFlow<Boolean> = _videoModeEnabled.asStateFlow()
+
+    private val _audioEnergy = MutableStateFlow(0f)
+    val audioEnergy: StateFlow<Float> = _audioEnergy.asStateFlow()
 
     private val statsLock = Any()
     private var activeStatsSong: Song? = null
@@ -602,6 +624,7 @@ class DesktopViewModel(
                 }
                 _mpvMissing.value = snap.mpvMissing
                 playbackPosition.report(snap.positionMs, isPlaying = snap.isPlaying)
+                updateAudioEnergy(isPlaying = snap.isPlaying && !snap.isLoading)
                 updateListeningStats(isPlaying = snap.isPlaying)
                 publishMediaKeysMetadata(_currentSong.value, snap)
                 publishDiscordPresence(_currentSong.value, snap)
@@ -883,9 +906,11 @@ class DesktopViewModel(
     fun loadExplore() {
         exploreAttempted = true
         exploreLoadJob?.cancel()
+        exploreArtworkJob?.cancel()
         _exploreState.value = UiState.Loading
         exploreLoadJob = scope.launch {
-            _exploreState.value = fetchExplore().fold(
+            val result = fetchExplore()
+            _exploreState.value = result.fold(
                 onSuccess = { sections ->
                     if (sections.isEmpty()) UiState.Error("No moods or genres available")
                     else UiState.Success(sections)
@@ -894,18 +919,23 @@ class DesktopViewModel(
                     UiState.Error(err.message ?: "Failed to load Explore")
                 },
             )
+            result.getOrNull()?.takeIf { it.isNotEmpty() }?.let { sections ->
+                backfillExploreArtwork(sections)
+            }
         }
     }
 
     fun refreshExplore() {
         if (_exploreRefreshing.value) return
         _exploreRefreshing.value = true
+        exploreArtworkJob?.cancel()
         scope.launch {
             try {
                 fetchExplore().fold(
                     onSuccess = { sections ->
                         if (sections.isNotEmpty()) {
                             _exploreState.value = UiState.Success(sections)
+                            backfillExploreArtwork(sections)
                         }
                     },
                     onFailure = { err ->
@@ -918,6 +948,52 @@ class DesktopViewModel(
                 )
             } finally {
                 _exploreRefreshing.value = false
+            }
+        }
+    }
+
+    private fun backfillExploreArtwork(sections: List<MoodGenreSection>) {
+        val pendingTargets = sections
+            .asSequence()
+            .flatMap { it.items.asSequence() }
+            .filter { it.thumbnailUrl == null && it.browseId.isNotBlank() }
+            .distinctBy { it.browseId to it.params }
+            .toList()
+        if (pendingTargets.isEmpty()) return
+
+        exploreArtworkJob?.cancel()
+        exploreArtworkJob = scope.launch {
+            val semaphore = Semaphore(EXPLORE_ARTWORK_CONCURRENCY)
+            coroutineScope {
+                for (genre in pendingTargets) {
+                    launch {
+                        val artUrl = semaphore.withPermit {
+                            runCatching {
+                                fetchMoodGenreArtwork(genre.browseId, genre.params).getOrNull()
+                            }.getOrNull()?.takeIf { it.isNotBlank() }
+                        } ?: return@launch
+
+                        _exploreState.update { current ->
+                            val success = current as? UiState.Success ?: return@update current
+                            var changed = false
+                            val updatedSections = success.data.map { section ->
+                                val updatedItems = section.items.map { item ->
+                                    if (item.browseId == genre.browseId &&
+                                        item.params == genre.params &&
+                                        item.thumbnailUrl == null
+                                    ) {
+                                        changed = true
+                                        item.copy(thumbnailUrl = artUrl)
+                                    } else {
+                                        item
+                                    }
+                                }
+                                if (updatedItems != section.items) section.copy(items = updatedItems) else section
+                            }
+                            if (changed) UiState.Success(updatedSections) else current
+                        }
+                    }
+                }
             }
         }
     }
@@ -966,7 +1042,9 @@ class DesktopViewModel(
         libraryLoadJob?.cancel()
         _libraryState.value = UiState.Loading
         libraryLoadJob = scope.launch {
-            _libraryState.value = fetchLibrary().fold(
+            val result = fetchLibrary()
+            result.onSuccess { page -> seedLikedSongsFromRemote(page.likedSongs) }
+            _libraryState.value = result.fold(
                 onSuccess = { page -> UiState.Success(page) },
                 onFailure = { err -> UiState.Error(err.message ?: "Failed to load Library") },
             )
@@ -980,7 +1058,10 @@ class DesktopViewModel(
             try {
                 loadLibraryPlaylists()
                 fetchLibrary().fold(
-                    onSuccess = { page -> _libraryState.value = UiState.Success(page) },
+                    onSuccess = { page ->
+                        seedLikedSongsFromRemote(page.likedSongs)
+                        _libraryState.value = UiState.Success(page)
+                    },
                     onFailure = { err ->
                         if (_libraryState.value !is UiState.Success) {
                             _libraryState.value = UiState.Error(err.message ?: "Failed to refresh Library")
@@ -1456,6 +1537,11 @@ class DesktopViewModel(
                 }
             } else {
                 val result = fetchBrowseSongs(browseId)
+                if (browseId == YtMusicRepository.LIKED_MUSIC) {
+                    result.onSuccess { songPage ->
+                        seedLikedSongsFromRemote(songPage.songs)
+                    }
+                }
                 _detailStack.update { stack ->
                     stack.map { page ->
                         if (page.browseId == browseId && page.songs is UiState.Loading) {
@@ -1518,6 +1604,11 @@ class DesktopViewModel(
         }
         scope.launch {
             val result = fetchMoreSongs(token)
+            if (targetBrowseId == YtMusicRepository.LIKED_MUSIC) {
+                result.onSuccess { nextPage ->
+                    seedLikedSongsFromRemote(nextPage.songs)
+                }
+            }
             _detailStack.update { stack ->
                 stack.map { page ->
                     if (page.browseId != targetBrowseId) {
@@ -1614,6 +1705,10 @@ class DesktopViewModel(
             }
         }
     }
+
+    fun updateSearchQuery(query: String) = onQueryChange(query)
+
+    fun clearSearch() = onQueryChange("")
 
     fun submitSearch() {
         val trimmed = _query.value.trim()
@@ -2042,8 +2137,104 @@ class DesktopViewModel(
         }
     }
 
+    fun cancelDownload(videoId: String) {
+        downloadsManager?.cancelDownload(videoId)
+    }
+
+    fun removeDownload(videoId: String) {
+        downloadsManager?.removeDownload(videoId)
+    }
+
     fun deleteDownload(videoId: String) {
         downloadsManager?.deleteDownload(videoId)
+    }
+
+    fun toggleVideoMode() {
+        val next = !_videoModeEnabled.value
+        _videoModeEnabled.value = next
+        if (!next) {
+            engine.detachVideoSurface()
+        }
+    }
+
+    fun canSwitchAudioVideo(song: Song?): Boolean {
+        if (song == null || song.videoId.isBlank()) return false
+        val isLocal = song.localUri != null &&
+            (song.videoId == song.localUri || "://" in song.videoId || song.videoId.startsWith("local:"))
+        if (isLocal) return false
+        if (song.videoId.startsWith("webdav:") || song.playbackSourceId == DesktopWebDavClient.BROWSE_ID) return false
+        val rawLocal = song.localPath ?: song.localUri
+        if (rawLocal != null && rawLocal.startsWith("smb://", ignoreCase = true)) return false
+        return true
+    }
+
+    fun toggleAudioVideoVersion(song: Song) {
+        if (!canSwitchAudioVideo(song)) return
+        versionSwitchJob?.cancel()
+        versionSwitchJob = scope.launch {
+            val resumePosMs = if (_currentSong.value?.videoId == song.videoId) {
+                engine.state.value.positionMs.coerceAtLeast(0L)
+            } else {
+                0L
+            }
+            val resolved = runCatching {
+                if (song.isVideo) {
+                    resolveAudioVersion(song)
+                } else {
+                    resolveVideoVersion(song)
+                }
+            }.getOrNull()
+
+            if (resolved == null || resolved.videoId == song.videoId) {
+                val msg = if (song.isVideo) {
+                    "No audio-only version available for \"${song.title}\""
+                } else {
+                    "No music video available for \"${song.title}\""
+                }
+                showMessage(msg)
+                return@launch
+            }
+
+            val updatedSong = resolved.copy(
+                isVideoOrigin = song.isVideoOrigin || resolved.isVideo,
+                queueTier = song.queueTier,
+                queueEntryId = song.queueEntryId,
+                radioName = song.radioName,
+                playbackSource = song.playbackSource,
+                playbackSourceType = song.playbackSourceType,
+                playbackSourceId = song.playbackSourceId,
+            )
+
+            var swappedCurrent = false
+            synchronized(queueLock) {
+                val list = _queue.value
+                val curIdx = _currentIndex.value
+                val idx = when {
+                    curIdx in list.indices && list[curIdx].videoId == song.videoId -> curIdx
+                    else -> list.indexOfFirst { it.videoId == song.videoId }
+                }
+                if (idx >= 0) {
+                    val mutable = list.toMutableList()
+                    mutable[idx] = updatedSong
+                    _queue.value = mutable
+                    if (idx == curIdx) {
+                        _currentSong.value = updatedSong
+                        swappedCurrent = true
+                    }
+                } else if (_currentSong.value?.videoId == song.videoId) {
+                    _currentSong.value = updatedSong
+                    swappedCurrent = true
+                }
+            }
+
+            if (swappedCurrent) {
+                _videoModeEnabled.value = updatedSong.isVideo
+                if (!updatedSong.isVideo) {
+                    engine.detachVideoSurface()
+                }
+                startLoadingSong(updatedSong, startPositionMs = resumePosMs)
+            }
+        }
     }
 
     fun setDownloadLikedSongs(enabled: Boolean) {
@@ -2155,7 +2346,29 @@ class DesktopViewModel(
         }
     }
 
-    private fun startLoadingSong(song: Song) {
+    private fun seedLikedSongsFromRemote(songs: List<Song>) {
+        val store = likesStore ?: return
+        if (songs.isEmpty()) return
+        val pending = store.pendingSync.value
+        var addedAny = false
+        for (song in songs) {
+            if (song.videoId.isBlank() || song.videoId in pending) continue
+            if (store.localRatingOf(song.videoId) != LikeStatus.LIKE) {
+                addedAny = true
+            }
+            store.recordRating(
+                videoId = song.videoId,
+                status = LikeStatus.LIKE,
+                song = song,
+                queueForAccountSync = false,
+            )
+        }
+        if (addedAny && settings.downloadLikedSongs.value) {
+            syncLikedSongs()
+        }
+    }
+
+    private fun startLoadingSong(song: Song, startPositionMs: Long = 0L) {
         flushListeningSegment(forceCountPlay = false, resetTrack = true)
         synchronized(statsLock) {
             activeStatsSong = song
@@ -2182,6 +2395,7 @@ class DesktopViewModel(
                     url = resolved.url,
                     headers = resolved.headers,
                     startPlaying = true,
+                    startPositionMs = startPositionMs,
                 )
                 if (!suppressPartyPublish && party.value.inParty && !party.value.controlsLocked) {
                     scope.launch {
@@ -2199,6 +2413,29 @@ class DesktopViewModel(
                     engine.setPlaying(false)
                     _errorBanner.value = t.message ?: "Unable to play \"${song.title}\""
                 }
+            }
+        }
+    }
+
+    private fun updateAudioEnergy(isPlaying: Boolean) {
+        if (!isPlaying) {
+            energyPulseJob?.cancel()
+            energyPulseJob = null
+            if (_audioEnergy.value != 0f) {
+                _audioEnergy.value = 0f
+            }
+            return
+        }
+        if (energyPulseJob?.isActive == true) return
+        energyPulseJob = scope.launch {
+            val startNs = System.nanoTime()
+            while (isActive) {
+                val tSec = (System.nanoTime() - startNs) / 1_000_000_000.0
+                val primary = sin(tSec * 4.4)
+                val harmonic = sin(tSec * 9.7)
+                val energy = (0.58 + 0.24 * primary + 0.16 * harmonic).toFloat().coerceIn(0.15f, 1.0f)
+                _audioEnergy.value = energy
+                delay(AUDIO_ENERGY_INTERVAL_MS)
             }
         }
     }
@@ -2402,8 +2639,12 @@ class DesktopViewModel(
     fun close() {
         flushListeningSegment(forceCountPlay = false, resetTrack = true)
         trackLoadJob?.cancel()
+        versionSwitchJob?.cancel()
+        energyPulseJob?.cancel()
+        _audioEnergy.value = 0f
         homeLoadJob?.cancel()
         exploreLoadJob?.cancel()
+        exploreArtworkJob?.cancel()
         mixesLoadJob?.cancel()
         libraryLoadJob?.cancel()
         localScanJob?.cancel()
@@ -2447,6 +2688,8 @@ class DesktopViewModel(
         const val MIN_EOF_PLAY_MS = 5_000L
         const val MAX_SEGMENT_MS = 3_600_000L
         const val PARTY_SEEK_DRIFT_MS = 2_500L
+        const val EXPLORE_ARTWORK_CONCURRENCY = 4
+        const val AUDIO_ENERGY_INTERVAL_MS = 80L
 
         suspend fun defaultStreamResolver(song: Song): ResolvedStream {
             val local = song.localPath ?: song.localUri

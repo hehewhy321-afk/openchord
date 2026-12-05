@@ -46,13 +46,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.appearance.PlayerAppearanceLayout
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.PlaybackPosition
+import com.music.bitchord.ui.components.LocalMinimalPlayerMode
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
+import com.music.bitchord.ui.player.PlayerSettings
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -103,6 +106,8 @@ internal fun ModernStyleHeader(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
+    val hideNavBar by PlayerSettings.hideNavBarInPlayer.collectAsStateWithLifecycle()
+    val minimalMode = hideNavBar || LocalMinimalPlayerMode.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -129,65 +134,67 @@ internal fun ModernStyleHeader(
                 modifier = Modifier.size(24.dp),
             )
         }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HeaderPillIcon(
-                onClick = {
-                    haptics.play(Haptic.Tap)
-                    params.onOpenAppearance()
-                },
-                bg = pillBg,
+        if (!minimalMode) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Palette,
-                    contentDescription = "Player appearance",
-                    tint = tint,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            HeaderPillIcon(
-                onClick = {
-                    haptics.play(Haptic.Tap)
-                    params.onOpenQueue()
-                },
-                bg = pillBg,
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                    contentDescription = "Queue",
-                    tint = tint,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
-            HeaderPillIcon(
-                onClick = {
-                    haptics.play(Haptic.Tap)
-                    params.onOpenLyrics()
-                },
-                bg = pillBg,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Lyrics,
-                    contentDescription = "Lyrics",
-                    tint = tint,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            HeaderPillIcon(
-                onClick = {
-                    haptics.play(Haptic.Tap)
-                    params.onOpenMenu()
-                },
-                bg = pillBg,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MoreHoriz,
-                    contentDescription = "More options",
-                    tint = tint,
-                    modifier = Modifier.size(20.dp),
-                )
+                HeaderPillIcon(
+                    onClick = {
+                        haptics.play(Haptic.Tap)
+                        params.onOpenAppearance()
+                    },
+                    bg = pillBg,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Palette,
+                        contentDescription = "Player appearance",
+                        tint = tint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                HeaderPillIcon(
+                    onClick = {
+                        haptics.play(Haptic.Tap)
+                        params.onOpenQueue()
+                    },
+                    bg = pillBg,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                        contentDescription = "Queue",
+                        tint = tint,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                HeaderPillIcon(
+                    onClick = {
+                        haptics.play(Haptic.Tap)
+                        params.onOpenLyrics()
+                    },
+                    bg = pillBg,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lyrics,
+                        contentDescription = "Lyrics",
+                        tint = tint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                HeaderPillIcon(
+                    onClick = {
+                        haptics.play(Haptic.Tap)
+                        params.onOpenMenu()
+                    },
+                    bg = pillBg,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreHoriz,
+                        contentDescription = "More options",
+                        tint = tint,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }

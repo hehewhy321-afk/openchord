@@ -28,24 +28,40 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
@@ -54,6 +70,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,18 +82,22 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -88,25 +109,46 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.appearance.LyricsWordAnimation
+import com.music.bitchord.data.lyrics.LyricLine
+import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.EntityType
+import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.PlaybackSourceType
+import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.SearchHistoryEntity
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
+import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.toSong
+import com.music.bitchord.data.model.withoutVideos
 import com.music.bitchord.ui.LocalPullToRefreshEnabled
+import com.music.bitchord.ui.LyricsProviderState
+import com.music.bitchord.ui.components.LocalAnimationSpeed
+import com.music.bitchord.ui.components.LocalBlurQuality
+import com.music.bitchord.ui.components.LocalBlurStrengthDp
+import com.music.bitchord.ui.components.LocalCoverCornerRadiusDp
+import com.music.bitchord.ui.components.LocalElementBlurEnabled
+import com.music.bitchord.ui.components.LocalHomeStyle
+import com.music.bitchord.ui.components.LocalLyricsWordAnimation
+import com.music.bitchord.ui.components.LocalMinimalPlayerMode
+import com.music.bitchord.ui.components.LocalPlaylistStyle
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.SearchField
+import com.music.bitchord.ui.components.VideoThumbnails
+import com.music.bitchord.ui.components.coverCornerShape
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.opendeck.AppearancePickerRequest
 import com.music.bitchord.ui.player.NowPlayingScreen
@@ -121,37 +163,71 @@ import com.music.openchord.desktop.DesktopAppIcon
 import com.music.openchord.desktop.DesktopAppInfo
 import com.music.openchord.desktop.DesktopTab
 import com.music.openchord.desktop.DesktopViewModel
+import com.music.openchord.desktop.audio.MpvVideoSurface
+import com.music.openchord.desktop.audio.PlaybackStateSnapshot
 import com.music.openchord.desktop.auth.DesktopAccountSession
 import com.music.openchord.desktop.auth.DesktopSignInDialog
 import com.music.openchord.desktop.os.DesktopFilePicker
 import com.music.openchord.desktop.os.TrayController
+import com.music.openchord.desktop.platform.DesktopLyricsPreset
 import com.music.openchord.desktop.platform.DesktopUpdateInfo
 import java.awt.Desktop
 import java.net.URI
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val DesktopDarkColors = darkColorScheme(
-    primary = Color.White,
-    onPrimary = Color.Black,
-    secondary = Color(0xFFFA2D48),
-    onSecondary = Color.White,
-    background = Color(0xFF0A0A0C),
-    onBackground = Color.White,
-    surface = Color(0xFF111114),
-    onSurface = Color.White,
-    surfaceVariant = Color(0xFF1C1C21),
-    onSurfaceVariant = Color(0xFF9A9AA3),
-    outline = Color(0xFF2C2C32),
-    error = Color(0xFFFF5A5F),
-    onError = Color.White,
-)
+internal fun mapDesktopLyricsPresetToWordAnimation(preset: DesktopLyricsPreset): LyricsWordAnimation = when (preset) {
+    DesktopLyricsPreset.SPRING_BUMP -> LyricsWordAnimation.SPRING_BUMP
+    DesktopLyricsPreset.KINETIC_WAVE -> LyricsWordAnimation.KINETIC_WAVE
+    DesktopLyricsPreset.KARAOKE_POP -> LyricsWordAnimation.KARAOKE_POP
+    DesktopLyricsPreset.GLASS_FLOAT -> LyricsWordAnimation.GLASS_FLOAT
+    DesktopLyricsPreset.AUTO,
+    DesktopLyricsPreset.WORD_BY_WORD,
+    DesktopLyricsPreset.LEGACY,
+    DesktopLyricsPreset.PLAIN,
+    -> LyricsWordAnimation.DEFAULT
+}
+
+internal fun filterVisibleHomeState(
+    state: UiState<List<HomeShelf>>,
+    hideRecents: Boolean,
+    hideHomeVideos: Boolean,
+    hideTopPicks: Boolean,
+    hideHomeMoods: Boolean,
+): UiState<List<HomeShelf>> {
+    val loaded = state as? UiState.Success ?: return state
+    if (!hideRecents && !hideHomeVideos && !hideTopPicks && !hideHomeMoods) return state
+    var shelves = loaded.data
+    if (hideRecents) {
+        shelves = shelves.filterNot {
+            it.title.equals(YtMusicRepository.RECENT_TITLE, ignoreCase = true) ||
+                it.title.equals("Recents", ignoreCase = true)
+        }
+    }
+    if (hideHomeVideos) {
+        shelves = shelves.withoutVideos()
+    }
+    if (hideTopPicks) {
+        shelves = shelves.filterNot {
+            it.title.equals("Top Picks", ignoreCase = true) ||
+                it.title.equals("Top Picks for You", ignoreCase = true)
+        }
+    }
+    if (hideHomeMoods) {
+        shelves = shelves.filterNot {
+            it.title.contains("Mood", ignoreCase = true)
+        }
+    }
+    return UiState.Success(shelves)
+}
 
 /**
- * Root Compose Desktop shell providing dark theme, disabled pull-to-refresh,
- * left navigation rail (Home, Explore, Mixes, Library, Search, Local, Appearance, Account),
- * detail stack, full-screen [NowPlayingScreen], sign-in & appearance dialogs,
+ * Root Compose Desktop shell providing adaptive light/dark/system theming, pull-to-refresh,
+ * scrollable left navigation rail, inline Home search, detail stack, full-screen [NowPlayingScreen],
+ * Video + Lyrics split mode, border light effects, minimal mode, sign-in & appearance dialogs,
  * missing-mpv & error banners, snackbar messages, and the bottom [DesktopPlayerBar].
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -250,6 +326,43 @@ fun DesktopShell(
     val appearanceOpen by viewModel.appearanceOpen.collectAsStateWithLifecycle()
     val mpvMissing by viewModel.mpvMissing.collectAsStateWithLifecycle()
     val errorBanner by viewModel.errorBanner.collectAsStateWithLifecycle()
+    val videoModeEnabled by viewModel.videoModeEnabled.collectAsStateWithLifecycle()
+    val audioEnergy by viewModel.audioEnergy.collectAsStateWithLifecycle()
+
+    val themeMode by viewModel.settings.themeMode.collectAsStateWithLifecycle()
+    val minimalPlayerMode by viewModel.settings.minimalPlayerMode.collectAsStateWithLifecycle()
+    val borderEffect by viewModel.settings.borderEffect.collectAsStateWithLifecycle()
+    val borderEffectThicknessDp by viewModel.settings.borderEffectThicknessDp.collectAsStateWithLifecycle()
+    val borderEffectIntensity by viewModel.settings.borderEffectIntensity.collectAsStateWithLifecycle()
+    val borderSyncSensitivity by viewModel.settings.borderSyncSensitivity.collectAsStateWithLifecycle()
+    val borderCustomColorArgb by viewModel.settings.borderCustomColorArgb.collectAsStateWithLifecycle()
+    val coverCornerRadiusDp by viewModel.settings.coverCornerRadiusDp.collectAsStateWithLifecycle()
+    val blurStrengthDp by viewModel.settings.blurStrengthDp.collectAsStateWithLifecycle()
+    val blurQuality by viewModel.settings.blurQuality.collectAsStateWithLifecycle()
+    val elementBlur by viewModel.settings.elementBlur.collectAsStateWithLifecycle()
+    val animationSpeed by viewModel.settings.animationSpeed.collectAsStateWithLifecycle()
+    val homeStyle by viewModel.settings.homeStyle.collectAsStateWithLifecycle()
+    val playlistStyle by viewModel.settings.playlistStyle.collectAsStateWithLifecycle()
+    val desktopLyricsPreset by viewModel.settings.desktopLyricsPreset.collectAsStateWithLifecycle()
+    val hideRecents by viewModel.settings.hideRecents.collectAsStateWithLifecycle()
+    val hideHomeVideos by viewModel.settings.hideHomeVideos.collectAsStateWithLifecycle()
+    val hideTopPicks by viewModel.settings.hideTopPicks.collectAsStateWithLifecycle()
+    val hideHomeMoods by viewModel.settings.hideHomeMoods.collectAsStateWithLifecycle()
+    val squareVideoThumbnails by viewModel.settings.squareVideoThumbnails.collectAsStateWithLifecycle()
+
+    SideEffect {
+        VideoThumbnails.square = squareVideoThumbnails
+    }
+
+    val visibleHomeState = remember(homeState, hideRecents, hideHomeVideos, hideTopPicks, hideHomeMoods) {
+        filterVisibleHomeState(
+            state = homeState,
+            hideRecents = hideRecents,
+            hideHomeVideos = hideHomeVideos,
+            hideTopPicks = hideTopPicks,
+            hideHomeMoods = hideHomeMoods,
+        )
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val homeListState = rememberLazyListState()
@@ -266,6 +379,7 @@ fun DesktopShell(
     var accountDialogOpen by remember { mutableStateOf(false) }
     var playerMenuOpen by remember { mutableStateOf(false) }
     var lyricsOffsetOpen by remember { mutableStateOf(false) }
+    var videoLyricsSplit by remember { mutableStateOf(true) }
 
     var pendingSearchFocus by remember { mutableStateOf(false) }
     LaunchedEffect(searchFocusRequestCount) {
@@ -274,7 +388,7 @@ fun DesktopShell(
         }
     }
     LaunchedEffect(activeTab, pendingSearchFocus) {
-        if (activeTab == DesktopTab.SEARCH && pendingSearchFocus) {
+        if ((activeTab == DesktopTab.HOME || activeTab == DesktopTab.SEARCH) && pendingSearchFocus) {
             runCatching { searchFocusRequester.requestFocus() }
             pendingSearchFocus = false
         }
@@ -286,16 +400,31 @@ fun DesktopShell(
         }
     }
 
-    val railItemColors = NavigationRailItemDefaults.colors(
-        selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-        selectedTextColor = MaterialTheme.colorScheme.onSurface,
-        indicatorColor = MaterialTheme.colorScheme.primary,
-        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    val colorScheme = desktopColorScheme(themeMode)
+    val wordAnimation = remember(desktopLyricsPreset) {
+        mapDesktopLyricsPresetToWordAnimation(desktopLyricsPreset)
+    }
 
-    MaterialTheme(colorScheme = DesktopDarkColors) {
-        CompositionLocalProvider(LocalPullToRefreshEnabled provides false) {
+    MaterialTheme(colorScheme = colorScheme) {
+        val railItemColors = NavigationRailItemDefaults.colors(
+            selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+            selectedTextColor = MaterialTheme.colorScheme.onSurface,
+            indicatorColor = MaterialTheme.colorScheme.primary,
+            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        CompositionLocalProvider(
+            LocalPullToRefreshEnabled provides true,
+            LocalCoverCornerRadiusDp provides coverCornerRadiusDp,
+            LocalBlurStrengthDp provides blurStrengthDp,
+            LocalBlurQuality provides blurQuality,
+            LocalElementBlurEnabled provides elementBlur,
+            LocalAnimationSpeed provides animationSpeed,
+            LocalHomeStyle provides homeStyle,
+            LocalPlaylistStyle provides playlistStyle,
+            LocalMinimalPlayerMode provides minimalPlayerMode,
+            LocalLyricsWordAnimation provides wordAnimation,
+        ) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val windowWidth = maxWidth
                 val windowHeight = maxHeight
@@ -309,24 +438,26 @@ fun DesktopShell(
                             .fillMaxSize()
                             .padding(innerPadding),
                     ) {
-                        if (mpvMissing) {
-                            StatusBanner(
-                                message = "mpv binary not found. Install mpv on PATH or place mpv in app/bin to enable playback.",
-                                isError = true,
-                                onDismiss = null,
-                            )
-                        } else if (!errorBanner.isNullOrBlank()) {
-                            StatusBanner(
-                                message = errorBanner!!,
-                                isError = false,
-                                onDismiss = viewModel::dismissError,
-                            )
-                        } else if (availableUpdate != null && !updateBannerDismissed) {
-                            UpdateAvailableBanner(
-                                update = availableUpdate!!,
-                                onDownload = { openDesktopBrowserUrl(availableUpdate!!.assetUrl ?: availableUpdate!!.releaseUrl) },
-                                onDismiss = viewModel::dismissUpdateBanner,
-                            )
+                        if (!minimalPlayerMode) {
+                            if (mpvMissing) {
+                                StatusBanner(
+                                    message = "mpv binary not found. Install mpv on PATH or place mpv in app/bin to enable playback.",
+                                    isError = true,
+                                    onDismiss = null,
+                                )
+                            } else if (!errorBanner.isNullOrBlank()) {
+                                StatusBanner(
+                                    message = errorBanner!!,
+                                    isError = false,
+                                    onDismiss = viewModel::dismissError,
+                                )
+                            } else if (availableUpdate != null && !updateBannerDismissed) {
+                                UpdateAvailableBanner(
+                                    update = availableUpdate!!,
+                                    onDownload = { openDesktopBrowserUrl(availableUpdate!!.assetUrl ?: availableUpdate!!.releaseUrl) },
+                                    onDismiss = viewModel::dismissUpdateBanner,
+                                )
+                            }
                         }
 
                         Row(
@@ -334,135 +465,129 @@ fun DesktopShell(
                                 .weight(1f)
                                 .fillMaxWidth(),
                         ) {
-                            NavigationRail(
-                                modifier = Modifier.fillMaxHeight(),
-                                containerColor = MaterialTheme.colorScheme.surface,
-                            ) {
-                                val appLogo = remember { DesktopAppIcon.bitmap() }
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                            if (!minimalPlayerMode) {
+                                NavigationRail(
+                                    modifier = Modifier.fillMaxHeight(),
+                                    containerColor = MaterialTheme.colorScheme.surface,
                                 ) {
-                                    if (appLogo != null) {
-                                        Image(
-                                            bitmap = appLogo,
-                                            contentDescription = DesktopAppInfo.APP_NAME,
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .clip(RoundedCornerShape(8.dp)),
-                                        )
-                                    }
-                                    Text(
-                                        text = DesktopAppInfo.APP_NAME,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .verticalScroll(rememberScrollState()),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        val appLogo = remember { DesktopAppIcon.bitmap() }
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            if (appLogo != null) {
+                                                Image(
+                                                    bitmap = appLogo,
+                                                    contentDescription = DesktopAppInfo.APP_NAME,
+                                                    modifier = Modifier
+                                                        .size(36.dp)
+                                                        .clip(RoundedCornerShape(8.dp)),
+                                                )
+                                            }
+                                            Text(
+                                                text = DesktopAppInfo.APP_NAME,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        }
 
-                                val navItems = listOf(
-                                    Triple(DesktopTab.HOME, "Home", BitChordIcons.Home),
-                                    Triple(DesktopTab.EXPLORE, "Explore", BitChordIcons.TabExplore),
-                                    Triple(DesktopTab.MIXES, "Mixes", BitChordIcons.TabRadio),
-                                    Triple(DesktopTab.LIBRARY, "Library", BitChordIcons.TabLibrary),
-                                    Triple(DesktopTab.DOWNLOADS, "Downloads", BitChordIcons.Download),
-                                    Triple(DesktopTab.SEARCH, "Search", BitChordIcons.TabSearch),
-                                    Triple(DesktopTab.LOCAL, "Local", Icons.Rounded.Folder),
-                                    Triple(DesktopTab.SOURCES, "Sources", Icons.Rounded.Cloud),
-                                )
-                                navItems.forEach { (tab, label, icon) ->
+                                        val navItems = listOf(
+                                            Triple(DesktopTab.HOME, "Home", BitChordIcons.Home),
+                                            Triple(DesktopTab.EXPLORE, "Explore", BitChordIcons.TabExplore),
+                                            Triple(DesktopTab.MIXES, "Mixes", BitChordIcons.TabRadio),
+                                            Triple(DesktopTab.LIBRARY, "Library", BitChordIcons.TabLibrary),
+                                            Triple(DesktopTab.DOWNLOADS, "Downloads", BitChordIcons.Download),
+                                            Triple(DesktopTab.LOCAL, "Local", Icons.Rounded.Folder),
+                                            Triple(DesktopTab.SOURCES, "Sources", Icons.Rounded.Cloud),
+                                        )
+                                        navItems.forEach { (tab, label, icon) ->
+                                            NavigationRailItem(
+                                                selected = detailStack.isEmpty() && activeTab == tab,
+                                                onClick = {
+                                                    viewModel.clearDetail()
+                                                    onTextInputFocusChanged(false)
+                                                    viewModel.selectTab(tab)
+                                                },
+                                                icon = {
+                                                    Icon(
+                                                        imageVector = icon,
+                                                        contentDescription = label,
+                                                        modifier = Modifier.size(22.dp),
+                                                    )
+                                                },
+                                                label = { Text(label) },
+                                                colors = railItemColors,
+                                            )
+                                        }
+                                    }
+
+                                    HorizontalDivider(
+                                        modifier = Modifier
+                                            .width(48.dp)
+                                            .padding(vertical = 4.dp),
+                                        color = MaterialTheme.colorScheme.outline,
+                                    )
+
                                     NavigationRailItem(
-                                        selected = detailStack.isEmpty() && activeTab == tab,
+                                        selected = detailStack.isEmpty() && activeTab == DesktopTab.SETTINGS,
                                         onClick = {
                                             viewModel.clearDetail()
-                                            if (tab == DesktopTab.SEARCH) {
-                                                viewModel.selectTab(DesktopTab.SEARCH)
-                                                pendingSearchFocus = true
-                                            } else {
-                                                onTextInputFocusChanged(false)
-                                                viewModel.selectTab(tab)
-                                            }
+                                            onTextInputFocusChanged(false)
+                                            viewModel.selectTab(DesktopTab.SETTINGS)
                                         },
                                         icon = {
                                             Icon(
-                                                imageVector = icon,
-                                                contentDescription = label,
+                                                imageVector = Icons.Rounded.Settings,
+                                                contentDescription = "Settings",
                                                 modifier = Modifier.size(22.dp),
                                             )
                                         },
-                                        label = { Text(label) },
+                                        label = { Text("Settings") },
                                         colors = railItemColors,
                                     )
+
+                                    val accountLabel = if (signedIn) {
+                                        (account?.name ?: activeSession?.name ?: "Account")
+                                            .substringBefore(' ')
+                                            .take(10)
+                                    } else {
+                                        "Sign In"
+                                    }
+                                    NavigationRailItem(
+                                        selected = signInOpen || accountDialogOpen,
+                                        onClick = {
+                                            if (signedIn) accountDialogOpen = true
+                                            else viewModel.openSignIn()
+                                        },
+                                        icon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.AccountCircle,
+                                                contentDescription = "Account",
+                                                modifier = Modifier.size(22.dp),
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = accountLabel,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        colors = railItemColors,
+                                    )
+                                    Spacer(Modifier.height(8.dp))
                                 }
 
-                                Spacer(Modifier.weight(1f))
-
-                                NavigationRailItem(
-                                    selected = detailStack.isEmpty() && activeTab == DesktopTab.SETTINGS,
-                                    onClick = {
-                                        viewModel.clearDetail()
-                                        onTextInputFocusChanged(false)
-                                        viewModel.selectTab(DesktopTab.SETTINGS)
-                                    },
-                                    icon = {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Settings,
-                                            contentDescription = "Settings",
-                                            modifier = Modifier.size(22.dp),
-                                        )
-                                    },
-                                    label = { Text("Settings") },
-                                    colors = railItemColors,
-                                )
-
-                                NavigationRailItem(
-                                    selected = appearanceOpen,
-                                    onClick = viewModel::openAppearance,
-                                    icon = {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Palette,
-                                            contentDescription = "Appearance",
-                                            modifier = Modifier.size(22.dp),
-                                        )
-                                    },
-                                    label = { Text("Theme") },
-                                    colors = railItemColors,
-                                )
-
-                                val accountLabel = if (signedIn) {
-                                    (account?.name ?: activeSession?.name ?: "Account")
-                                        .substringBefore(' ')
-                                        .take(10)
-                                } else {
-                                    "Sign In"
-                                }
-                                NavigationRailItem(
-                                    selected = signInOpen || accountDialogOpen,
-                                    onClick = {
-                                        if (signedIn) accountDialogOpen = true
-                                        else viewModel.openSignIn()
-                                    },
-                                    icon = {
-                                        Icon(
-                                            imageVector = Icons.Rounded.AccountCircle,
-                                            contentDescription = "Account",
-                                            modifier = Modifier.size(22.dp),
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = accountLabel,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                    colors = railItemColors,
-                                )
-                                Spacer(Modifier.height(8.dp))
+                                VerticalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
                             }
-
-                            VerticalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
 
                             Box(
                                 modifier = Modifier
@@ -495,63 +620,156 @@ fun DesktopShell(
                                         onToggleLike = viewModel::toggleLike,
                                         onLoadMore = viewModel::loadMoreDetail,
                                         onShelfItemClick = { item, shelf -> viewModel.openShelfItem(item, shelf) },
+                                        downloadedIds = downloadedIds,
+                                        downloadProgress = downloadProgress,
+                                        onDownloadAll = { songs ->
+                                            val pending = songs.filterNot {
+                                                it.localPath != null ||
+                                                    it.videoId.startsWith("local:") ||
+                                                    it.videoId in downloadedIds
+                                            }
+                                            pending.forEach(viewModel::downloadSong)
+                                            if (pending.isNotEmpty()) {
+                                                viewModel.showMessage("Queued ${pending.size} track(s) for download")
+                                            }
+                                        },
+                                        onDownloadSong = viewModel::downloadSong,
+                                        onCancelDownload = viewModel::cancelDownload,
+                                        onRemoveDownload = viewModel::removeDownload,
                                     )
                                 } else {
                                     when (activeTab) {
                                         DesktopTab.HOME -> {
-                                            HomeScreen(
-                                                state = homeState,
-                                                listState = homeListState,
-                                                onItemClick = { item, shelfTitle ->
-                                                    val shelves = (homeState as? UiState.Success)?.data.orEmpty()
-                                                    val shelf = shelves.firstOrNull { it.title == shelfTitle }
-                                                    viewModel.openShelfItem(item, shelf)
-                                                },
-                                                onRetry = viewModel::loadHome,
-                                                refreshing = homeRefreshing,
-                                                onRefresh = viewModel::refreshHome,
-                                                pullState = homePullState,
-                                                contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
-                                                title = null,
-                                                signedIn = signedIn,
-                                                onSignIn = viewModel::openSignIn,
-                                                onLoadMore = viewModel::loadMoreHome,
-                                                loadingMore = homeLoadingMore,
-                                                currentSong = currentSong,
-                                                isPlaying = playbackState.isPlaying,
-                                                listenerName = account?.name ?: activeSession?.name,
-                                            )
+                                            val showingInlineSearch = query.isNotBlank() || searchResults != null
+                                            Column(modifier = Modifier.fillMaxSize()) {
+                                                if (!minimalPlayerMode) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(
+                                                                start = PAGE_GUTTER,
+                                                                end = PAGE_GUTTER,
+                                                                top = 12.dp,
+                                                                bottom = 6.dp,
+                                                            ),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    ) {
+                                                        SearchField(
+                                                            query = query,
+                                                            onQueryChange = viewModel::updateSearchQuery,
+                                                            onSubmit = viewModel::submitSearch,
+                                                            focusRequester = searchFocusRequester,
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .onFocusChanged { focusState ->
+                                                                    onTextInputFocusChanged(focusState.hasFocus)
+                                                                },
+                                                        )
+                                                        if (!showingInlineSearch) {
+                                                            DesktopRefreshButton(
+                                                                refreshing = homeRefreshing,
+                                                                onRefresh = viewModel::refreshHome,
+                                                                contentDescription = "Refresh Home",
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                if (showingInlineSearch) {
+                                                    DesktopSearchBody(
+                                                        viewModel = viewModel,
+                                                        query = query,
+                                                        filter = filter,
+                                                        currentSong = currentSong,
+                                                        isPlaying = playbackState.isPlaying,
+                                                        searchResults = searchResults,
+                                                        searchLoadingMore = searchLoadingMore,
+                                                        searchListState = searchListState,
+                                                        searchScrollReset = searchScrollReset,
+                                                        searchHistory = searchHistory,
+                                                        suggestions = suggestions,
+                                                        typeaheadResults = typeaheadResults,
+                                                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                                                    )
+                                                } else {
+                                                    HomeScreen(
+                                                        state = visibleHomeState,
+                                                        listState = homeListState,
+                                                        onItemClick = { item, shelfTitle ->
+                                                            val shelves = (visibleHomeState as? UiState.Success)?.data.orEmpty()
+                                                            val shelf = shelves.firstOrNull { it.title == shelfTitle }
+                                                            viewModel.openShelfItem(item, shelf)
+                                                        },
+                                                        onRetry = viewModel::loadHome,
+                                                        refreshing = homeRefreshing,
+                                                        onRefresh = viewModel::refreshHome,
+                                                        pullState = homePullState,
+                                                        contentPadding = PaddingValues(top = 6.dp, bottom = 16.dp),
+                                                        title = null,
+                                                        signedIn = signedIn,
+                                                        onSignIn = viewModel::openSignIn,
+                                                        onLoadMore = viewModel::loadMoreHome,
+                                                        loadingMore = homeLoadingMore,
+                                                        currentSong = currentSong,
+                                                        isPlaying = playbackState.isPlaying,
+                                                        listenerName = account?.name ?: activeSession?.name,
+                                                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                                                    )
+                                                }
+                                            }
                                         }
 
                                         DesktopTab.EXPLORE -> {
-                                            ExploreScreen(
-                                                state = exploreState,
-                                                listState = exploreListState,
-                                                onCategoryClick = viewModel::openMoodGenre,
-                                                onRetry = viewModel::loadExplore,
-                                                refreshing = exploreRefreshing,
-                                                onRefresh = viewModel::refreshExplore,
-                                                pullState = explorePullState,
-                                                contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
-                                                showTitle = false,
-                                            )
+                                            Column(modifier = Modifier.fillMaxSize()) {
+                                                if (!minimalPlayerMode) {
+                                                    DesktopFeedHeader(
+                                                        title = "Explore",
+                                                        refreshing = exploreRefreshing,
+                                                        onRefresh = viewModel::refreshExplore,
+                                                        refreshContentDescription = "Refresh Explore",
+                                                    )
+                                                }
+                                                ExploreScreen(
+                                                    state = exploreState,
+                                                    listState = exploreListState,
+                                                    onCategoryClick = viewModel::openMoodGenre,
+                                                    onRetry = viewModel::loadExplore,
+                                                    refreshing = exploreRefreshing,
+                                                    onRefresh = viewModel::refreshExplore,
+                                                    pullState = explorePullState,
+                                                    contentPadding = PaddingValues(top = 6.dp, bottom = 16.dp),
+                                                    showTitle = false,
+                                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                                )
+                                            }
                                         }
 
                                         DesktopTab.MIXES -> {
-                                            MixesScreen(
-                                                title = null,
-                                                state = mixesState,
-                                                signedIn = signedIn,
-                                                listState = mixesListState,
-                                                onItemClick = { item -> viewModel.openShelfItem(item) },
-                                                onRetry = viewModel::loadMixes,
-                                                onSignIn = viewModel::openSignIn,
-                                                refreshing = mixesRefreshing,
-                                                onRefresh = viewModel::refreshMixes,
-                                                pullState = mixesPullState,
-                                                contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
-                                                onItemLongPress = { item -> viewModel.openShelfItem(item) },
-                                            )
+                                            Column(modifier = Modifier.fillMaxSize()) {
+                                                if (!minimalPlayerMode) {
+                                                    DesktopFeedHeader(
+                                                        title = "Mixes",
+                                                        refreshing = mixesRefreshing,
+                                                        onRefresh = viewModel::refreshMixes,
+                                                        refreshContentDescription = "Refresh Mixes",
+                                                    )
+                                                }
+                                                MixesScreen(
+                                                    title = null,
+                                                    state = mixesState,
+                                                    signedIn = signedIn,
+                                                    listState = mixesListState,
+                                                    onItemClick = { item -> viewModel.openShelfItem(item) },
+                                                    onRetry = viewModel::loadMixes,
+                                                    onSignIn = viewModel::openSignIn,
+                                                    refreshing = mixesRefreshing,
+                                                    onRefresh = viewModel::refreshMixes,
+                                                    pullState = mixesPullState,
+                                                    contentPadding = PaddingValues(top = 6.dp, bottom = 16.dp),
+                                                    onItemLongPress = { item -> viewModel.openShelfItem(item) },
+                                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                                )
+                                            }
                                         }
 
                                         DesktopTab.LIBRARY -> {
@@ -609,34 +827,45 @@ fun DesktopShell(
                                                     )
                                                 }
                                             }
-                                            LibraryScreen(
-                                                signedIn = signedIn,
-                                                state = libraryState,
-                                                listState = libraryListState,
-                                                onShelfItemClick = { item ->
-                                                    when (item.browseId) {
-                                                        LOCAL_LINK_BROWSE_ID -> viewModel.selectTab(DesktopTab.LOCAL)
-                                                        DOWNLOADS_LINK_BROWSE_ID -> viewModel.selectTab(DesktopTab.DOWNLOADS)
-                                                        SOURCES_LINK_BROWSE_ID -> viewModel.selectTab(DesktopTab.SOURCES)
-                                                        else -> viewModel.openShelfItem(item)
-                                                    }
-                                                },
-                                                onShelfItemLongPress = { item -> viewModel.openShelfItem(item) },
-                                                onNewPlaylist = {
-                                                    viewModel.showMessage("Creating playlists on desktop arrives in Milestone 3")
-                                                },
-                                                onShowAll = viewModel::openLibraryShelfGrid,
-                                                replay = {},
-                                                onSignIn = viewModel::openSignIn,
-                                                onRetry = viewModel::loadLibrary,
-                                                refreshing = libraryRefreshing,
-                                                onRefresh = viewModel::refreshLibrary,
-                                                pullState = libraryPullState,
-                                                contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
-                                                links = links,
-                                                deviceItems = emptyList(),
-                                                showTitle = false,
-                                            )
+                                            Column(modifier = Modifier.fillMaxSize()) {
+                                                if (!minimalPlayerMode) {
+                                                    DesktopFeedHeader(
+                                                        title = "Library",
+                                                        refreshing = libraryRefreshing,
+                                                        onRefresh = viewModel::refreshLibrary,
+                                                        refreshContentDescription = "Refresh Library",
+                                                    )
+                                                }
+                                                LibraryScreen(
+                                                    signedIn = signedIn,
+                                                    state = libraryState,
+                                                    listState = libraryListState,
+                                                    onShelfItemClick = { item ->
+                                                        when (item.browseId) {
+                                                            LOCAL_LINK_BROWSE_ID -> viewModel.selectTab(DesktopTab.LOCAL)
+                                                            DOWNLOADS_LINK_BROWSE_ID -> viewModel.selectTab(DesktopTab.DOWNLOADS)
+                                                            SOURCES_LINK_BROWSE_ID -> viewModel.selectTab(DesktopTab.SOURCES)
+                                                            else -> viewModel.openShelfItem(item)
+                                                        }
+                                                    },
+                                                    onShelfItemLongPress = { item -> viewModel.openShelfItem(item) },
+                                                    onNewPlaylist = {
+                                                        viewModel.showMessage("Creating playlists on desktop arrives in Milestone 3")
+                                                    },
+                                                    onShowAll = viewModel::openLibraryShelfGrid,
+                                                    replay = {},
+                                                    onSignIn = viewModel::openSignIn,
+                                                    onRetry = viewModel::loadLibrary,
+                                                    refreshing = libraryRefreshing,
+                                                    onRefresh = viewModel::refreshLibrary,
+                                                    pullState = libraryPullState,
+                                                    contentPadding = PaddingValues(top = 6.dp, bottom = 16.dp),
+                                                    links = links,
+                                                    deviceItems = emptyList(),
+                                                    showTitle = false,
+                                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                                )
+                                            }
                                         }
 
                                         DesktopTab.DOWNLOADS -> {
@@ -661,98 +890,46 @@ fun DesktopShell(
                                                 onAddToQueue = viewModel::addToQueue,
                                                 onToggleLike = viewModel::toggleLike,
                                                 onDeleteDownload = viewModel::deleteDownload,
+                                                onCancelDownload = viewModel::cancelDownload,
+                                                onRemoveDownload = viewModel::removeDownload,
+                                                onTextInputFocusChanged = onTextInputFocusChanged,
                                             )
                                         }
 
                                         DesktopTab.SEARCH -> {
                                             Column(modifier = Modifier.fillMaxSize()) {
-                                                SearchField(
+                                                if (!minimalPlayerMode) {
+                                                    SearchField(
+                                                        query = query,
+                                                        onQueryChange = viewModel::updateSearchQuery,
+                                                        onSubmit = viewModel::submitSearch,
+                                                        focusRequester = searchFocusRequester,
+                                                        modifier = Modifier
+                                                            .padding(
+                                                                start = PAGE_GUTTER,
+                                                                end = PAGE_GUTTER,
+                                                                top = 14.dp,
+                                                                bottom = 8.dp,
+                                                            )
+                                                            .onFocusChanged { focusState ->
+                                                                onTextInputFocusChanged(focusState.hasFocus)
+                                                            },
+                                                    )
+                                                }
+                                                DesktopSearchBody(
+                                                    viewModel = viewModel,
                                                     query = query,
-                                                    onQueryChange = viewModel::onQueryChange,
-                                                    onSubmit = viewModel::submitSearch,
-                                                    focusRequester = searchFocusRequester,
-                                                    modifier = Modifier
-                                                        .padding(
-                                                            start = PAGE_GUTTER,
-                                                            end = PAGE_GUTTER,
-                                                            top = 14.dp,
-                                                            bottom = 8.dp,
-                                                        )
-                                                        .onFocusChanged { focusState ->
-                                                            onTextInputFocusChanged(focusState.hasFocus)
-                                                        },
-                                                )
-                                                SearchScreen(
-                                                    query = query,
-                                                    onQueryChange = viewModel::onQueryChange,
                                                     filter = filter,
                                                     currentSong = currentSong,
                                                     isPlaying = playbackState.isPlaying,
-                                                    onFilterChange = viewModel::onFilterChange,
-                                                    results = searchResults,
-                                                    loadingMore = searchLoadingMore,
-                                                    onLoadMore = viewModel::loadMoreSearchResults,
-                                                    listState = searchListState,
-                                                    scrollResetTrigger = searchScrollReset,
-                                                    focusRequested = false,
-                                                    onFocusHandled = {},
-                                                    onSongClick = { songs, index ->
-                                                        songs.getOrNull(index)?.let { clicked ->
-                                                            viewModel.recordSearchEntity(
-                                                                SearchHistoryEntity(
-                                                                    id = clicked.videoId,
-                                                                    title = clicked.title,
-                                                                    subtitle = clicked.artist,
-                                                                    artworkUrl = clicked.thumbnailUrl,
-                                                                    entityType = EntityType.TRACK,
-                                                                ),
-                                                            )
-                                                        }
-                                                        viewModel.playQueue(
-                                                            songs.map {
-                                                                it.copy(
-                                                                    playbackSource = "Search",
-                                                                    playbackSourceType = PlaybackSourceType.SEARCH,
-                                                                )
-                                                            },
-                                                            index,
-                                                        )
-                                                    },
-                                                    onSongLongPress = { song -> viewModel.enqueueNext(song) },
-                                                    onSongSwipe = { song -> viewModel.enqueueNext(song) },
-                                                    onTopResultPlay = { song ->
-                                                        viewModel.recordSearchEntity(
-                                                            SearchHistoryEntity(
-                                                                id = song.videoId,
-                                                                title = song.title,
-                                                                subtitle = song.artist,
-                                                                artworkUrl = song.thumbnailUrl,
-                                                                entityType = EntityType.TRACK,
-                                                            ),
-                                                        )
-                                                        viewModel.playSong(song)
-                                                    },
-                                                    onTopResultPlaylist = { song -> viewModel.enqueueNext(song) },
-                                                    onBrowseClick = viewModel::openBrowseItem,
-                                                    onBrowseLongPress = viewModel::openBrowseItem,
-                                                    history = searchHistory,
+                                                    searchResults = searchResults,
+                                                    searchLoadingMore = searchLoadingMore,
+                                                    searchListState = searchListState,
+                                                    searchScrollReset = searchScrollReset,
+                                                    searchHistory = searchHistory,
                                                     suggestions = suggestions,
                                                     typeaheadResults = typeaheadResults,
-                                                    onSubmit = viewModel::submitSearch,
-                                                    onSuggestionClick = viewModel::searchFor,
-                                                    onHistoryClick = { entity ->
-                                                        val song = entity.toSong()
-                                                        if (song != null) {
-                                                            viewModel.playSong(song)
-                                                        } else {
-                                                            viewModel.searchFor(entity.title)
-                                                        }
-                                                    },
-                                                    onHistoryRemove = viewModel::removeSearchHistory,
-                                                    onHistoryClear = viewModel::clearSearchHistory,
-                                                    contentPadding = PaddingValues(bottom = 16.dp),
-                                                    topPadding = 0.dp,
-                                                    showField = false,
+                                                    modifier = Modifier.weight(1f).fillMaxWidth(),
                                                 )
                                             }
                                         }
@@ -861,24 +1038,63 @@ fun DesktopShell(
                             }
                         }
 
-                        val isLiked = currentSong?.videoId?.let { likedOverrides[it] == LikeStatus.LIKE } == true
-                        DesktopPlayerBar(
-                            currentSong = currentSong,
-                            playbackState = playbackState,
-                            isLiked = isLiked,
-                            onToggleLike = { currentSong?.let(viewModel::toggleLike) },
-                            onPrevious = viewModel::previous,
-                            onTogglePlayPause = viewModel::togglePlayPause,
-                            onNext = viewModel::next,
-                            onSeekMs = viewModel::seekToMs,
-                            onVolumeChange = viewModel::setVolume,
-                            onExpandPlayer = viewModel::expandPlayer,
-                            onOpenAppearance = viewModel::openAppearance,
-                        )
+                        if (!minimalPlayerMode) {
+                            val isLiked = currentSong?.videoId?.let { likedOverrides[it] == LikeStatus.LIKE } == true
+                            val isDownloaded = currentSong?.videoId in downloadedIds
+                            val isDeviceLocal = currentSong?.localPath != null ||
+                                currentSong?.videoId?.startsWith("local:") == true
+                            val activeProgress = currentSong?.videoId?.let { downloadProgress[it] }
+                            DesktopPlayerBar(
+                                currentSong = currentSong,
+                                playbackState = playbackState,
+                                isLiked = isLiked,
+                                onToggleLike = { currentSong?.let(viewModel::toggleLike) },
+                                onPrevious = viewModel::previous,
+                                onTogglePlayPause = viewModel::togglePlayPause,
+                                onNext = viewModel::next,
+                                onSeekMs = viewModel::seekToMs,
+                                onVolumeChange = viewModel::setVolume,
+                                onExpandPlayer = viewModel::expandPlayer,
+                                onOpenAppearance = {
+                                    viewModel.collapsePlayer()
+                                    viewModel.clearDetail()
+                                    viewModel.selectTab(DesktopTab.SETTINGS)
+                                },
+                                videoModeEnabled = videoModeEnabled,
+                                canSwitchAudioVideo = viewModel.canSwitchAudioVideo(currentSong),
+                                onToggleVideoMode = {
+                                    val turningOn = !videoModeEnabled
+                                    viewModel.toggleVideoMode()
+                                    if (turningOn) viewModel.expandPlayer()
+                                },
+                                onToggleAudioVideoVersion = {
+                                    currentSong?.let { song ->
+                                        val switchingToVideo = !song.isVideo
+                                        viewModel.toggleAudioVideoVersion(song)
+                                        if (switchingToVideo) viewModel.expandPlayer()
+                                    }
+                                },
+                                isDownloaded = isDownloaded,
+                                downloadProgress = activeProgress,
+                                canDownload = currentSong != null && !isDeviceLocal,
+                                onToggleDownload = {
+                                    val song = currentSong ?: return@DesktopPlayerBar
+                                    when {
+                                        activeProgress != null -> viewModel.cancelDownload(song.videoId)
+                                        isDownloaded -> viewModel.removeDownload(song.videoId)
+                                        else -> viewModel.downloadSong(song)
+                                    }
+                                },
+                                minimalPlayerMode = minimalPlayerMode,
+                                onToggleMinimalMode = {
+                                    viewModel.settings.setMinimalPlayerMode(!minimalPlayerMode)
+                                },
+                            )
+                        }
                     }
                 }
 
-                // Full-screen Now Playing overlay
+                // Full-screen Now Playing overlay (Video + Lyrics split mode or NowPlayingScreen)
                 val playingSong = currentSong
                 AnimatedVisibility(
                     visible = playerExpanded && playingSong != null,
@@ -891,80 +1107,111 @@ fun DesktopShell(
                         val hasNext = (currentIndex in 0 until queue.lastIndex) ||
                             (repeatMode == RepeatModes.ALL && queue.size > 1)
 
-                        NowPlayingScreen(
-                            song = playingSong,
-                            isPlaying = playbackState.isPlaying,
-                            isLoading = playbackState.isLoading,
-                            position = viewModel.playbackPosition,
-                            durationMs = playbackState.durationMs,
-                            audioVersionSwitching = false,
-                            qualityUpgraded = false,
-                            queue = queue,
-                            queueIndex = currentIndex.coerceAtLeast(0),
-                            hasPrevious = hasPrevious,
-                            hasNext = hasNext,
-                            repeatMode = repeatMode,
-                            shuffleEnabled = shuffleEnabled,
-                            autoplayEnabled = autoplayEnabled,
-                            signedIn = signedIn,
-                            accountName = account?.name ?: activeSession?.name,
-                            likeStatus = if (isLiked) LikeStatus.LIKE else LikeStatus.INDIFFERENT,
-                            onToggleLike = { viewModel.toggleLike(playingSong) },
-                            onPlayPause = viewModel::togglePlayPause,
-                            onNext = viewModel::next,
-                            onPrevious = viewModel::previous,
-                            previousRestarts = { playbackState.positionMs > 3_000L || currentIndex <= 0 },
-                            currentPlaybackSong = { viewModel.currentSong.value },
-                            onBlockedControl = {},
-                            onSeek = viewModel::seekToMs,
-                            onSeekFraction = viewModel::seekFraction,
-                            onToggleShuffle = viewModel::toggleShuffle,
-                            onCycleRepeat = viewModel::cycleRepeatMode,
-                            onToggleAutoplay = viewModel::toggleAutoplay,
-                            onJumpTo = viewModel::jumpToQueueIndex,
-                            onRemoveFromQueue = viewModel::removeQueueItem,
-                            onMoveInQueue = viewModel::moveQueueItem,
-                            onClearQueue = viewModel::clearQueue,
-                            onOpenMenu = { playerMenuOpen = true },
-                            onOpenAlbum = { albumId ->
-                                viewModel.collapsePlayer()
-                                viewModel.openBrowse(
-                                    browseId = albumId,
-                                    title = playingSong.albumName ?: playingSong.title,
-                                    subtitle = playingSong.artist,
-                                    thumbnailUrl = playingSong.thumbnailUrl,
-                                    type = BrowseType.ALBUM,
-                                )
-                            },
-                            onOpenArtist = { artistId, artistName ->
-                                viewModel.collapsePlayer()
-                                viewModel.openArtist(artistId, artistName)
-                            },
-                            onOpenPlaybackSource = {
-                                val srcId = playingSong.playbackSourceId
-                                viewModel.collapsePlayer()
-                                if (!srcId.isNullOrBlank()) {
+                        if (videoModeEnabled) {
+                            DesktopVideoNowPlaying(
+                                viewModel = viewModel,
+                                song = playingSong,
+                                playbackState = playbackState,
+                                isLiked = isLiked,
+                                shuffleEnabled = shuffleEnabled,
+                                repeatMode = repeatMode,
+                                minimalPlayerMode = minimalPlayerMode,
+                                lyricsSplit = videoLyricsSplit,
+                                lyrics = lyrics,
+                                lyricsSource = lyricsSource,
+                                lyricsProviderStates = lyricsProviderStates,
+                                lyricsUnavailable = lyricsUnavailable,
+                                onToggleLyricsSplit = { videoLyricsSplit = !videoLyricsSplit },
+                                onExitMinimalMode = { viewModel.settings.setMinimalPlayerMode(false) },
+                                onToggleMinimalMode = { viewModel.settings.setMinimalPlayerMode(!minimalPlayerMode) },
+                                onOpenMenu = { playerMenuOpen = true },
+                                onCollapse = viewModel::collapsePlayer,
+                            )
+                        } else {
+                            NowPlayingScreen(
+                                song = playingSong,
+                                isPlaying = playbackState.isPlaying,
+                                isLoading = playbackState.isLoading,
+                                position = viewModel.playbackPosition,
+                                durationMs = playbackState.durationMs,
+                                audioVersionSwitching = false,
+                                qualityUpgraded = false,
+                                queue = queue,
+                                queueIndex = currentIndex.coerceAtLeast(0),
+                                hasPrevious = hasPrevious,
+                                hasNext = hasNext,
+                                repeatMode = repeatMode,
+                                shuffleEnabled = shuffleEnabled,
+                                autoplayEnabled = autoplayEnabled,
+                                signedIn = signedIn,
+                                accountName = account?.name ?: activeSession?.name,
+                                likeStatus = if (isLiked) LikeStatus.LIKE else LikeStatus.INDIFFERENT,
+                                onToggleLike = { viewModel.toggleLike(playingSong) },
+                                onPlayPause = viewModel::togglePlayPause,
+                                onNext = viewModel::next,
+                                onPrevious = viewModel::previous,
+                                previousRestarts = { playbackState.positionMs > 3_000L || currentIndex <= 0 },
+                                currentPlaybackSong = { viewModel.currentSong.value },
+                                onBlockedControl = {},
+                                onSeek = viewModel::seekToMs,
+                                onSeekFraction = viewModel::seekFraction,
+                                onToggleShuffle = viewModel::toggleShuffle,
+                                onCycleRepeat = viewModel::cycleRepeatMode,
+                                onToggleAutoplay = viewModel::toggleAutoplay,
+                                onJumpTo = viewModel::jumpToQueueIndex,
+                                onRemoveFromQueue = viewModel::removeQueueItem,
+                                onMoveInQueue = viewModel::moveQueueItem,
+                                onClearQueue = viewModel::clearQueue,
+                                onOpenMenu = { playerMenuOpen = true },
+                                onOpenAlbum = { albumId ->
+                                    viewModel.collapsePlayer()
                                     viewModel.openBrowse(
-                                        browseId = srcId,
-                                        title = playingSong.playbackSource ?: playingSong.title,
+                                        browseId = albumId,
+                                        title = playingSong.albumName ?: playingSong.title,
+                                        subtitle = playingSong.artist,
+                                        thumbnailUrl = playingSong.thumbnailUrl,
+                                        type = BrowseType.ALBUM,
                                     )
-                                }
-                            },
-                            onListenTogether = viewModel::openListenTogether,
-                            lyrics = lyrics,
-                            lyricsSource = lyricsSource,
-                            lyricsProviderStates = lyricsProviderStates,
-                            onSelectLyricsProvider = viewModel::selectLyricsProvider,
-                            lyricsUnavailable = lyricsUnavailable,
-                            lyricsOffsetOpen = lyricsOffsetOpen,
-                            onDismissLyricsOffset = { lyricsOffsetOpen = false },
-                            windowWidth = windowWidth,
-                            windowHeight = windowHeight,
-                            menuOpen = { playerMenuOpen },
-                            onRequestCollapse = viewModel::collapsePlayer,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                                },
+                                onOpenArtist = { artistId, artistName ->
+                                    viewModel.collapsePlayer()
+                                    viewModel.openArtist(artistId, artistName)
+                                },
+                                onOpenPlaybackSource = {
+                                    val srcId = playingSong.playbackSourceId
+                                    viewModel.collapsePlayer()
+                                    if (!srcId.isNullOrBlank()) {
+                                        viewModel.openBrowse(
+                                            browseId = srcId,
+                                            title = playingSong.playbackSource ?: playingSong.title,
+                                        )
+                                    }
+                                },
+                                onListenTogether = viewModel::openListenTogether,
+                                lyrics = lyrics,
+                                lyricsSource = lyricsSource,
+                                lyricsProviderStates = lyricsProviderStates,
+                                onSelectLyricsProvider = viewModel::selectLyricsProvider,
+                                lyricsUnavailable = lyricsUnavailable,
+                                lyricsOffsetOpen = lyricsOffsetOpen,
+                                onDismissLyricsOffset = { lyricsOffsetOpen = false },
+                                windowWidth = windowWidth,
+                                windowHeight = windowHeight,
+                                menuOpen = { playerMenuOpen },
+                                onRequestCollapse = viewModel::collapsePlayer,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                     }
+                }
+
+                if (minimalPlayerMode && !(playerExpanded && playingSong != null && videoModeEnabled)) {
+                    MinimalModeExitPill(
+                        onExit = { viewModel.settings.setMinimalPlayerMode(false) },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(14.dp),
+                    )
                 }
 
                 if (playerMenuOpen && playingSong != null) {
@@ -974,17 +1221,29 @@ fun DesktopShell(
                         song = playingSong,
                         isDownloaded = isDownloaded,
                         canDownload = !isDeviceLocal,
+                        canSwitchAudioVideo = viewModel.canSwitchAudioVideo(playingSong),
+                        videoModeEnabled = videoModeEnabled,
+                        onSwitchAudioVideo = {
+                            playerMenuOpen = false
+                            viewModel.toggleAudioVideoVersion(playingSong)
+                        },
+                        onToggleVideoMode = {
+                            playerMenuOpen = false
+                            viewModel.toggleVideoMode()
+                        },
                         onDownload = {
                             playerMenuOpen = false
                             if (isDownloaded) {
-                                viewModel.deleteDownload(playingSong.videoId)
+                                viewModel.removeDownload(playingSong.videoId)
                             } else {
                                 viewModel.downloadSong(playingSong)
                             }
                         },
                         onOpenAppearance = {
                             playerMenuOpen = false
-                            viewModel.openAppearance()
+                            viewModel.collapsePlayer()
+                            viewModel.clearDetail()
+                            viewModel.selectTab(DesktopTab.SETTINGS)
                         },
                         onOpenLyricsOffset = {
                             playerMenuOpen = false
@@ -1070,9 +1329,599 @@ fun DesktopShell(
                         onDismiss = viewModel::closeListenTogether,
                     )
                 }
+
+                DesktopBorderLightOverlay(
+                    effect = borderEffect,
+                    intensity = borderEffectIntensity,
+                    thicknessDp = borderEffectThicknessDp,
+                    syncEnergy = audioEnergy * borderSyncSensitivity,
+                    customColorArgb = borderCustomColorArgb,
+                    isPlaying = playbackState.isPlaying,
+                )
             }
         }
     }
+}
+
+@Composable
+private fun DesktopFeedHeader(
+    title: String,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    refreshContentDescription: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PAGE_GUTTER, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        DesktopRefreshButton(
+            refreshing = refreshing,
+            onRefresh = onRefresh,
+            contentDescription = refreshContentDescription,
+        )
+    }
+}
+
+@Composable
+private fun DesktopRefreshButton(
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    contentDescription: String,
+) {
+    IconButton(
+        onClick = onRefresh,
+        enabled = !refreshing,
+        modifier = Modifier.size(36.dp),
+    ) {
+        if (refreshing) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Rounded.Refresh,
+                contentDescription = contentDescription,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DesktopSearchBody(
+    viewModel: DesktopViewModel,
+    query: String,
+    filter: com.music.bitchord.data.model.SearchFilter,
+    currentSong: Song?,
+    isPlaying: Boolean,
+    searchResults: UiState<List<com.music.bitchord.data.model.SearchResult>>?,
+    searchLoadingMore: Boolean,
+    searchListState: androidx.compose.foundation.lazy.LazyListState,
+    searchScrollReset: Int,
+    searchHistory: List<SearchHistoryEntity>,
+    suggestions: List<String>,
+    typeaheadResults: List<com.music.bitchord.data.model.SearchResult>,
+    modifier: Modifier = Modifier,
+) {
+    SearchScreen(
+        query = query,
+        onQueryChange = viewModel::updateSearchQuery,
+        filter = filter,
+        currentSong = currentSong,
+        isPlaying = isPlaying,
+        onFilterChange = viewModel::onFilterChange,
+        results = searchResults,
+        loadingMore = searchLoadingMore,
+        onLoadMore = viewModel::loadMoreSearchResults,
+        listState = searchListState,
+        scrollResetTrigger = searchScrollReset,
+        focusRequested = false,
+        onFocusHandled = {},
+        onSongClick = { songs, index ->
+            songs.getOrNull(index)?.let { clicked ->
+                viewModel.recordSearchEntity(
+                    SearchHistoryEntity(
+                        id = clicked.videoId,
+                        title = clicked.title,
+                        subtitle = clicked.artist,
+                        artworkUrl = clicked.thumbnailUrl,
+                        entityType = EntityType.TRACK,
+                    ),
+                )
+            }
+            viewModel.playQueue(
+                songs.map {
+                    it.copy(
+                        playbackSource = "Search",
+                        playbackSourceType = PlaybackSourceType.SEARCH,
+                    )
+                },
+                index,
+            )
+        },
+        onSongLongPress = { song -> viewModel.enqueueNext(song) },
+        onSongSwipe = { song -> viewModel.enqueueNext(song) },
+        onTopResultPlay = { song ->
+            viewModel.recordSearchEntity(
+                SearchHistoryEntity(
+                    id = song.videoId,
+                    title = song.title,
+                    subtitle = song.artist,
+                    artworkUrl = song.thumbnailUrl,
+                    entityType = EntityType.TRACK,
+                ),
+            )
+            viewModel.playSong(song)
+        },
+        onTopResultPlaylist = { song -> viewModel.enqueueNext(song) },
+        onBrowseClick = viewModel::openBrowseItem,
+        onBrowseLongPress = viewModel::openBrowseItem,
+        history = searchHistory,
+        suggestions = suggestions,
+        typeaheadResults = typeaheadResults,
+        onSubmit = viewModel::submitSearch,
+        onSuggestionClick = viewModel::searchFor,
+        onHistoryClick = { entity ->
+            val song = entity.toSong()
+            if (song != null) {
+                viewModel.playSong(song)
+            } else {
+                viewModel.searchFor(entity.title)
+            }
+        },
+        onHistoryRemove = viewModel::removeSearchHistory,
+        onHistoryClear = viewModel::clearSearchHistory,
+        contentPadding = PaddingValues(bottom = 16.dp),
+        topPadding = 0.dp,
+        showField = false,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun MinimalModeExitPill(
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onExit,
+        shape = RoundedCornerShape(999.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+        border = androidx.compose.foundation.BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
+        ),
+        shadowElevation = 4.dp,
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.FullscreenExit,
+                contentDescription = "Exit Minimal Mode",
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = "Exit Minimal (Esc)",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DesktopVideoNowPlaying(
+    viewModel: DesktopViewModel,
+    song: Song,
+    playbackState: PlaybackStateSnapshot,
+    isLiked: Boolean,
+    shuffleEnabled: Boolean,
+    repeatMode: Int,
+    minimalPlayerMode: Boolean,
+    lyricsSplit: Boolean,
+    lyrics: List<LyricLine>?,
+    lyricsSource: LyricsSource?,
+    lyricsProviderStates: Map<LyricsSource, LyricsProviderState>,
+    lyricsUnavailable: Boolean,
+    onToggleLyricsSplit: () -> Unit,
+    onExitMinimalMode: () -> Unit,
+    onToggleMinimalMode: () -> Unit,
+    onOpenMenu: () -> Unit,
+    onCollapse: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Top bar strictly outside MpvVideoSurface bounds
+            if (minimalPlayerMode) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MinimalModeExitPill(onExit = onExitMinimalMode)
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    IconButton(onClick = onCollapse) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Collapse Player",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = song.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = song.artist,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    FilterChip(
+                        selected = lyricsSplit,
+                        onClick = onToggleLyricsSplit,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Lyrics,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        label = { Text(if (lyricsSplit) "Video + Lyrics" else "Lyrics") },
+                    )
+                    if (viewModel.canSwitchAudioVideo(song)) {
+                        OutlinedButton(
+                            onClick = { viewModel.toggleAudioVideoVersion(song) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Audiotrack,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (song.isVideo) "Audio Only" else "Music Video")
+                        }
+                    }
+                    IconButton(onClick = viewModel::toggleVideoMode) {
+                        Icon(
+                            imageVector = Icons.Rounded.OndemandVideo,
+                            contentDescription = "Exit Video View",
+                            tint = MaterialTheme.colorScheme.secondary,
+                        )
+                    }
+                    IconButton(onClick = onToggleMinimalMode) {
+                        Icon(
+                            imageVector = Icons.Rounded.Fullscreen,
+                            contentDescription = "Minimal Mode",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = onOpenMenu) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Player Menu",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            }
+
+            // Middle: MpvVideoSurface adjacent to LyricsPanel (ZERO Compose overlays inside MpvVideoSurface bounds)
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(if (lyricsSplit) 0.58f else 1f)
+                        .fillMaxHeight()
+                        .background(Color.Black),
+                ) {
+                    MpvVideoSurface(
+                        engine = viewModel.engine,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                if (lyricsSplit) {
+                    VerticalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
+                    DesktopVideoLyricsPane(
+                        song = song,
+                        lyrics = lyrics,
+                        lyricsSource = lyricsSource,
+                        lyricsProviderStates = lyricsProviderStates,
+                        lyricsUnavailable = lyricsUnavailable,
+                        isPlaying = playbackState.isPlaying,
+                        readPositionMs = { viewModel.playbackPosition.positionMs },
+                        onSeekToMs = viewModel::seekToMs,
+                        onSelectProvider = viewModel::selectLyricsProvider,
+                        modifier = Modifier
+                            .weight(0.42f)
+                            .fillMaxHeight(),
+                    )
+                }
+            }
+
+            // Bottom controls outside MpvVideoSurface bounds
+            if (!minimalPlayerMode) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    IconButton(onClick = viewModel::toggleShuffle, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shuffle,
+                            contentDescription = "Shuffle",
+                            tint = if (shuffleEnabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = viewModel::previous, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous")
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        IconButton(onClick = viewModel::togglePlayPause, modifier = Modifier.fillMaxSize()) {
+                            Icon(
+                                imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else BitChordIcons.Play,
+                                contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
+                    }
+                    IconButton(onClick = viewModel::next, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Rounded.SkipNext, contentDescription = "Next")
+                    }
+                    IconButton(onClick = viewModel::cycleRepeatMode, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            imageVector = if (repeatMode == RepeatModes.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                            contentDescription = "Repeat",
+                            tint = if (repeatMode != RepeatModes.OFF) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    val durationMs = playbackState.durationMs.coerceAtLeast(0L)
+                    val fraction = if (durationMs > 0L) {
+                        (playbackState.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    var scrubbing by remember { mutableStateOf(false) }
+                    var scrubFraction by remember { mutableFloatStateOf(0f) }
+                    val shownFraction = if (scrubbing) scrubFraction else fraction
+                    val shownMs = if (scrubbing && durationMs > 0L) (scrubFraction * durationMs).toLong() else playbackState.positionMs
+
+                    Text(
+                        text = formatVideoTimeMs(shownMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Slider(
+                        value = shownFraction,
+                        onValueChange = { next ->
+                            scrubbing = true
+                            scrubFraction = next.coerceIn(0f, 1f)
+                        },
+                        onValueChangeFinished = {
+                            if (durationMs > 0L) viewModel.seekToMs((scrubFraction * durationMs).toLong())
+                            scrubbing = false
+                        },
+                        enabled = durationMs > 0L,
+                        modifier = Modifier.weight(1f).height(24.dp),
+                    )
+                    Text(
+                        text = formatVideoTimeMs(durationMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    IconButton(onClick = { viewModel.toggleLike(song) }, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            imageVector = if (isLiked) BitChordIcons.HeartFilled else BitChordIcons.Heart,
+                            contentDescription = if (isLiked) "Unlike" else "Like",
+                            tint = if (isLiked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    val vol = playbackState.volume.coerceIn(0f, 1f)
+                    IconButton(
+                        onClick = { viewModel.setVolume(if (vol > 0.01f) 0f else 0.75f) },
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (vol <= 0.01f) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = if (vol <= 0.01f) "Unmute" else "Mute",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesktopVideoLyricsPane(
+    song: Song,
+    lyrics: List<LyricLine>?,
+    lyricsSource: LyricsSource?,
+    lyricsProviderStates: Map<LyricsSource, LyricsProviderState>,
+    lyricsUnavailable: Boolean,
+    isPlaying: Boolean,
+    readPositionMs: () -> Long,
+    onSeekToMs: (Long) -> Unit,
+    onSelectProvider: (LyricsSource) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var positionMs by remember(song.videoId) { mutableLongStateOf(readPositionMs()) }
+    LaunchedEffect(song.videoId, isPlaying) {
+        while (isActive) {
+            positionMs = readPositionMs()
+            delay(if (isPlaying) 120L else 400L)
+        }
+    }
+
+    val lines = lyrics.orEmpty()
+    val activeIndex = remember(lines, positionMs) {
+        if (lines.isEmpty()) -1
+        else lines.indexOfLast { it.timeMs <= positionMs }.coerceAtLeast(0)
+    }
+    val listState = rememberLazyListState()
+    LaunchedEffect(activeIndex) {
+        if (activeIndex >= 0 && lines.isNotEmpty()) {
+            listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Lyrics",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            lyricsSource?.let { source ->
+                Text(
+                    text = source.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        if (lyricsProviderStates.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                lyricsProviderStates.keys.forEach { provider ->
+                    FilterChip(
+                        selected = lyricsSource == provider,
+                        onClick = { onSelectProvider(provider) },
+                        label = { Text(provider.label, style = MaterialTheme.typography.labelSmall) },
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+
+        when {
+            lyrics == null && !lyricsUnavailable -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            }
+
+            lines.isEmpty() || lyricsUnavailable -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "Lyrics unavailable for this track",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            else -> {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(vertical = 12.dp),
+                ) {
+                    itemsIndexed(lines, key = { idx, line -> "$idx:${line.timeMs}" }) { idx, line ->
+                        val isActive = idx == activeIndex
+                        Text(
+                            text = line.text,
+                            style = if (isActive) {
+                                MaterialTheme.typography.titleMedium
+                            } else {
+                                MaterialTheme.typography.bodyLarge
+                            },
+                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+                            color = if (isActive) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onSeekToMs(line.timeMs) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatVideoTimeMs(ms: Long): String {
+    val totalSeconds = (ms.coerceAtLeast(0L) / 1000L)
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return if (hours > 0L) "%d:%02d:%02d".format(hours, minutes, seconds) else "%d:%02d".format(minutes, seconds)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1289,6 +2138,7 @@ private fun LocalTrackRow(
     onToggleLike: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val artShape = coverCornerShape(6.dp)
 
     Row(
         modifier = Modifier
@@ -1303,12 +2153,29 @@ private fun LocalTrackRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(
-            imageVector = if (isCurrent && isPlaying) Icons.Rounded.PlayArrow else BitChordIcons.MusicNote,
-            contentDescription = null,
-            tint = if (isCurrent) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(artShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (song.thumbnailUrl != null) {
+                AsyncImage(
+                    model = song.artworkAt(ROW_ART_PX),
+                    contentDescription = song.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    imageVector = if (isCurrent && isPlaying) Icons.Rounded.PlayArrow else BitChordIcons.MusicNote,
+                    contentDescription = null,
+                    tint = if (isCurrent) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = song.title,
@@ -1328,6 +2195,13 @@ private fun LocalTrackRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+        song.durationText?.takeIf { it.isNotBlank() }?.let { duration ->
+            Text(
+                text = duration,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         IconButton(onClick = onToggleLike, modifier = Modifier.size(32.dp)) {
@@ -1382,6 +2256,10 @@ private fun DesktopNowPlayingMenuDialog(
     song: Song,
     isDownloaded: Boolean,
     canDownload: Boolean,
+    canSwitchAudioVideo: Boolean,
+    videoModeEnabled: Boolean,
+    onSwitchAudioVideo: () -> Unit,
+    onToggleVideoMode: () -> Unit,
     onDownload: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenLyricsOffset: () -> Unit,
@@ -1410,6 +2288,20 @@ private fun DesktopNowPlayingMenuDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (song.isVideo || videoModeEnabled) {
+                    MenuDialogRow(
+                        label = if (videoModeEnabled) "Hide Video Surface" else "Show Video Surface",
+                        icon = Icons.Rounded.OndemandVideo,
+                        onClick = onToggleVideoMode,
+                    )
+                }
+                if (canSwitchAudioVideo) {
+                    MenuDialogRow(
+                        label = if (song.isVideo) "Switch to Audio-Only" else "Switch to Music Video",
+                        icon = Icons.Rounded.Audiotrack,
+                        onClick = onSwitchAudioVideo,
+                    )
+                }
                 if (canDownload) {
                     MenuDialogRow(
                         label = if (isDownloaded) "Remove Download" else "Download Track",

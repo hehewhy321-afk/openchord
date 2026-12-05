@@ -63,13 +63,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -1043,6 +1046,8 @@ fun NowPlayingScreen(
     // The layout below reads [stableStatusBarInsets] and keeps its place.
     val hideStatusBar by PlayerSettings.hideStatusBar.collectAsStateWithLifecycle()
     HideStatusBar(hideStatusBar)
+    val hideNavBarInPlayer by PlayerSettings.hideNavBarInPlayer.collectAsStateWithLifecycle()
+    val minimalPlayerMode = hideNavBarInPlayer || com.music.bitchord.ui.components.LocalMinimalPlayerMode.current
 
     // Kept local to the player: a modal player is not in the page's Haze
     // source tree, so it needs its own source for the same frosted material as
@@ -2556,6 +2561,7 @@ fun NowPlayingScreen(
                             )
                         },
                         modifier = Modifier.fillMaxSize(),
+                        onRequestCollapse = onRequestCollapse,
                     )
                 }
 
@@ -2762,7 +2768,7 @@ fun NowPlayingScreen(
                                             onRenderedChanged = { videoRendered = it },
                                             modifier = Modifier.fillMaxSize(),
                                         )
-                                        if (!panelOpen) {
+                                        if (!queueOpen) {
                                             VideoCornerControls(
                                                 fullscreen = false,
                                                 onToggleFullscreen = enterFullscreen,
@@ -2789,7 +2795,8 @@ fun NowPlayingScreen(
                             )
                         }
                     },
-                    actions = playerActions,
+                    actions = { if (!minimalPlayerMode) playerActions() },
+                    onRequestCollapse = onRequestCollapse,
                     mainPane = { compact ->
                         LandscapeMainPane(
                             compact = compact,
@@ -3454,11 +3461,29 @@ fun NowPlayingScreen(
                                 .additiveChrome(LocalPlayerChrome.current)
                                 .background(chromeWhite(0.70f)),
                         )
+                        IconButton(
+                            onClick = onRequestCollapse,
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .padding(start = 10.dp)
+                                .size(34.dp)
+                                .graphicsLayer { alpha = spotifyChromeAlpha }
+                                .clip(CircleShape)
+                                .additiveChrome(LocalPlayerChrome.current)
+                                .background(chromeWhite(0.12f)),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Collapse player",
+                                tint = chromeWhite(0.88f),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                         // [p] is the shared album-to-panel transition. Keeping this in
                         // composition until its final frame gives the caption a real
                         // fade on both entry and exit, but removes its click target
                         // entirely once lyrics or the queue owns the player.
-                        if (!hideSongStatus) {
+                        if (!hideSongStatus && !minimalPlayerMode) {
                             WhileShown({ !collapseAlmostDone }) {
                                 PlaybackOriginCaption(
                                     text = playbackOriginText(song, playedBy),
@@ -4949,7 +4974,9 @@ fun NowPlayingScreen(
                         Spacer(Modifier.height(run / 2 + lift))
                     }
 
-                    playerActions()
+                    if (!minimalPlayerMode) {
+                        playerActions()
+                    }
                     Spacer(Modifier.height(18.dp))
                     }
                     }

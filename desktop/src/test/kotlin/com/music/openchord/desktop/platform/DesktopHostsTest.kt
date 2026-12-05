@@ -70,17 +70,22 @@ class DesktopHostsTest {
                 val settings = DesktopSettingsStore(tempFile)
                 settings.setAudioQualityWifi(AudioQuality.LOW)
 
+                val videoModeEnabled = MutableStateFlow(false)
                 val host = DesktopPlayerHost(
                     settings = settings,
                     engine = engine,
                     onBannerMessage = { messages += it },
+                    videoModeEnabled = videoModeEnabled,
                 )
                 PlayerPlatform.install(host)
 
                 assertSame(host, PlayerPlatform.host)
                 assertSame(settings, PlayerPlatform.host.settings)
                 assertEquals(AudioQuality.LOW, PlayerPlatform.host.settings.audioQualityWifi.value)
-                assertFalse(PlayerPlatform.host.musicVideoSupported)
+                assertTrue(PlayerPlatform.host.musicVideoSupported)
+                assertFalse(PlayerPlatform.host.showsMusicVideoPicture("vid-1"))
+                videoModeEnabled.value = true
+                assertTrue(PlayerPlatform.host.showsMusicVideoPicture("vid-1"))
                 assertFalse(PlayerPlatform.host.lyricsShareAvailable)
 
                 // Volume wiring: updates engine and persists in DesktopSettingsStore

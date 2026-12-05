@@ -19,6 +19,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
@@ -90,6 +91,7 @@ fun main() {
             engine = engine,
             onBannerMessage = viewModel::showMessage,
             party = viewModel.party,
+            videoModeEnabled = viewModel.videoModeEnabled,
         ),
     )
 
@@ -176,6 +178,10 @@ fun main() {
                                     viewModel.closeSignIn()
                                     true
                                 }
+                                settings.minimalPlayerMode.value -> {
+                                    settings.setMinimalPlayerMode(false)
+                                    true
+                                }
                                 viewModel.playerExpanded.value -> {
                                     viewModel.collapsePlayer()
                                     true
@@ -183,11 +189,18 @@ fun main() {
                                 else -> viewModel.popDetail()
                             }
                         }
+                        event.key == Key.F11 ||
+                            ((event.isCtrlPressed || event.isMetaPressed) &&
+                                event.isShiftPressed &&
+                                event.key == Key.M) -> {
+                            settings.setMinimalPlayerMode(!settings.minimalPlayerMode.value)
+                            true
+                        }
                         (event.isCtrlPressed || event.isMetaPressed) &&
                             (event.key == Key.K || event.key == Key.F) -> {
                             viewModel.collapsePlayer()
                             viewModel.clearDetail()
-                            viewModel.selectTab(DesktopTab.SEARCH)
+                            viewModel.selectTab(DesktopTab.HOME)
                             searchFocusRequestCount += 1
                             true
                         }
@@ -204,6 +217,9 @@ fun main() {
                 }
             },
         ) {
+            LaunchedEffect(window) {
+                window.minimumSize = java.awt.Dimension(820, 560)
+            }
             CompositionLocalProvider(LocalLifecycleOwner provides desktopLifecycleOwner) {
                 val focusManager = LocalFocusManager.current
                 DesktopShell(

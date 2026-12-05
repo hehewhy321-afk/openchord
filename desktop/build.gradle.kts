@@ -74,6 +74,7 @@ dependencies {
     implementation("com.github.hypfvieh:dbus-java-transport-native-unixsocket:5.2.0")
     implementation("net.java.dev.jna:jna-platform:5.19.1")
     implementation("com.hierynomus:smbj:0.15.0")
+    implementation("net.jthink:jaudiotagger:3.0.1")
 
     implementation("org.openjfx:javafx-base:$javafxVersion:$javafxPlatform")
     implementation("org.openjfx:javafx-graphics:$javafxVersion:$javafxPlatform")

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -109,7 +110,7 @@ fun IpodClassicPlayerStyle(
     ) Color(0xFF565A64) else Color.White.copy(alpha = 0.88f)
     val centerFill = if (ipodTheme.isDarkBody) Color(0xFF121316) else Color(0xFFDFE2E6)
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(
@@ -118,12 +119,16 @@ fun IpodClassicPlayerStyle(
                 ),
             ),
     ) {
+        val compactHeight = maxHeight < 620.dp
+        val sideBySide = maxWidth >= 760.dp && maxHeight < 660.dp
         Column(
             modifier = Modifier
+                .widthIn(max = if (sideBySide) 960.dp else 560.dp)
                 .fillMaxSize()
+                .align(Alignment.Center)
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
+                .padding(horizontal = 20.dp, vertical = if (compactHeight) 6.dp else 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // Subtle chrome header for collapsing / customizing skin
@@ -171,135 +176,148 @@ fun IpodClassicPlayerStyle(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(if (compactHeight) 6.dp else 10.dp))
 
-            // Retro iPod Classic glossy LCD window
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(if (tallScreen) 0.56f else 0.46f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF0A0A0D))
-                    .border(4.dp, Color(0xFF141518), RoundedCornerShape(14.dp))
-                    .padding(4.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFFF6F7FB)),
-            ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    // Classic top aqua/metallic title strip
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.verticalGradient(listOf(Color(0xFFECEFF4), Color(0xFFD2D8E0))),
-                            )
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = if (showQueueMenu) "Up Next Queue" else "Now Playing",
-                            color = Color(0xFF1B1D22),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
+            val lcdWindow: @Composable (Modifier) -> Unit = { lcdMod ->
+                // Retro iPod Classic glossy LCD window
+                Box(
+                    modifier = lcdMod
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF0A0A0D))
+                        .border(4.dp, Color(0xFF141518), RoundedCornerShape(14.dp))
+                        .padding(4.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFFF6F7FB)),
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        // Classic top aqua/metallic title strip
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(listOf(Color(0xFFECEFF4), Color(0xFFD2D8E0))),
+                                )
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = if (params.isPlaying) "▶" else "⏸",
-                                color = Color(0xFF2873D8),
-                                fontSize = 12.sp,
+                                text = if (showQueueMenu) "Up Next Queue" else "Now Playing",
+                                color = Color(0xFF1B1D22),
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                             )
-                            // Retro green battery indicator
-                            Box(
-                                modifier = Modifier
-                                    .width(20.dp)
-                                    .height(10.dp)
-                                    .border(1.dp, Color(0xFF4F5561), RoundedCornerShape(2.dp))
-                                    .padding(1.5.dp)
-                                    .background(Color(0xFF4CAF50)),
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (params.isPlaying) "▶" else "⏸",
+                                    color = Color(0xFF2873D8),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                // Retro green battery indicator
+                                Box(
+                                    modifier = Modifier
+                                        .width(20.dp)
+                                        .height(10.dp)
+                                        .border(1.dp, Color(0xFF4F5561), RoundedCornerShape(2.dp))
+                                        .padding(1.5.dp)
+                                        .background(Color(0xFF4CAF50)),
+                                )
+                            }
+                        }
+
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFB5BCC7)))
+
+                        if (showQueueMenu) {
+                            IpodQueueLcdContent(
+                                queue = params.queue,
+                                currentIndex = params.queueIndex,
+                                selectedIndex = selectedMenuIdx,
+                                onSelectItem = { index ->
+                                    haptics.play(Haptic.Tap)
+                                    params.onJumpToQueueIndex(index)
+                                    showQueueMenu = false
+                                },
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                            )
+                        } else {
+                            IpodNowPlayingLcdContent(
+                                params = params,
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
                             )
                         }
-                    }
-
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFB5BCC7)))
-
-                    if (showQueueMenu) {
-                        IpodQueueLcdContent(
-                            queue = params.queue,
-                            currentIndex = params.queueIndex,
-                            selectedIndex = selectedMenuIdx,
-                            onSelectItem = { index ->
-                                haptics.play(Haptic.Tap)
-                                params.onJumpToQueueIndex(index)
-                                showQueueMenu = false
-                            },
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                        )
-                    } else {
-                        IpodNowPlayingLcdContent(
-                            params = params,
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                        )
                     }
                 }
             }
 
-            Spacer(Modifier.height(18.dp))
-
-            // Interactive circular Click Wheel
-            BoxWithConstraints(
-                modifier = Modifier
-                    .weight(if (tallScreen) 0.44f else 0.54f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                val wheelSize = minOf(maxWidth * 0.78f, maxHeight * 0.90f).coerceAtLeast(210.dp)
-                IpodInteractiveClickWheel(
-                    wheelFill = wheelFill,
-                    wheelInk = wheelInk,
-                    centerFill = centerFill,
-                    onMenu = {
-                        haptics.play(Haptic.Tap)
-                        showQueueMenu = !showQueueMenu
-                    },
-                    onCenter = {
-                        haptics.play(Haptic.Select)
-                        if (showQueueMenu && params.queue.isNotEmpty()) {
-                            params.onJumpToQueueIndex(selectedMenuIdx.coerceIn(0, params.queue.lastIndex))
-                            showQueueMenu = false
-                        } else {
+            val clickWheelBox: @Composable (Modifier) -> Unit = { wheelMod ->
+                // Interactive circular Click Wheel
+                BoxWithConstraints(
+                    modifier = wheelMod,
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val wheelSize = minOf(maxWidth * 0.84f, maxHeight * 0.92f).coerceIn(132.dp, 268.dp)
+                    IpodInteractiveClickWheel(
+                        wheelFill = wheelFill,
+                        wheelInk = wheelInk,
+                        centerFill = centerFill,
+                        onMenu = {
+                            haptics.play(Haptic.Tap)
+                            showQueueMenu = !showQueueMenu
+                        },
+                        onCenter = {
+                            haptics.play(Haptic.Select)
+                            if (showQueueMenu && params.queue.isNotEmpty()) {
+                                params.onJumpToQueueIndex(selectedMenuIdx.coerceIn(0, params.queue.lastIndex))
+                                showQueueMenu = false
+                            } else {
+                                params.onPlayPause()
+                            }
+                        },
+                        onPlayPause = {
+                            haptics.play(if (params.isPlaying) Haptic.Pause else Haptic.Resume)
                             params.onPlayPause()
-                        }
-                    },
-                    onPlayPause = {
-                        haptics.play(if (params.isPlaying) Haptic.Pause else Haptic.Resume)
-                        params.onPlayPause()
-                    },
-                    onPrevious = {
-                        haptics.play(Haptic.SkipPrevious)
-                        params.onPrevious()
-                    },
-                    onNext = {
-                        haptics.play(Haptic.SkipNext)
-                        params.onNext()
-                    },
-                    onRotateNotches = { delta ->
-                        if (showQueueMenu && params.queue.isNotEmpty()) {
-                            selectedMenuIdx = (selectedMenuIdx + delta).coerceIn(0, params.queue.lastIndex)
-                            haptics.play(Haptic.Tap)
-                        } else {
-                            val dur = params.durationMs.coerceAtLeast(1L)
-                            val nextMs = (params.positionMs + delta * 4_000L).coerceIn(0L, dur)
-                            params.onSeekMs(nextMs)
-                            haptics.play(Haptic.Tap)
-                        }
-                    },
-                    modifier = Modifier.size(wheelSize),
-                )
+                        },
+                        onPrevious = {
+                            haptics.play(Haptic.SkipPrevious)
+                            params.onPrevious()
+                        },
+                        onNext = {
+                            haptics.play(Haptic.SkipNext)
+                            params.onNext()
+                        },
+                        onRotateNotches = { delta ->
+                            if (showQueueMenu && params.queue.isNotEmpty()) {
+                                selectedMenuIdx = (selectedMenuIdx + delta).coerceIn(0, params.queue.lastIndex)
+                                haptics.play(Haptic.Tap)
+                            } else {
+                                val dur = params.durationMs.coerceAtLeast(1L)
+                                val nextMs = (params.positionMs + delta * 4_000L).coerceIn(0L, dur)
+                                params.onSeekMs(nextMs)
+                                haptics.play(Haptic.Tap)
+                            }
+                        },
+                        modifier = Modifier.size(wheelSize),
+                    )
+                }
+            }
+
+            if (sideBySide) {
+                Row(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    lcdWindow(Modifier.weight(1.15f).fillMaxHeight(0.88f))
+                    clickWheelBox(Modifier.weight(0.85f).fillMaxHeight())
+                }
+            } else {
+                lcdWindow(Modifier.fillMaxWidth().weight(if (tallScreen) 0.56f else 0.46f))
+                Spacer(Modifier.height(if (compactHeight) 10.dp else 18.dp))
+                clickWheelBox(Modifier.weight(if (tallScreen) 0.44f else 0.54f).fillMaxWidth())
             }
         }
     }
@@ -325,25 +343,30 @@ private fun IpodNowPlayingLcdContent(
             fontWeight = FontWeight.Medium,
         )
 
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentAlignment = Alignment.CenterStart,
         ) {
-            AsyncImage(
-                model = params.remoteArtUrl.artworkAt(PLAYER_ART_PX),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(104.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .border(1.dp, Color(0xFFD0D5DD), RoundedCornerShape(4.dp))
-                    .background(Color(0xFFE5E7EB)),
-            )
-            Column(modifier = Modifier.weight(1f)) {
+            val lcdArtSize = minOf(maxWidth * 0.34f, maxHeight * 0.88f).coerceIn(64.dp, 132.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                AsyncImage(
+                    model = params.remoteArtUrl.artworkAt(PLAYER_ART_PX),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(lcdArtSize)
+                        .clip(RoundedCornerShape(4.dp))
+                        .border(1.dp, Color(0xFFD0D5DD), RoundedCornerShape(4.dp))
+                        .background(Color(0xFFE5E7EB)),
+                )
+                Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = params.song.title,
                     color = Color(0xFF111827),
@@ -372,6 +395,7 @@ private fun IpodNowPlayingLcdContent(
                     )
                 }
             }
+        }
         }
 
         Column(modifier = Modifier.fillMaxWidth()) {

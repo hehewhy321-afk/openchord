@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -33,6 +36,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
@@ -45,6 +51,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -53,12 +60,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.music.bitchord.data.appearance.PlaylistStyle
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.HEADER_ART_PX
@@ -69,8 +80,11 @@ import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.ui.components.LocalMinimalPlayerMode
+import com.music.bitchord.ui.components.LocalPlaylistStyle
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
+import com.music.bitchord.ui.components.coverCornerShape
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.screens.MoodGenrePlaylistsScreen
 import com.music.openchord.desktop.DesktopDetailPage
@@ -95,15 +109,24 @@ fun DesktopDetailScreen(
     onToggleLike: (Song) -> Unit,
     onLoadMore: () -> Unit,
     onShelfItemClick: (ShelfItem, HomeShelf?) -> Unit,
+    downloadedIds: Set<String> = emptySet(),
+    downloadProgress: Map<String, Float> = emptyMap(),
+    onDownloadAll: (List<Song>) -> Unit = {},
+    onDownloadSong: (Song) -> Unit = {},
+    onCancelDownload: (String) -> Unit = {},
+    onRemoveDownload: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val minimalMode = LocalMinimalPlayerMode.current
     Column(modifier = modifier.fillMaxSize()) {
-        DetailTopBar(
-            title = page.title,
-            typeLabel = detailTypeLabel(page),
-            onBack = onBack,
-        )
-        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
+        if (!minimalMode) {
+            DetailTopBar(
+                title = page.title,
+                typeLabel = detailTypeLabel(page),
+                onBack = onBack,
+            )
+            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
+        }
 
         val moodShelves = page.moodShelves
         val gridItems = page.gridItems
@@ -149,14 +172,20 @@ fun DesktopDetailScreen(
                     currentSong = currentSong,
                     isPlaying = isPlaying,
                     likedOverrides = likedOverrides,
+                    downloadedIds = downloadedIds,
+                    downloadProgress = downloadProgress,
                     onRetry = onRetry,
                     onPlayAll = onPlayAll,
                     onShuffleAll = onShuffleAll,
                     onAddAllToQueue = onAddAllToQueue,
+                    onDownloadAll = onDownloadAll,
                     onPlaySongAt = onPlaySongAt,
                     onPlayNext = onPlayNext,
                     onAddToQueue = onAddToQueue,
                     onToggleLike = onToggleLike,
+                    onDownloadSong = onDownloadSong,
+                    onCancelDownload = onCancelDownload,
+                    onRemoveDownload = onRemoveDownload,
                     onLoadMore = onLoadMore,
                     onShelfItemClick = onShelfItemClick,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -211,14 +240,20 @@ private fun DetailSongsBody(
     currentSong: Song?,
     isPlaying: Boolean,
     likedOverrides: Map<String, LikeStatus>,
+    downloadedIds: Set<String>,
+    downloadProgress: Map<String, Float>,
     onRetry: () -> Unit,
     onPlayAll: (List<Song>) -> Unit,
     onShuffleAll: (List<Song>) -> Unit,
     onAddAllToQueue: (List<Song>) -> Unit,
+    onDownloadAll: (List<Song>) -> Unit,
     onPlaySongAt: (List<Song>, Int) -> Unit,
     onPlayNext: (Song) -> Unit,
     onAddToQueue: (Song) -> Unit,
     onToggleLike: (Song) -> Unit,
+    onDownloadSong: (Song) -> Unit,
+    onCancelDownload: (String) -> Unit,
+    onRemoveDownload: (String) -> Unit,
     onLoadMore: () -> Unit,
     onShelfItemClick: (ShelfItem, HomeShelf?) -> Unit,
     modifier: Modifier = Modifier,
@@ -234,9 +269,11 @@ private fun DetailSongsBody(
             DetailHeader(
                 page = page,
                 songs = loadedSongs,
+                downloadedIds = downloadedIds,
                 onPlayAll = { onPlayAll(loadedSongs) },
                 onShuffleAll = { onShuffleAll(loadedSongs) },
                 onAddAllToQueue = { onAddAllToQueue(loadedSongs) },
+                onDownloadAll = { onDownloadAll(loadedSongs) },
             )
             Spacer(Modifier.height(20.dp))
         }
@@ -272,6 +309,7 @@ private fun DetailSongsBody(
                 ) { index, song ->
                     val isCurrent = currentSong?.videoId == song.videoId
                     val isLiked = likedOverrides[song.videoId] == LikeStatus.LIKE
+                    val isDeviceLocal = song.localPath != null || song.videoId.startsWith("local:")
                     DetailTrackRow(
                         index = index + 1,
                         song = song,
@@ -279,10 +317,16 @@ private fun DetailSongsBody(
                         isCurrent = isCurrent,
                         isPlaying = isCurrent && isPlaying,
                         isLiked = isLiked,
+                        canDownload = !isDeviceLocal,
+                        isDownloaded = song.videoId in downloadedIds,
+                        downloadProgress = downloadProgress[song.videoId],
                         onPlay = { onPlaySongAt(state.data, index) },
                         onPlayNext = { onPlayNext(song) },
                         onAddToQueue = { onAddToQueue(song) },
                         onToggleLike = { onToggleLike(song) },
+                        onDownload = { onDownloadSong(song) },
+                        onCancelDownload = { onCancelDownload(song.videoId) },
+                        onRemoveDownload = { onRemoveDownload(song.videoId) },
                     )
                     if (index < state.data.lastIndex) {
                         HorizontalDivider(
@@ -347,23 +391,125 @@ private fun DetailSongsBody(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DetailHeader(
     page: DesktopDetailPage,
     songs: List<Song>,
+    downloadedIds: Set<String>,
     onPlayAll: () -> Unit,
     onShuffleAll: () -> Unit,
     onAddAllToQueue: () -> Unit,
+    onDownloadAll: () -> Unit,
 ) {
-    val artShape = if (page.type == BrowseType.ARTIST) CircleShape else RoundedCornerShape(14.dp)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val playlistStyle = LocalPlaylistStyle.current
+    val artShape = if (page.type == BrowseType.ARTIST) CircleShape else coverCornerShape(14.dp)
+    val downloadableSongs = remember(songs) {
+        songs.filterNot { it.localPath != null || it.videoId.startsWith("local:") }
+    }
+    val allDownloaded = downloadableSongs.isNotEmpty() && downloadableSongs.all { it.videoId in downloadedIds }
+
+    val actionsBlock: @Composable () -> Unit = {
+        if (songs.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(onClick = onPlayAll) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Play All")
+                }
+                OutlinedButton(onClick = onShuffleAll) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shuffle,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Shuffle")
+                }
+                OutlinedButton(onClick = onAddAllToQueue) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add to Queue")
+                }
+                if (downloadableSongs.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = onDownloadAll,
+                        enabled = !allDownloaded,
+                    ) {
+                        Icon(
+                            imageVector = if (allDownloaded) Icons.Rounded.DownloadDone else BitChordIcons.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (allDownloaded) "Downloaded" else "Download All")
+                    }
+                }
+            }
+        }
+    }
+
+    val headerMeta: @Composable (Modifier) -> Unit = { metaModifier ->
+        Column(
+            modifier = metaModifier,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = page.title,
+                style = if (playlistStyle == PlaylistStyle.MINIMAL) {
+                    MaterialTheme.typography.titleLarge
+                } else {
+                    MaterialTheme.typography.headlineMedium
+                },
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            page.subtitle?.takeIf { it.isNotBlank() }?.let { sub ->
+                Text(
+                    text = sub,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            page.description?.takeIf { it.isNotBlank() && playlistStyle != PlaylistStyle.MINIMAL }?.let { desc ->
+                Text(
+                    text = desc,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            actionsBlock()
+        }
+    }
+
+    val coverSize = when (playlistStyle) {
+        PlaylistStyle.MINIMAL -> 88.dp
+        PlaylistStyle.FLOW -> 168.dp
+        PlaylistStyle.CLASSIC -> 156.dp
+    }
+
+    val artworkBox: @Composable () -> Unit = {
         Box(
             modifier = Modifier
-                .size(156.dp)
+                .size(coverSize)
                 .clip(artShape)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .border(1.dp, MaterialTheme.colorScheme.outline, artShape),
@@ -381,72 +527,97 @@ private fun DetailHeader(
                     imageVector = BitChordIcons.MusicNote,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(if (playlistStyle == PlaylistStyle.MINIMAL) 30.dp else 44.dp),
                 )
             }
         }
+    }
 
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = page.title,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            page.subtitle?.takeIf { it.isNotBlank() }?.let { sub ->
-                Text(
-                    text = sub,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+    when (playlistStyle) {
+        PlaylistStyle.FLOW -> {
+            Surface(
+                shape = coverCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth().widthIn(max = 1040.dp),
+            ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    if (page.thumbnailUrl != null) {
+                        AsyncImage(
+                            model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .matchParentSize()
+                                .alpha(0.18f),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                                        MaterialTheme.colorScheme.background.copy(alpha = 0.92f),
+                                    ),
+                                ),
+                            ),
+                    )
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(18.dp)) {
+                        if (maxWidth < 560.dp) {
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                artworkBox()
+                                headerMeta(Modifier.fillMaxWidth())
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                artworkBox()
+                                headerMeta(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
             }
-            page.description?.takeIf { it.isNotBlank() }?.let { desc ->
-                Text(
-                    text = desc,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (songs.isNotEmpty()) {
+        }
+
+        PlaylistStyle.MINIMAL -> {
+            Surface(
+                shape = coverCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth().widthIn(max = 1040.dp),
+            ) {
                 Row(
-                    modifier = Modifier.padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Button(onClick = onPlayAll) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Play All")
+                    artworkBox()
+                    headerMeta(Modifier.weight(1f))
+                }
+            }
+        }
+
+        PlaylistStyle.CLASSIC -> {
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                if (maxWidth < 560.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        artworkBox()
+                        headerMeta(Modifier.fillMaxWidth())
                     }
-                    OutlinedButton(onClick = onShuffleAll) {
-                        Icon(
-                            imageVector = Icons.Rounded.Shuffle,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Shuffle")
-                    }
-                    OutlinedButton(onClick = onAddAllToQueue) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Add to Queue")
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        artworkBox()
+                        headerMeta(Modifier.weight(1f))
                     }
                 }
             }
@@ -462,12 +633,19 @@ private fun DetailTrackRow(
     isCurrent: Boolean,
     isPlaying: Boolean,
     isLiked: Boolean,
+    canDownload: Boolean,
+    isDownloaded: Boolean,
+    downloadProgress: Float?,
     onPlay: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onToggleLike: () -> Unit,
+    onDownload: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onRemoveDownload: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val rowArtShape = coverCornerShape(6.dp)
 
     Row(
         modifier = Modifier
@@ -486,7 +664,7 @@ private fun DetailTrackRow(
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(rowArtShape)
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
@@ -542,6 +720,49 @@ private fun DetailTrackRow(
             )
         }
 
+        if (canDownload) {
+            when {
+                downloadProgress != null -> {
+                    IconButton(onClick = onCancelDownload, modifier = Modifier.size(32.dp)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(
+                                progress = { downloadProgress.coerceIn(0f, 1f) },
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.secondary,
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Cancel Download",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(11.dp),
+                            )
+                        }
+                    }
+                }
+                isDownloaded -> {
+                    IconButton(onClick = onRemoveDownload, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.DownloadDone,
+                            contentDescription = "Remove Download",
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                else -> {
+                    IconButton(onClick = onDownload, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            imageVector = BitChordIcons.Download,
+                            contentDescription = "Download Track",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+
         IconButton(onClick = onToggleLike, modifier = Modifier.size(32.dp)) {
             Icon(
                 imageVector = if (isLiked) BitChordIcons.HeartFilled else BitChordIcons.Heart,
@@ -588,6 +809,34 @@ private fun DetailTrackRow(
                         onAddToQueue()
                     },
                 )
+                if (canDownload) {
+                    when {
+                        downloadProgress != null -> DropdownMenuItem(
+                            text = { Text("Cancel Download") },
+                            leadingIcon = { Icon(Icons.Rounded.Close, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onCancelDownload()
+                            },
+                        )
+                        isDownloaded -> DropdownMenuItem(
+                            text = { Text("Remove Download") },
+                            leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onRemoveDownload()
+                            },
+                        )
+                        else -> DropdownMenuItem(
+                            text = { Text("Download") },
+                            leadingIcon = { Icon(BitChordIcons.Download, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onDownload()
+                            },
+                        )
+                    }
+                }
                 DropdownMenuItem(
                     text = { Text(if (isLiked) "Remove Like" else "Like") },
                     leadingIcon = {
@@ -612,9 +861,10 @@ private fun ShelfCardTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val cardShape = coverCornerShape(10.dp)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(cardShape)
             .clickable(onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -622,7 +872,7 @@ private fun ShelfCardTile(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(cardShape)
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {

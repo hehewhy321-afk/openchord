@@ -60,6 +60,7 @@ class MpvAudioEngine(
     private val sessionFactory: suspend () -> MpvIpcSession,
     private val onCloseTransport: () -> Unit = {},
     externalScope: CoroutineScope? = null,
+    private val onPrepareVideoWid: (suspend (wid: Long?, hasActiveSession: Boolean) -> Boolean)? = null,
 ) {
     private constructor(
         supervisor: MpvProcessSupervisor,
@@ -75,6 +76,18 @@ class MpvAudioEngine(
         },
         onCloseTransport = { supervisor.close() },
         externalScope = externalScope,
+        onPrepareVideoWid = { wid, hasActiveSession ->
+            val normalized = wid?.takeIf { it > 0L }
+            if (!hasActiveSession && !supervisor.isAlive()) {
+                supervisor.setVideoWid(normalized)
+                false
+            } else if (supervisor.currentVideoWid() == normalized && supervisor.isAlive()) {
+                false
+            } else {
+                supervisor.restartForVideo(normalized)
+                true
+            }
+        },
     )
 
     /** Production constructor launching a managed [MpvProcessSupervisor] using [dataDir]. */
@@ -117,6 +130,24 @@ class MpvAudioEngine(
     @Volatile
     private var desiredAudioFilter: String = ""
 
+    @Volatile
+    private var desiredVideoWid: Long? = null
+
+    @Volatile
+    private var currentTrackUrl: String? = null
+
+    @Volatile
+    private var currentTrackHeaders: Map<String, String> = emptyMap()
+
+    @Volatile
+    private var queuedNextUrl: String? = null
+
+    @Volatile
+    private var queuedNextHeaders: Map<String, String> = emptyMap()
+
+    private val _videoAttached = MutableStateFlow(false)
+    val videoAttached: StateFlow<Boolean> = _videoAttached.asStateFlow()
+
     private val _state = MutableStateFlow(PlaybackStateSnapshot())
     val state: StateFlow<PlaybackStateSnapshot> = _state.asStateFlow()
 
@@ -134,6 +165,114 @@ class MpvAudioEngine(
     val trackEnded: SharedFlow<Long> = _trackEnded.asSharedFlow()
 
     /**
+     * Attaches an OS window handle ([wid]) for `mpv --wid` video rendering.
+     *
+     * If a track is already loaded in a headless `--no-video` session, the `mpv` subprocess
+     * restarts with `--wid` and resumes at the current playback position without resetting
+     * the queue, falling back gracefully to `--no-video` if video mode fails.
+     */
+    fun attachVideoSurface(wid: Long) {
+        if (isShutdown.get() || wid <= 0L) return
+        if (desiredVideoWid == wid && _videoAttached.value) return
+        desiredVideoWid = wid
+        _videoAttached.value = true
+        applyVideoSurfaceAsync(wid)
+    }
+
+    /**
+     * Detaches the active video window handle and returns `mpv` to headless `--no-video` mode,
+     * preserving the current playback position and queue.
+     */
+    fun detachVideoSurface() {
+        if (isShutdown.get()) return
+        if (desiredVideoWid == null && !_videoAttached.value) return
+        desiredVideoWid = null
+        _videoAttached.value = false
+        applyVideoSurfaceAsync(null)
+    }
+
+    private fun applyVideoSurfaceAsync(targetWid: Long?) {
+        scope.launch(controlDispatcher) {
+            commandMutex.withLock {
+                if (isShutdown.get() || desiredVideoWid != targetWid) return@withLock
+                val prepare = onPrepareVideoWid
+                if (prepare == null) {
+                    val session = activeSession ?: return@withLock
+                    runCatching {
+                        session.sendCommand(
+                            JsonPrimitive("set_property"),
+                            JsonPrimitive("wid"),
+                            JsonPrimitive(targetWid ?: 0L),
+                        )
+                    }
+                    return@withLock
+                }
+
+                val hadSession = activeSession != null
+                if (!hadSession) {
+                    runCatching { prepare(targetWid, false) }
+                        .onFailure {
+                            if (targetWid != null) {
+                                _videoAttached.value = false
+                                desiredVideoWid = null
+                                runCatching { prepare(null, false) }
+                            }
+                        }
+                    return@withLock
+                }
+
+                val resumeUrl = currentTrackUrl
+                val resumeHeaders = currentTrackHeaders
+                val resumeGen = requestedGeneration.get()
+                val resumePosMs = _state.value.positionMs.coerceAtLeast(0L)
+                val wasPlaying = _state.value.isPlaying
+                val nextUrl = queuedNextUrl
+                val nextHeaders = queuedNextHeaders
+
+                // Disarm before tearing down the old session so its EOF/Shutdown never fires trackEnded.
+                armedGeneration.set(0L)
+                val oldSession = activeSession
+                activeSession = null
+                eventCollectorJob?.cancel()
+                eventCollectorJob = null
+                runCatching { oldSession?.close() }
+
+                val restarted = runCatching { prepare(targetWid, true) }.getOrElse {
+                    if (targetWid != null) {
+                        _videoAttached.value = false
+                        desiredVideoWid = null
+                        runCatching { prepare(null, true) }.getOrDefault(true)
+                    } else {
+                        false
+                    }
+                }
+                if (!restarted && resumeUrl == null) return@withLock
+
+                if (resumeUrl != null && !isShutdown.get() && requestedGeneration.get() == resumeGen) {
+                    val newSession = ensureSession() ?: return@withLock
+                    runCatching {
+                        loadOnSession(
+                            session = newSession,
+                            generation = resumeGen,
+                            url = resumeUrl,
+                            headers = resumeHeaders,
+                            startPlaying = wasPlaying,
+                            startPositionMs = resumePosMs,
+                        )
+                        if (nextUrl != null) {
+                            val headerValue = formatHeaderEntries(nextHeaders).joinToString(",")
+                            val options = JsonObject(
+                                mapOf("http-header-fields" to JsonPrimitive(headerValue)),
+                            )
+                            loadfileWithFallback(newSession, nextUrl, "append", options)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * Replaces the current playback item with [url] and [headers] under [generation].
      *
      * Any `end-file` events from earlier generations are ignored until this load completes.
@@ -143,16 +282,21 @@ class MpvAudioEngine(
         url: String,
         headers: Map<String, String> = emptyMap(),
         startPlaying: Boolean = true,
+        startPositionMs: Long = 0L,
     ) {
         if (isShutdown.get()) return
         requestedGeneration.set(generation)
         armedGeneration.set(0L)
+        currentTrackUrl = url
+        currentTrackHeaders = headers
+        queuedNextUrl = null
+        queuedNextHeaders = emptyMap()
 
         _state.update {
             it.copy(
                 isPlaying = startPlaying,
                 isLoading = true,
-                positionMs = 0L,
+                positionMs = startPositionMs.coerceAtLeast(0L),
                 durationMs = 0L,
                 error = null,
             )
@@ -163,34 +307,14 @@ class MpvAudioEngine(
             val session = ensureSession() ?: return
 
             try {
-                val headerEntries = formatHeaderEntries(headers)
-                session.sendCommand(
-                    JsonPrimitive("set_property"),
-                    JsonPrimitive("http-header-fields"),
-                    JsonArray(headerEntries.map(::JsonPrimitive)),
+                loadOnSession(
+                    session = session,
+                    generation = generation,
+                    url = url,
+                    headers = headers,
+                    startPlaying = startPlaying,
+                    startPositionMs = startPositionMs,
                 )
-
-                val loadOptions = JsonObject(
-                    mapOf("pause" to JsonPrimitive(if (startPlaying) "no" else "yes")),
-                )
-                loadfileWithFallback(session, url, "replace", loadOptions)
-
-                session.sendCommand(
-                    JsonPrimitive("set_property"),
-                    JsonPrimitive("pause"),
-                    JsonPrimitive(!startPlaying),
-                )
-
-                if (requestedGeneration.get() == generation) {
-                    armedGeneration.set(generation)
-                    _state.update {
-                        it.copy(
-                            isPlaying = startPlaying,
-                            isLoading = false,
-                            error = null,
-                        )
-                    }
-                }
             } catch (t: Throwable) {
                 if (requestedGeneration.get() == generation) {
                     _state.update {
@@ -205,6 +329,49 @@ class MpvAudioEngine(
         }
     }
 
+    private suspend fun loadOnSession(
+        session: MpvIpcSession,
+        generation: Long,
+        url: String,
+        headers: Map<String, String>,
+        startPlaying: Boolean,
+        startPositionMs: Long,
+    ) {
+        val headerEntries = formatHeaderEntries(headers)
+        session.sendCommand(
+            JsonPrimitive("set_property"),
+            JsonPrimitive("http-header-fields"),
+            JsonArray(headerEntries.map(::JsonPrimitive)),
+        )
+
+        val loadOptions = JsonObject(
+            buildMap {
+                put("pause", JsonPrimitive(if (startPlaying) "no" else "yes"))
+                if (startPositionMs > 0L) {
+                    put("start", JsonPrimitive(startPositionMs / 1000.0))
+                }
+            },
+        )
+        loadfileWithFallback(session, url, "replace", loadOptions)
+
+        session.sendCommand(
+            JsonPrimitive("set_property"),
+            JsonPrimitive("pause"),
+            JsonPrimitive(!startPlaying),
+        )
+
+        if (requestedGeneration.get() == generation) {
+            armedGeneration.set(generation)
+            _state.update {
+                it.copy(
+                    isPlaying = startPlaying,
+                    isLoading = false,
+                    error = null,
+                )
+            }
+        }
+    }
+
     /**
      * Queues [url] for gapless playback after the current track, or clears queued items when null.
      */
@@ -214,6 +381,8 @@ class MpvAudioEngine(
     ) {
         if (isShutdown.get()) return
         commandMutex.withLock {
+            queuedNextUrl = url
+            queuedNextHeaders = if (url != null) headers else emptyMap()
             val session = activeSession ?: return
             runCatching {
                 session.sendCommand(JsonPrimitive("playlist-clear"))

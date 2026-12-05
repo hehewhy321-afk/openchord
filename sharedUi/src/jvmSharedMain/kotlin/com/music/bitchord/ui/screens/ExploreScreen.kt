@@ -15,12 +15,18 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
@@ -29,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -174,23 +181,64 @@ fun MoodGenreSleeve(
     titleStyle: TextStyle = MaterialTheme.typography.titleMedium,
 ) {
     val tone = remember(item.stripeColor, item.title) { moodTone(item) }
+    val artwork = item.thumbnailUrl?.takeIf { it.isNotBlank() }
     Box(modifier = modifier.background(tone.stripe)) {
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
                 .fillMaxWidth(1f - MOOD_STRIPE_FRACTION)
-                .background(tone.placeholder),
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(tone.placeholder, tone.shadow),
+                        start = Offset.Zero,
+                        end = Offset(420f, 320f),
+                    ),
+                ),
         ) {
-            item.thumbnailUrl?.let { artwork ->
+            // Subtle decorative emblem visible when artwork is absent or loading.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 12.dp, y = 12.dp)
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .background(tone.highlight.copy(alpha = 0.22f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.42f),
+                    modifier = Modifier
+                        .size(34.dp)
+                        .rotate(-12f),
+                )
+            }
+            artwork?.let { url ->
                 AsyncImage(
-                    model = artwork,
+                    model = url,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     colorFilter = tone.duotone,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp)),
                 )
             }
+            // Soft left seam blend into the color stripe so artwork feels integrated.
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.28f)
+                    .align(Alignment.CenterStart)
+                    .background(
+                        Brush.horizontalGradient(
+                            0f to tone.stripe.copy(alpha = 0.72f),
+                            1f to Color.Transparent,
+                        ),
+                    ),
+            )
         }
         // Pale stripes (Energize's cream, Feel good's mint) would swallow
         // white type; a soft shade under the title keeps it legible.
@@ -215,7 +263,13 @@ fun MoodGenreSleeve(
     }
 }
 
-private class MoodTone(val stripe: Color, val placeholder: Color, val duotone: ColorFilter)
+private class MoodTone(
+    val stripe: Color,
+    val placeholder: Color,
+    val shadow: Color,
+    val highlight: Color,
+    val duotone: ColorFilter,
+)
 
 private fun moodTone(item: MoodGenre): MoodTone {
     val base = item.stripeColor?.let { Color(it.toInt()) } ?: fallbackMoodColor(item.title)
@@ -227,6 +281,8 @@ private fun moodTone(item: MoodGenre): MoodTone {
     return MoodTone(
         stripe = stripe,
         placeholder = lerp(shadow, highlight, .45f),
+        shadow = shadow,
+        highlight = highlight,
         duotone = duotone(shadow, highlight),
     )
 }

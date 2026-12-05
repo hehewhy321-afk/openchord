@@ -3,8 +3,17 @@
 package com.music.bitchord.ui.player.styles
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -45,12 +54,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -61,10 +74,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.music.bitchord.data.appearance.LyricsWordAnimation
 import com.music.bitchord.data.model.PLAYER_ART_PX
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.ui.components.LocalAnimationSpeed
+import com.music.bitchord.ui.components.LocalLyricsWordAnimation
 import com.music.bitchord.ui.components.coverCornerShape
+import com.music.bitchord.ui.components.scaledMotionMs
+import com.music.bitchord.ui.player.LyricsWordAnimationEffects
 import com.music.bitchord.ui.player.MeshGradientBackground
 import com.music.bitchord.ui.player.PlayerSettings
 import com.music.bitchord.ui.player.rememberArtworkColors
@@ -86,6 +104,8 @@ fun PosterPlayerStyle(
     val palette = rememberArtworkColors(params.remoteArtUrl)
     val showVisualizer by PlayerSettings.posterVisualizer.collectAsStateWithLifecycle()
     val reduceMotion by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val wordAnimation = LocalLyricsWordAnimation.current
+    val animSpeed = LocalAnimationSpeed.current
     val lines = remember(params.lyrics) {
         params.lyrics.orEmpty().filter { !it.isGap && it.text.isNotBlank() }
     }
@@ -127,9 +147,15 @@ fun PosterPlayerStyle(
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val w = maxWidth
             val h = maxHeight
-            val circleDiameter = minOf(w * 0.92f, h * 0.44f)
+            val compactHeight = h < 640.dp
+            val wideDesktop = w >= 760.dp
+            val circleDiameter = minOf(
+                w * (if (wideDesktop) 0.42f else 0.88f),
+                h * (if (compactHeight) 0.34f else 0.44f),
+            ).coerceIn(132.dp, 360.dp)
             val circleX = -circleDiameter * 0.14f
             val circleY = -circleDiameter * 0.08f
+            val horizontalPad = if (wideDesktop) 36.dp else 24.dp
 
             Box(
                 modifier = Modifier
@@ -174,44 +200,67 @@ fun PosterPlayerStyle(
                 modifier = Modifier
                     .fillMaxSize()
                     .navigationBarsPadding()
-                    .padding(bottom = 22.dp),
+                    .padding(bottom = if (compactHeight) 12.dp else 22.dp),
             ) {
                 ModernStyleHeader(params = params)
 
-                Spacer(Modifier.height(circleDiameter * 0.72f))
+                Spacer(Modifier.height(if (wideDesktop) (circleDiameter * 0.24f).coerceAtLeast(10.dp) else circleDiameter * 0.68f))
 
                 // Editorial typography center
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
+                        .padding(horizontal = horizontalPad),
                     verticalArrangement = Arrangement.Center,
                 ) {
                     val activeText = lines.getOrNull(activeIdx)?.text
+                    val transitionMs = scaledMotionMs(260, animSpeed, reduceMotion)
                     AnimatedContent(
                         targetState = activeText ?: params.song.title,
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        transitionSpec = {
+                            if (reduceMotion) {
+                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            } else {
+                                when (wordAnimation) {
+                                    LyricsWordAnimation.SPRING_BUMP ->
+                                        (fadeIn(tween(transitionMs)) + scaleIn(
+                                            initialScale = 0.88f,
+                                            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+                                        )) togetherWith (fadeOut(tween(transitionMs / 2)) + scaleOut(targetScale = 1.04f))
+                                    LyricsWordAnimation.KINETIC_WAVE ->
+                                        (fadeIn(tween(transitionMs)) + slideInVertically(tween(transitionMs)) { it / 3 }) togetherWith
+                                            (fadeOut(tween(transitionMs / 2)) + slideOutVertically(tween(transitionMs / 2)) { -it / 4 })
+                                    LyricsWordAnimation.KARAOKE_POP ->
+                                        (fadeIn(tween(150)) + scaleIn(initialScale = 0.92f, animationSpec = tween(150))) togetherWith
+                                            fadeOut(tween(120))
+                                    LyricsWordAnimation.GLASS_FLOAT ->
+                                        (fadeIn(tween(340)) + scaleIn(initialScale = 0.95f, animationSpec = tween(340))) togetherWith
+                                            (fadeOut(tween(240)) + scaleOut(targetScale = 1.03f, animationSpec = tween(240)))
+                                    LyricsWordAnimation.DEFAULT -> fadeIn(tween(transitionMs)) togetherWith fadeOut(tween(transitionMs))
+                                }
+                            }
+                        },
                         label = "posterHeroText",
                     ) { heroLine ->
                         Text(
                             text = heroLine,
                             color = Color.White,
-                            fontSize = if (activeText != null) 32.sp else 38.sp,
-                            lineHeight = if (activeText != null) 38.sp else 42.sp,
+                            fontSize = if (activeText != null) (if (compactHeight) 24.sp else 32.sp) else (if (compactHeight) 28.sp else 38.sp),
+                            lineHeight = if (activeText != null) (if (compactHeight) 30.sp else 38.sp) else (if (compactHeight) 34.sp else 42.sp),
                             fontWeight = FontWeight.ExtraBold,
-                            maxLines = 4,
+                            maxLines = if (compactHeight) 3 else 4,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.clickable(enabled = lines.isNotEmpty()) { params.onOpenLyrics() },
                         )
                     }
                     lines.getOrNull(activeIdx + 1)?.text?.let { upcoming ->
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(if (compactHeight) 6.dp else 10.dp))
                         Text(
                             text = upcoming,
                             color = Color.White.copy(alpha = 0.45f),
-                            fontSize = 20.sp,
-                            lineHeight = 25.sp,
+                            fontSize = if (compactHeight) 16.sp else 20.sp,
+                            lineHeight = if (compactHeight) 21.sp else 25.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -223,7 +272,7 @@ fun PosterPlayerStyle(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
+                        .padding(horizontal = horizontalPad),
                 ) {
                     Text(
                         text = params.song.title,
@@ -309,10 +358,19 @@ fun TimelinePlayerStyle(
             },
     ) {
         val hPx = with(density) { maxHeight.toPx() }
-        val topMinPx = with(density) { 148.dp.toPx() }
-        val bottomMaxPx = (hPx - with(density) { 154.dp.toPx() }).coerceAtLeast(topMinPx + 1f)
+        val compactHeight = maxHeight < 640.dp
+        val topReserve = if (compactHeight) 104.dp else 148.dp
+        val bottomReserve = if (compactHeight) 110.dp else 154.dp
+        val topMinPx = with(density) { topReserve.toPx() }
+        val bottomMaxPx = (hPx - with(density) { bottomReserve.toPx() }).coerceAtLeast(topMinPx + 1f)
         val frac = (params.positionMs.toFloat() / duration).coerceIn(0f, 1f)
         val splitY = topMinPx + (bottomMaxPx - topMinPx) * frac
+        val timeFontSize = when {
+            maxHeight < 520.dp -> 38.sp
+            maxHeight < 680.dp -> 48.sp
+            else -> 64.sp
+        }
+        val aboveOffset = if (maxHeight < 680.dp) 54.dp else 76.dp
 
         // Played upper region + unplayed dark region + hairline playhead
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -332,17 +390,17 @@ fun TimelinePlayerStyle(
         Text(
             text = formatModernTime(params.positionMs),
             color = Color.White,
-            fontSize = 64.sp,
+            fontSize = timeFontSize,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = (-2).sp,
             modifier = Modifier
                 .padding(start = 24.dp)
-                .offset { IntOffset(0, (splitY - 76.dp.toPx()).roundToInt()) },
+                .offset { IntOffset(0, (splitY - aboveOffset.toPx()).roundToInt()) },
         )
         Text(
             text = formatModernTime(duration),
             color = Color.White.copy(alpha = 0.65f),
-            fontSize = 64.sp,
+            fontSize = timeFontSize,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = (-2).sp,
             modifier = Modifier
@@ -426,6 +484,9 @@ fun LyricsStagePlayerStyle(
     val listState = rememberLazyListState()
     val lyricsScale by PlayerSettings.lyricsTextScale.collectAsStateWithLifecycle()
     val spacingScale by PlayerSettings.lyricsLineSpacingScale.collectAsStateWithLifecycle()
+    val reduceMotion by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val wordAnimation = LocalLyricsWordAnimation.current
+    val animSpeed = LocalAnimationSpeed.current
 
     LaunchedEffect(activeIdx) {
         if (activeIdx >= 0 && activeIdx < lines.size) {
@@ -433,11 +494,17 @@ fun LyricsStagePlayerStyle(
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0xFF0E0E13)),
     ) {
+        val compactHeight = maxHeight < 640.dp
+        val horizontalPad = if (maxWidth >= 900.dp) 44.dp else 24.dp
+        val baseActiveSp = if (compactHeight) 26f else 32f
+        val baseInactiveSp = if (compactHeight) 21f else 26f
+        val settleMs = scaledMotionMs(280, animSpeed, reduceMotion)
+
         MeshGradientBackground(
             palette = palette,
             trackKey = params.song.videoId,
@@ -456,7 +523,7 @@ fun LyricsStagePlayerStyle(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 22.dp, vertical = 6.dp),
+                    .padding(horizontal = horizontalPad, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -493,15 +560,15 @@ fun LyricsStagePlayerStyle(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 28.dp),
+                        .padding(horizontal = horizontalPad),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     Column {
                         Text(
                             text = params.song.title,
                             color = Color.White.copy(alpha = 0.9f),
-                            fontSize = 36.sp,
-                            lineHeight = 42.sp,
+                            fontSize = if (compactHeight) 28.sp else 36.sp,
+                            lineHeight = if (compactHeight) 34.sp else 42.sp,
                             fontWeight = FontWeight.ExtraBold,
                         )
                         Spacer(Modifier.height(10.dp))
@@ -518,11 +585,39 @@ fun LyricsStagePlayerStyle(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 32.dp),
+                    contentPadding = PaddingValues(
+                        horizontal = horizontalPad,
+                        vertical = if (compactHeight) 16.dp else 32.dp,
+                    ),
                     verticalArrangement = Arrangement.spacedBy((16f * spacingScale).dp),
                 ) {
                     itemsIndexed(lines) { index, line ->
                         val isActive = index == activeIdx
+                        val lineScale by animateFloatAsState(
+                            targetValue = LyricsWordAnimationEffects.lineScale(
+                                mode = wordAnimation,
+                                isActive = isActive,
+                                pressed = false,
+                                pressedScale = 0.97f,
+                                inactiveScale = 0.97f,
+                                reducedMotion = reduceMotion,
+                            ),
+                            animationSpec = if (!reduceMotion && wordAnimation == LyricsWordAnimation.SPRING_BUMP && isActive) {
+                                spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMediumLow)
+                            } else {
+                                tween(settleMs)
+                            },
+                            label = "stageLineScale",
+                        )
+                        val lineBlur by animateDpAsState(
+                            targetValue = if (isActive || reduceMotion || wordAnimation != LyricsWordAnimation.GLASS_FLOAT) {
+                                0.dp
+                            } else {
+                                2.5.dp
+                            },
+                            animationSpec = tween(settleMs),
+                            label = "stageLineBlur",
+                        )
                         Text(
                             text = line.text,
                             color = Color.White.copy(
@@ -532,11 +627,17 @@ fun LyricsStagePlayerStyle(
                                     else -> 0.34f
                                 },
                             ),
-                            fontSize = (if (isActive) 32f else 26f).times(lyricsScale).sp,
-                            lineHeight = (if (isActive) 39f else 33f).times(lyricsScale * spacingScale).sp,
+                            fontSize = (if (isActive) baseActiveSp else baseInactiveSp).times(lyricsScale).sp,
+                            lineHeight = (if (isActive) baseActiveSp + 7f else baseInactiveSp + 7f).times(lyricsScale * spacingScale).sp,
                             fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .graphicsLayer {
+                                    scaleX = lineScale
+                                    scaleY = lineScale
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                }
+                                .blur(lineBlur, BlurredEdgeTreatment.Unbounded)
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { params.onSeekMs(line.timeMs) }
                                 .padding(vertical = 4.dp),
@@ -547,9 +648,10 @@ fun LyricsStagePlayerStyle(
 
             ModernTransportStrip(
                 params = params,
+                compact = compactHeight,
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
-                    .padding(bottom = 22.dp, top = 8.dp),
+                    .padding(bottom = if (compactHeight) 12.dp else 22.dp, top = 8.dp),
             )
         }
     }

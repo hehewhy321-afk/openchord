@@ -293,6 +293,69 @@ class MpvAudioEngineTest {
         }
     }
 
+    @Test(timeout = 10_000L)
+    fun `attachVideoSurface and detachVideoSurface restart session and resume position without firing trackEnded`(): Unit = runBlocking {
+        val sessions = CopyOnWriteArrayList<FakeMpvIpcSession>()
+        val preparedWids = CopyOnWriteArrayList<Long?>()
+        val engine = MpvAudioEngine(
+            sessionFactory = {
+                FakeMpvIpcSession().also { sessions.add(it) }
+            },
+            onPrepareVideoWid = { wid, _ ->
+                preparedWids.add(wid)
+                true
+            },
+        )
+        try {
+            val endedGenerations = CopyOnWriteArrayList<Long>()
+            val collector = launch { engine.trackEnded.collect { endedGenerations.add(it) } }
+            delay(20)
+
+            engine.loadTrack(
+                generation = 7L,
+                url = "https://example.com/song.webm",
+                headers = mapOf("X-Test" to "1"),
+                startPlaying = true,
+            )
+            engine.queueNext("https://example.com/next.webm", emptyMap())
+            val firstSession = sessions[0]
+            firstSession.emitEvent(
+                MpvEvent.PropertyChange(id = 2, name = "time-pos", data = JsonPrimitive(42.5)),
+            )
+            withTimeout(2_000) {
+                engine.state.first { it.positionMs == 42_500L }
+            }
+
+            engine.attachVideoSurface(555123L)
+            withTimeout(2_000) {
+                while (sessions.size < 2) delay(10)
+                while (sessions[1].commands.count { it[0].jsonPrimitive.content == "loadfile" } < 2) delay(10)
+            }
+            assertTrue(engine.videoAttached.value)
+            assertEquals(listOf(555123L), preparedWids.toList())
+            val reloadedLoad = sessions[1].commands.first { it[0].jsonPrimitive.content == "loadfile" }
+            assertEquals("https://example.com/song.webm", reloadedLoad[1].jsonPrimitive.content)
+            val reloadedOpts = reloadedLoad.last().jsonObject
+            assertEquals(42.5, reloadedOpts["start"]!!.jsonPrimitive.double, 0.1)
+            val reappendedLoad = sessions[1].commands.last { it[0].jsonPrimitive.content == "loadfile" }
+            assertEquals("https://example.com/next.webm", reappendedLoad[1].jsonPrimitive.content)
+            assertEquals("append", reappendedLoad[2].jsonPrimitive.content)
+            assertTrue(endedGenerations.isEmpty())
+
+            engine.detachVideoSurface()
+            withTimeout(2_000) {
+                while (sessions.size < 3) delay(10)
+            }
+            assertFalse(engine.videoAttached.value)
+            assertEquals(listOf(555123L, null), preparedWids.toList())
+            assertTrue(endedGenerations.isEmpty())
+
+            collector.cancel()
+        } finally {
+            engine.shutdown()
+        }
+    }
+
     private class FakeMpvIpcSession : MpvIpcSession {
         private val _events = MutableSharedFlow<MpvEvent>(
             replay = 0,

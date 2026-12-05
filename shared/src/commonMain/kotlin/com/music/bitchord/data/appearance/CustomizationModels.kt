@@ -139,6 +139,48 @@ enum class LyricsMotionStyle(
 }
 
 /**
+ * Expressive word-level and line-level animation presets for synced lyrics.
+ * Complements [LyricsMotionStyle] without altering its existing variants.
+ */
+enum class LyricsWordAnimation(
+    val wireName: String,
+    val displayName: String,
+    val subtitle: String,
+) {
+    DEFAULT(
+        wireName = "default",
+        displayName = "Default",
+        subtitle = "Standard OpenChord word sweep and lift",
+    ),
+    SPRING_BUMP(
+        wireName = "spring_bump",
+        displayName = "Spring Bump",
+        subtitle = "Bouncy spring pop scale on active word and line",
+    ),
+    KINETIC_WAVE(
+        wireName = "kinetic_wave",
+        displayName = "Kinetic Wave",
+        subtitle = "Sinusoidal staggered word lift and scale ripple",
+    ),
+    KARAOKE_POP(
+        wireName = "karaoke_pop",
+        displayName = "Karaoke Pop",
+        subtitle = "Punchy crisp sweep with snappy active word pop",
+    ),
+    GLASS_FLOAT(
+        wireName = "glass_float",
+        displayName = "Glass Float",
+        subtitle = "Ethereal blur-to-crisp scale reveal",
+    );
+
+    companion object {
+        fun fromWireName(raw: String?): LyricsWordAnimation =
+            entries.firstOrNull { it.wireName.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true) }
+                ?: DEFAULT
+    }
+}
+
+/**
  * Configurable swipe action on song rows.
  */
 enum class SongSwipeAction(

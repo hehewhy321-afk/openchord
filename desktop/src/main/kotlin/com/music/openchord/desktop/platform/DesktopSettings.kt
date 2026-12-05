@@ -20,6 +20,7 @@ import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.model.SearchHistoryEntity
 import com.music.bitchord.data.model.withCorrectedType
 import com.music.bitchord.data.settings.AudioQuality
+import com.music.bitchord.data.settings.AutomixPerformanceMode
 import com.music.bitchord.data.settings.LastPlayerScreen
 import com.music.bitchord.data.settings.LibrarySort
 import com.music.bitchord.data.settings.MixBlend
@@ -82,6 +83,110 @@ data class StoredPrefValue(
             is Set<*> -> StoredPrefValue(STRING_SET, values = value.filterIsInstance<String>())
             else -> null
         }
+    }
+}
+
+/** Desktop theme mode matching Android's `ThemeMode` (`theme_mode`). */
+enum class DesktopThemeMode(val label: String) {
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark");
+
+    companion object {
+        fun fromWireName(raw: String?): DesktopThemeMode =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: DARK
+    }
+}
+
+/** Typeface choices matching Android's `AppFont` (`app_font`). */
+enum class AppFont(val label: String, val subtitle: String) {
+    DEFAULT("OpenChord Sans", "Clean geometric UI sans-serif (default)"),
+    LEGACY("Classic Sans", "Original OpenChord UI typeface"),
+    OUTFIT("Outfit", "Rounded modern geometric display"),
+    SPACE_MONO("Space Mono", "Technical monospace studio feel"),
+    IBM_PLEX("IBM Plex", "Crisp editorial grotesk"),
+    BELLOTA("Bellota", "Soft expressive rounded letterforms"),
+    SYSTEM("System Default", "Operating system default UI font"),
+    CUSTOM("Custom Font", "User-imported .ttf or .otf typeface");
+
+    companion object {
+        fun fromWireName(raw: String?): AppFont =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: DEFAULT
+    }
+}
+
+/** Animated window/player border light effects for Desktop. */
+enum class DesktopBorderEffect(
+    val wireName: String,
+    val displayName: String,
+    val subtitle: String,
+) {
+    NONE("none", "Off", "No border lighting"),
+    NEON_GLOW("neon_glow", "Neon Glow", "Crisp luminous edge glow"),
+    PRISM_FLOW("prism_flow", "Prism Flow", "Flowing rainbow spectrum perimeter"),
+    BREATHING("breathing", "Breathing", "Slow ambient halo pulse"),
+    MUSIC_SYNC("music_sync", "Music Sync", "Reactive beat-synced border pulse"),
+    AURORA_EDGE("aurora_edge", "Aurora Edge", "Northern-lights gradient shimmer");
+
+    companion object {
+        fun fromWireName(raw: String?): DesktopBorderEffect =
+            entries.firstOrNull {
+                it.wireName.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true)
+            } ?: NONE
+    }
+}
+
+/** Expanded desktop lyrics presets mapping cleanly to [LyricsMotionStyle]. */
+enum class DesktopLyricsPreset(
+    val wireName: String,
+    val displayName: String,
+    val subtitle: String,
+    val mappedMotionStyle: LyricsMotionStyle,
+) {
+    AUTO("auto", "Auto", "Follows active motion style", LyricsMotionStyle.MOTION),
+    WORD_BY_WORD("word_by_word", "Word by Word", "Syllable lift with optical bloom", LyricsMotionStyle.MOTION),
+    SPRING_BUMP("spring_bump", "Spring Bump", "Bouncy active-word lift & glow", LyricsMotionStyle.MOTION),
+    KINETIC_WAVE("kinetic_wave", "Kinetic Wave", "Smooth flowing wave sweep", LyricsMotionStyle.LEGACY),
+    KARAOKE_POP("karaoke_pop", "Karaoke Pop", "Crisp word lift without glow", LyricsMotionStyle.BORING),
+    GLASS_FLOAT("glass_float", "Glass Float", "Luminous floating wave & bloom", LyricsMotionStyle.LEGACY),
+    LEGACY("legacy", "Legacy", "Classic smooth wave & glow", LyricsMotionStyle.LEGACY),
+    PLAIN("plain", "Plain", "Clean highlight sweep without glow", LyricsMotionStyle.PLAIN);
+
+    companion object {
+        fun fromWireName(raw: String?): DesktopLyricsPreset =
+            entries.firstOrNull {
+                it.wireName.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true)
+            } ?: AUTO
+    }
+}
+
+/** Download quality rung matching Android's `DownloadQuality` (`audio_quality_download`). */
+enum class DesktopDownloadQuality(
+    val maxKbps: Int,
+    val label: String,
+    val detail: String,
+    val keepsLossless: Boolean,
+) {
+    STANDARD(128, "Standard", "~128 kbps Opus · smaller files", false),
+    HIGH(Int.MAX_VALUE, "High", "Best lossy audio available", false),
+    LOSSLESS(Int.MAX_VALUE, "Lossless", "Bit-exact when available, best Opus otherwise", true);
+
+    companion object {
+        fun fromWireName(raw: String?): DesktopDownloadQuality =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: LOSSLESS
+    }
+}
+
+/** Local library sort order matching Android's `LocalMusicSort` (`local_music_sort`). */
+enum class DesktopLocalMusicSort(val label: String) {
+    TITLE_ASC("Title (A–Z)"),
+    TITLE_DESC("Title (Z–A)"),
+    DATE_ADDED("Date Added"),
+    DATE_MODIFIED("Date Modified");
+
+    companion object {
+        fun fromWireName(raw: String?): DesktopLocalMusicSort =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: TITLE_ASC
     }
 }
 
@@ -404,6 +509,152 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
 
     private val _smbPassword = MutableStateFlow("")
     val smbPassword: StateFlow<String> = _smbPassword.asStateFlow()
+
+    // ── Desktop Effects, Theme & Android Parity Settings ────────────────────
+
+    private val _themeMode = MutableStateFlow(DesktopThemeMode.DARK)
+    val themeMode: StateFlow<DesktopThemeMode> = _themeMode.asStateFlow()
+
+    private val _minimalPlayerMode = MutableStateFlow(false)
+    val minimalPlayerMode: StateFlow<Boolean> = _minimalPlayerMode.asStateFlow()
+
+    private val _borderEffect = MutableStateFlow(DesktopBorderEffect.NONE)
+    val borderEffect: StateFlow<DesktopBorderEffect> = _borderEffect.asStateFlow()
+
+    private val _borderEffectThicknessDp = MutableStateFlow(DEFAULT_BORDER_THICKNESS_DP)
+    val borderEffectThicknessDp: StateFlow<Float> = _borderEffectThicknessDp.asStateFlow()
+
+    private val _borderEffectIntensity = MutableStateFlow(DEFAULT_BORDER_INTENSITY)
+    val borderEffectIntensity: StateFlow<Float> = _borderEffectIntensity.asStateFlow()
+
+    private val _borderSyncSensitivity = MutableStateFlow(DEFAULT_BORDER_SYNC_SENSITIVITY)
+    val borderSyncSensitivity: StateFlow<Float> = _borderSyncSensitivity.asStateFlow()
+
+    private val _borderCustomColorArgb = MutableStateFlow<Int?>(null)
+    val borderCustomColorArgb: StateFlow<Int?> = _borderCustomColorArgb.asStateFlow()
+
+    private val _desktopLyricsPreset = MutableStateFlow(DesktopLyricsPreset.AUTO)
+    val desktopLyricsPreset: StateFlow<DesktopLyricsPreset> = _desktopLyricsPreset.asStateFlow()
+
+    private val _appFont = MutableStateFlow(AppFont.DEFAULT)
+    val appFont: StateFlow<AppFont> = _appFont.asStateFlow()
+
+    private val _customFontPath = MutableStateFlow("")
+    val customFontPath: StateFlow<String> = _customFontPath.asStateFlow()
+
+    private val _customFontName = MutableStateFlow("")
+    val customFontName: StateFlow<String> = _customFontName.asStateFlow()
+
+    private val _fullBleedDetailArtwork = MutableStateFlow(false)
+    val fullBleedDetailArtwork: StateFlow<Boolean> = _fullBleedDetailArtwork.asStateFlow()
+
+    private val _liquidGlass = MutableStateFlow(false)
+    val liquidGlass: StateFlow<Boolean> = _liquidGlass.asStateFlow()
+
+    private val _glassPerformance = MutableStateFlow(false)
+    val glassPerformance: StateFlow<Boolean> = _glassPerformance.asStateFlow()
+
+    private val _progressiveBlur = MutableStateFlow(false)
+    val progressiveBlur: StateFlow<Boolean> = _progressiveBlur.asStateFlow()
+
+    private val _preferMusicOnly = MutableStateFlow(false)
+    val preferMusicOnly: StateFlow<Boolean> = _preferMusicOnly.asStateFlow()
+
+    private val _hideRecents = MutableStateFlow(false)
+    val hideRecents: StateFlow<Boolean> = _hideRecents.asStateFlow()
+
+    private val _hideHomeVideos = MutableStateFlow(false)
+    val hideHomeVideos: StateFlow<Boolean> = _hideHomeVideos.asStateFlow()
+
+    private val _hideTopPicks = MutableStateFlow(false)
+    val hideTopPicks: StateFlow<Boolean> = _hideTopPicks.asStateFlow()
+
+    private val _hideHomeMoods = MutableStateFlow(false)
+    val hideHomeMoods: StateFlow<Boolean> = _hideHomeMoods.asStateFlow()
+
+    private val _squareVideoThumbnails = MutableStateFlow(false)
+    val squareVideoThumbnails: StateFlow<Boolean> = _squareVideoThumbnails.asStateFlow()
+
+    private val _crossfadeSeconds = MutableStateFlow(0f)
+    val crossfadeSeconds: StateFlow<Float> = _crossfadeSeconds.asStateFlow()
+
+    private val _automixPerformanceMode = MutableStateFlow(AutomixPerformanceMode.BALANCED)
+    val automixPerformanceMode: StateFlow<AutomixPerformanceMode> = _automixPerformanceMode.asStateFlow()
+
+    private val _skipSilence = MutableStateFlow(false)
+    val skipSilence: StateFlow<Boolean> = _skipSilence.asStateFlow()
+
+    private val _sleepTimerFadeOut = MutableStateFlow(true)
+    val sleepTimerFadeOut: StateFlow<Boolean> = _sleepTimerFadeOut.asStateFlow()
+
+    private val _spatialAudio = MutableStateFlow(false)
+    val spatialAudio: StateFlow<Boolean> = _spatialAudio.asStateFlow()
+
+    private val _loudnessNormalization = MutableStateFlow(true)
+    val loudnessNormalization: StateFlow<Boolean> = _loudnessNormalization.asStateFlow()
+
+    private val _loudnessOffOnSpeaker = MutableStateFlow(true)
+    val loudnessOffOnSpeaker: StateFlow<Boolean> = _loudnessOffOnSpeaker.asStateFlow()
+
+    private val _directSourceStream = MutableStateFlow(false)
+    val directSourceStream: StateFlow<Boolean> = _directSourceStream.asStateFlow()
+
+    private val _smartVersionAlignment = MutableStateFlow(true)
+    val smartVersionAlignment: StateFlow<Boolean> = _smartVersionAlignment.asStateFlow()
+
+    private val _dontRepeatSuggestions = MutableStateFlow(false)
+    val dontRepeatSuggestions: StateFlow<Boolean> = _dontRepeatSuggestions.asStateFlow()
+
+    private val _downloadQuality = MutableStateFlow(DesktopDownloadQuality.LOSSLESS)
+    val downloadQuality: StateFlow<DesktopDownloadQuality> = _downloadQuality.asStateFlow()
+
+    private val _syncDownloadedPlaylists = MutableStateFlow(false)
+    val syncDownloadedPlaylists: StateFlow<Boolean> = _syncDownloadedPlaylists.asStateFlow()
+
+    private val _audioCacheLimitMb = MutableStateFlow(DEFAULT_AUDIO_CACHE_LIMIT_MB)
+    val audioCacheLimitMb: StateFlow<Int> = _audioCacheLimitMb.asStateFlow()
+
+    private val _filterNonMusicAudio = MutableStateFlow(true)
+    val filterNonMusicAudio: StateFlow<Boolean> = _filterNonMusicAudio.asStateFlow()
+
+    private val _localMusicSort = MutableStateFlow(DesktopLocalMusicSort.TITLE_ASC)
+    val localMusicSort: StateFlow<DesktopLocalMusicSort> = _localMusicSort.asStateFlow()
+
+    private val _lastfmEnabled = MutableStateFlow(false)
+    val lastfmEnabled: StateFlow<Boolean> = _lastfmEnabled.asStateFlow()
+
+    private val _lastfmScrobbleEnabled = MutableStateFlow(false)
+    val lastfmScrobbleEnabled: StateFlow<Boolean> = _lastfmScrobbleEnabled.asStateFlow()
+
+    private val _lastfmNowPlaying = MutableStateFlow(false)
+    val lastfmNowPlaying: StateFlow<Boolean> = _lastfmNowPlaying.asStateFlow()
+
+    private val _lastfmPrimaryArtistOnly = MutableStateFlow(false)
+    val lastfmPrimaryArtistOnly: StateFlow<Boolean> = _lastfmPrimaryArtistOnly.asStateFlow()
+
+    private val _scrobbleMinDuration = MutableStateFlow(DEFAULT_SCROBBLE_MIN_DURATION)
+    val scrobbleMinDuration: StateFlow<Int> = _scrobbleMinDuration.asStateFlow()
+
+    private val _scrobbleDelayPercent = MutableStateFlow(DEFAULT_SCROBBLE_DELAY_PERCENT)
+    val scrobbleDelayPercent: StateFlow<Float> = _scrobbleDelayPercent.asStateFlow()
+
+    private val _listenBrainzEnabled = MutableStateFlow(false)
+    val listenBrainzEnabled: StateFlow<Boolean> = _listenBrainzEnabled.asStateFlow()
+
+    private val _listenBrainzToken = MutableStateFlow("")
+    val listenBrainzToken: StateFlow<String> = _listenBrainzToken.asStateFlow()
+
+    private val _listenBrainzPrimaryArtistOnly = MutableStateFlow(false)
+    val listenBrainzPrimaryArtistOnly: StateFlow<Boolean> = _listenBrainzPrimaryArtistOnly.asStateFlow()
+
+    private val _discordUseDetails = MutableStateFlow(false)
+    val discordUseDetails: StateFlow<Boolean> = _discordUseDetails.asStateFlow()
+
+    private val _discordShowAudioQuality = MutableStateFlow(true)
+    val discordShowAudioQuality: StateFlow<Boolean> = _discordShowAudioQuality.asStateFlow()
+
+    private val _discordActivityName = MutableStateFlow("")
+    val discordActivityName: StateFlow<String> = _discordActivityName.asStateFlow()
 
     /** Effective stream quality ceiling for the current connection and override. */
     val effectiveAudioQuality: AudioQuality
@@ -776,6 +1027,150 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     override fun setLyricsGlow(value: Boolean) = updateBoolean(KEY_LYRICS_GLOW, value, _lyricsGlow)
     override fun setLyricsTinted(value: Boolean) = updateBoolean(KEY_LYRICS_TINTED, value, _lyricsTinted)
 
+    fun setHideNavBarInPlayer(value: Boolean) = updateBoolean(KEY_HIDE_NAV_BAR_IN_PLAYER, value, _hideNavBarInPlayer)
+    fun setSwipeDownAnywhereToClose(value: Boolean) = updateBoolean(KEY_SWIPE_DOWN_ANYWHERE, value, _swipeDownAnywhereToClose)
+
+    fun setThemeMode(value: DesktopThemeMode) = updateString(KEY_THEME, value.name, _themeMode, value)
+    fun setMinimalPlayerMode(value: Boolean) = updateBoolean(KEY_MINIMAL_PLAYER_MODE, value, _minimalPlayerMode)
+
+    fun setBorderEffect(value: DesktopBorderEffect) = updateString(KEY_BORDER_EFFECT, value.wireName, _borderEffect, value)
+
+    fun setBorderEffectThicknessDp(value: Float) {
+        val clamped = clampBorderThicknessDp(value)
+        updateFloat(KEY_BORDER_EFFECT_THICKNESS_DP, clamped, _borderEffectThicknessDp)
+    }
+
+    fun setBorderEffectIntensity(value: Float) {
+        val clamped = clampBorderIntensity(value)
+        updateFloat(KEY_BORDER_EFFECT_INTENSITY, clamped, _borderEffectIntensity)
+    }
+
+    fun setBorderSyncSensitivity(value: Float) {
+        val clamped = clampBorderSyncSensitivity(value)
+        updateFloat(KEY_BORDER_SYNC_SENSITIVITY, clamped, _borderSyncSensitivity)
+    }
+
+    fun setBorderCustomColorArgb(value: Int?) {
+        synchronized(lock) {
+            _borderCustomColorArgb.value = value
+            if (value == null) rawPrefs.remove(KEY_BORDER_CUSTOM_COLOR_ARGB)
+            else rawPrefs[KEY_BORDER_CUSTOM_COLOR_ARGB] = StoredPrefValue(StoredPrefValue.INT, value.toString())
+            persistLocked()
+        }
+    }
+
+    fun setDesktopLyricsPreset(value: DesktopLyricsPreset) {
+        synchronized(lock) {
+            _desktopLyricsPreset.value = value
+            rawPrefs[KEY_DESKTOP_LYRICS_PRESET] = StoredPrefValue(StoredPrefValue.STRING, value.wireName)
+            if (value != DesktopLyricsPreset.AUTO) {
+                _lyricsMotionStyle.value = value.mappedMotionStyle
+                rawPrefs[KEY_LYRICS_MOTION_STYLE] = StoredPrefValue(StoredPrefValue.STRING, value.mappedMotionStyle.wireName)
+            }
+            persistLocked()
+        }
+    }
+
+    fun setAppFont(value: AppFont) = updateString(KEY_APP_FONT, value.name, _appFont, value)
+
+    fun setCustomFont(path: String, name: String) {
+        val cleanPath = path.trim()
+        val cleanName = name.trim()
+        synchronized(lock) {
+            _customFontPath.value = cleanPath
+            _customFontName.value = cleanName
+            if (cleanPath.isEmpty()) {
+                rawPrefs.remove(KEY_CUSTOM_FONT_PATH)
+                rawPrefs.remove(KEY_CUSTOM_FONT_NAME)
+                if (_appFont.value == AppFont.CUSTOM) {
+                    _appFont.value = AppFont.DEFAULT
+                    rawPrefs[KEY_APP_FONT] = StoredPrefValue(StoredPrefValue.STRING, AppFont.DEFAULT.name)
+                }
+            } else {
+                rawPrefs[KEY_CUSTOM_FONT_PATH] = StoredPrefValue(StoredPrefValue.STRING, cleanPath)
+                rawPrefs[KEY_CUSTOM_FONT_NAME] = StoredPrefValue(StoredPrefValue.STRING, cleanName)
+                _appFont.value = AppFont.CUSTOM
+                rawPrefs[KEY_APP_FONT] = StoredPrefValue(StoredPrefValue.STRING, AppFont.CUSTOM.name)
+            }
+            persistLocked()
+        }
+    }
+
+    fun setFullBleedDetailArtwork(value: Boolean) = updateBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, value, _fullBleedDetailArtwork)
+    fun setLiquidGlass(value: Boolean) = updateBoolean(KEY_LIQUID_GLASS, value, _liquidGlass)
+    fun setGlassPerformance(value: Boolean) = updateBoolean(KEY_GLASS_PERFORMANCE, value, _glassPerformance)
+    fun setProgressiveBlur(value: Boolean) = updateBoolean(KEY_PROGRESSIVE_BLUR, value, _progressiveBlur)
+    fun setPreferMusicOnly(value: Boolean) = updateBoolean(KEY_PREFER_MUSIC_ONLY, value, _preferMusicOnly)
+    fun setHideRecents(value: Boolean) = updateBoolean(KEY_HIDE_RECENTS, value, _hideRecents)
+    fun setHideHomeVideos(value: Boolean) = updateBoolean(KEY_HIDE_HOME_VIDEOS, value, _hideHomeVideos)
+    fun setHideTopPicks(value: Boolean) = updateBoolean(KEY_HIDE_TOP_PICKS, value, _hideTopPicks)
+    fun setHideHomeMoods(value: Boolean) = updateBoolean(KEY_HIDE_HOME_MOODS, value, _hideHomeMoods)
+    fun setSquareVideoThumbnails(value: Boolean) = updateBoolean(KEY_SQUARE_VIDEO_THUMBNAILS, value, _squareVideoThumbnails)
+
+    fun setCrossfadeSeconds(value: Float) {
+        val clamped = clampCrossfadeSeconds(value)
+        updateFloat(KEY_CROSSFADE, clamped, _crossfadeSeconds)
+    }
+
+    fun setAutomixPerformanceMode(value: AutomixPerformanceMode) =
+        updateString(KEY_AUTOMIX_PERFORMANCE_MODE, value.name, _automixPerformanceMode, value)
+
+    fun setSkipSilence(value: Boolean) = updateBoolean(KEY_SKIP_SILENCE, value, _skipSilence)
+    fun setSleepTimerFadeOut(value: Boolean) = updateBoolean(KEY_SLEEP_TIMER_FADE_OUT, value, _sleepTimerFadeOut)
+    fun setSpatialAudio(value: Boolean) = updateBoolean(KEY_SPATIAL_AUDIO, value, _spatialAudio)
+    fun setLoudnessNormalization(value: Boolean) = updateBoolean(KEY_LOUDNESS_NORMALIZATION, value, _loudnessNormalization)
+    fun setLoudnessOffOnSpeaker(value: Boolean) = updateBoolean(KEY_LOUDNESS_OFF_ON_SPEAKER, value, _loudnessOffOnSpeaker)
+    fun setDirectSourceStream(value: Boolean) = updateBoolean(KEY_DIRECT_SOURCE_STREAM, value, _directSourceStream)
+    fun setSmartVersionAlignment(value: Boolean) = updateBoolean(KEY_SMART_VERSION_ALIGNMENT, value, _smartVersionAlignment)
+    fun setDontRepeatSuggestions(value: Boolean) = updateBoolean(KEY_DONT_REPEAT_SUGGESTIONS, value, _dontRepeatSuggestions)
+    fun setDownloadQuality(value: DesktopDownloadQuality) = updateString(KEY_QUALITY_DOWNLOAD, value.name, _downloadQuality, value)
+    fun setSyncDownloadedPlaylists(value: Boolean) = updateBoolean(KEY_SYNC_DOWNLOADED_PLAYLISTS, value, _syncDownloadedPlaylists)
+
+    fun setAudioCacheLimitMb(value: Int) {
+        val clamped = value.coerceIn(0, MAX_AUDIO_CACHE_LIMIT_MB)
+        val bytes = if (clamped == 0) UNLIMITED_CACHE_LIMIT_BYTES else clamped.toLong() * BYTES_PER_MIB
+        synchronized(lock) {
+            _audioCacheLimitMb.value = clamped
+            rawPrefs[KEY_CACHE_LIMIT] = StoredPrefValue(StoredPrefValue.LONG, bytes.toString())
+            persistLocked()
+        }
+    }
+
+    fun setFilterNonMusicAudio(value: Boolean) = updateBoolean(KEY_FILTER_NON_MUSIC_AUDIO, value, _filterNonMusicAudio)
+    fun setLocalMusicSort(value: DesktopLocalMusicSort) = updateString(KEY_LOCAL_MUSIC_SORT, value.name, _localMusicSort, value)
+
+    fun setLastfmEnabled(value: Boolean) = updateBoolean(KEY_LASTFM_ENABLED, value, _lastfmEnabled)
+    fun setLastfmScrobbleEnabled(value: Boolean) = updateBoolean(KEY_LASTFM_SCROBBLE_ENABLED, value, _lastfmScrobbleEnabled)
+    fun setLastfmNowPlaying(value: Boolean) = updateBoolean(KEY_LASTFM_NOW_PLAYING, value, _lastfmNowPlaying)
+    fun setLastfmPrimaryArtistOnly(value: Boolean) = updateBoolean(KEY_LASTFM_PRIMARY_ARTIST_ONLY, value, _lastfmPrimaryArtistOnly)
+
+    fun setScrobbleMinDuration(value: Int) =
+        updateInt(KEY_SCROBBLE_MIN_DURATION, value.coerceIn(MIN_SCROBBLE_DURATION_SEC, MAX_SCROBBLE_DURATION_SEC), _scrobbleMinDuration)
+
+    fun setScrobbleDelayPercent(value: Float) {
+        val clamped = value.takeIf { it.isFinite() }?.coerceIn(MIN_SCROBBLE_DELAY_PERCENT, MAX_SCROBBLE_DELAY_PERCENT)
+            ?: DEFAULT_SCROBBLE_DELAY_PERCENT
+        updateFloat(KEY_SCROBBLE_DELAY_PERCENT, clamped, _scrobbleDelayPercent)
+    }
+
+    fun setListenBrainzEnabled(value: Boolean) = updateBoolean(KEY_LISTENBRAINZ_ENABLED, value, _listenBrainzEnabled)
+
+    fun setListenBrainzToken(value: String) {
+        val clean = value.trim()
+        updateString(KEY_LISTENBRAINZ_TOKEN, clean, _listenBrainzToken, clean)
+    }
+
+    fun setListenBrainzPrimaryArtistOnly(value: Boolean) =
+        updateBoolean(KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY, value, _listenBrainzPrimaryArtistOnly)
+
+    fun setDiscordUseDetails(value: Boolean) = updateBoolean(KEY_DISCORD_USE_DETAILS, value, _discordUseDetails)
+    fun setDiscordShowAudioQuality(value: Boolean) = updateBoolean(KEY_DISCORD_SHOW_AUDIO_QUALITY, value, _discordShowAudioQuality)
+
+    fun setDiscordActivityName(value: String) {
+        val clean = value.trim()
+        updateString(KEY_DISCORD_ACTIVITY_NAME, clean, _discordActivityName, clean)
+    }
+
     // ── Internal Persistence ────────────────────────────────────────────────
 
     private fun loadFromDisk() {
@@ -927,6 +1322,76 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         _smbBasePath.value = readString(KEY_SMB_BASE_PATH).orEmpty().trim().trim('/', '\\').replace('\\', '/')
         _smbUsername.value = readString(KEY_SMB_USERNAME).orEmpty().trim()
         _smbPassword.value = readString(KEY_SMB_PASSWORD).orEmpty()
+
+        _themeMode.value = DesktopThemeMode.fromWireName(readString(KEY_THEME))
+        _minimalPlayerMode.value = readBool(KEY_MINIMAL_PLAYER_MODE, false)
+        _borderEffect.value = DesktopBorderEffect.fromWireName(readString(KEY_BORDER_EFFECT))
+        _borderEffectThicknessDp.value = clampBorderThicknessDp(readFloat(KEY_BORDER_EFFECT_THICKNESS_DP, DEFAULT_BORDER_THICKNESS_DP))
+        _borderEffectIntensity.value = clampBorderIntensity(readFloat(KEY_BORDER_EFFECT_INTENSITY, DEFAULT_BORDER_INTENSITY))
+        _borderSyncSensitivity.value = clampBorderSyncSensitivity(readFloat(KEY_BORDER_SYNC_SENSITIVITY, DEFAULT_BORDER_SYNC_SENSITIVITY))
+        _borderCustomColorArgb.value = readIntOrNull(KEY_BORDER_CUSTOM_COLOR_ARGB)
+
+        val loadedPreset = DesktopLyricsPreset.fromWireName(readString(KEY_DESKTOP_LYRICS_PRESET))
+        _desktopLyricsPreset.value = loadedPreset
+        if (loadedPreset != DesktopLyricsPreset.AUTO) {
+            _lyricsMotionStyle.value = loadedPreset.mappedMotionStyle
+        }
+
+        val loadedFontPath = readString(KEY_CUSTOM_FONT_PATH).orEmpty().trim()
+        val loadedFontName = readString(KEY_CUSTOM_FONT_NAME).orEmpty().trim()
+        _customFontPath.value = loadedFontPath
+        _customFontName.value = loadedFontName
+        val loadedFont = AppFont.fromWireName(readString(KEY_APP_FONT))
+        _appFont.value = if (loadedFont == AppFont.CUSTOM && loadedFontPath.isBlank()) AppFont.DEFAULT else loadedFont
+
+        _fullBleedDetailArtwork.value = readBool(KEY_FULL_BLEED_DETAIL_ARTWORK, false)
+        _liquidGlass.value = readBool(KEY_LIQUID_GLASS, false)
+        _glassPerformance.value = readBool(KEY_GLASS_PERFORMANCE, false)
+        _progressiveBlur.value = readBool(KEY_PROGRESSIVE_BLUR, false)
+        _preferMusicOnly.value = readBool(KEY_PREFER_MUSIC_ONLY, false)
+        _hideRecents.value = readBool(KEY_HIDE_RECENTS, false)
+        _hideHomeVideos.value = readBool(KEY_HIDE_HOME_VIDEOS, false)
+        _hideTopPicks.value = readBool(KEY_HIDE_TOP_PICKS, false)
+        _hideHomeMoods.value = readBool(KEY_HIDE_HOME_MOODS, false)
+        _squareVideoThumbnails.value = readBool(KEY_SQUARE_VIDEO_THUMBNAILS, false)
+        _crossfadeSeconds.value = clampCrossfadeSeconds(readFloat(KEY_CROSSFADE, 0f))
+        _automixPerformanceMode.value = readEnum(KEY_AUTOMIX_PERFORMANCE_MODE, AutomixPerformanceMode.BALANCED)
+        _skipSilence.value = readBool(KEY_SKIP_SILENCE, false)
+        _sleepTimerFadeOut.value = readBool(KEY_SLEEP_TIMER_FADE_OUT, true)
+        _spatialAudio.value = readBool(KEY_SPATIAL_AUDIO, false)
+        _loudnessNormalization.value = readBool(KEY_LOUDNESS_NORMALIZATION, true)
+        _loudnessOffOnSpeaker.value = readBool(KEY_LOUDNESS_OFF_ON_SPEAKER, true)
+        _directSourceStream.value = readBool(KEY_DIRECT_SOURCE_STREAM, false)
+        _smartVersionAlignment.value = readBool(KEY_SMART_VERSION_ALIGNMENT, true)
+        _dontRepeatSuggestions.value = readBool(KEY_DONT_REPEAT_SUGGESTIONS, false)
+        _downloadQuality.value = DesktopDownloadQuality.fromWireName(readString(KEY_QUALITY_DOWNLOAD))
+        _syncDownloadedPlaylists.value = readBool(KEY_SYNC_DOWNLOADED_PLAYLISTS, false)
+
+        val rawCacheBytes = rawPrefs[KEY_CACHE_LIMIT]?.value?.toLongOrNull()
+        _audioCacheLimitMb.value = when {
+            rawCacheBytes == null -> DEFAULT_AUDIO_CACHE_LIMIT_MB
+            rawCacheBytes <= 0L -> 0
+            else -> (rawCacheBytes / BYTES_PER_MIB).toInt().coerceIn(1, MAX_AUDIO_CACHE_LIMIT_MB)
+        }
+
+        _filterNonMusicAudio.value = readBool(KEY_FILTER_NON_MUSIC_AUDIO, true)
+        _localMusicSort.value = DesktopLocalMusicSort.fromWireName(readString(KEY_LOCAL_MUSIC_SORT))
+        _lastfmEnabled.value = readBool(KEY_LASTFM_ENABLED, false)
+        _lastfmScrobbleEnabled.value = readBool(KEY_LASTFM_SCROBBLE_ENABLED, false)
+        _lastfmNowPlaying.value = readBool(KEY_LASTFM_NOW_PLAYING, false)
+        _lastfmPrimaryArtistOnly.value = readBool(KEY_LASTFM_PRIMARY_ARTIST_ONLY, false)
+        _scrobbleMinDuration.value = readInt(KEY_SCROBBLE_MIN_DURATION, DEFAULT_SCROBBLE_MIN_DURATION)
+            .coerceIn(MIN_SCROBBLE_DURATION_SEC, MAX_SCROBBLE_DURATION_SEC)
+        _scrobbleDelayPercent.value = readFloat(KEY_SCROBBLE_DELAY_PERCENT, DEFAULT_SCROBBLE_DELAY_PERCENT)
+            .takeIf { it.isFinite() }
+            ?.coerceIn(MIN_SCROBBLE_DELAY_PERCENT, MAX_SCROBBLE_DELAY_PERCENT)
+            ?: DEFAULT_SCROBBLE_DELAY_PERCENT
+        _listenBrainzEnabled.value = readBool(KEY_LISTENBRAINZ_ENABLED, false)
+        _listenBrainzToken.value = readString(KEY_LISTENBRAINZ_TOKEN).orEmpty().trim()
+        _listenBrainzPrimaryArtistOnly.value = readBool(KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY, false)
+        _discordUseDetails.value = readBool(KEY_DISCORD_USE_DETAILS, false)
+        _discordShowAudioQuality.value = readBool(KEY_DISCORD_SHOW_AUDIO_QUALITY, true)
+        _discordActivityName.value = readString(KEY_DISCORD_ACTIVITY_NAME).orEmpty().trim()
     }
 
     private fun migrateLegacyQualityLocked() {
@@ -1036,10 +1501,43 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         return if (chosen.ordinal > cap.ordinal) cap else chosen
     }
 
+    private fun clampBorderThicknessDp(value: Float): Float =
+        value.takeIf { it.isFinite() }?.coerceIn(MIN_BORDER_THICKNESS_DP, MAX_BORDER_THICKNESS_DP)
+            ?: DEFAULT_BORDER_THICKNESS_DP
+
+    private fun clampBorderIntensity(value: Float): Float =
+        value.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: DEFAULT_BORDER_INTENSITY
+
+    private fun clampBorderSyncSensitivity(value: Float): Float =
+        value.takeIf { it.isFinite() }?.coerceIn(MIN_BORDER_SYNC_SENSITIVITY, MAX_BORDER_SYNC_SENSITIVITY)
+            ?: DEFAULT_BORDER_SYNC_SENSITIVITY
+
+    private fun clampCrossfadeSeconds(value: Float): Float =
+        value.takeIf { it.isFinite() }?.coerceIn(0f, MAX_CROSSFADE_SECONDS) ?: 0f
+
     companion object {
         private const val MAX_PINNED_PLAYLISTS = 5
         private const val MAX_SEARCH_HISTORY = 20
         private const val CUSTOM_SKIN_SEPARATOR = "\n---\n"
+        private const val BYTES_PER_MIB = 1024L * 1024L
+        private const val UNLIMITED_CACHE_LIMIT_BYTES = -1L
+
+        const val DEFAULT_BORDER_THICKNESS_DP = 4f
+        const val MIN_BORDER_THICKNESS_DP = 2f
+        const val MAX_BORDER_THICKNESS_DP = 14f
+        const val DEFAULT_BORDER_INTENSITY = 0.75f
+        const val DEFAULT_BORDER_SYNC_SENSITIVITY = 1.0f
+        const val MIN_BORDER_SYNC_SENSITIVITY = 0.2f
+        const val MAX_BORDER_SYNC_SENSITIVITY = 2.0f
+        const val MAX_CROSSFADE_SECONDS = 12f
+        const val DEFAULT_AUDIO_CACHE_LIMIT_MB = 512
+        const val MAX_AUDIO_CACHE_LIMIT_MB = 16384
+        const val DEFAULT_SCROBBLE_MIN_DURATION = 30
+        const val MIN_SCROBBLE_DURATION_SEC = 10
+        const val MAX_SCROBBLE_DURATION_SEC = 240
+        const val DEFAULT_SCROBBLE_DELAY_PERCENT = 0.5f
+        const val MIN_SCROBBLE_DELAY_PERCENT = 0.1f
+        const val MAX_SCROBBLE_DELAY_PERCENT = 0.95f
 
         // Exact Android AppSettings / SearchHistory key strings:
         const val KEY_QUALITY_LEGACY = "audio_quality"
@@ -1134,6 +1632,58 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         const val KEY_LOCAL_FOLDERS = "desktop_local_folders"
         const val KEY_MINIMIZE_TO_TRAY = "desktop_minimize_to_tray"
         const val KEY_LISTEN_TOGETHER_SERVER_URL = "listen_together_server_url"
+
+        // Desktop-specific effect & mode keys:
+        const val KEY_MINIMAL_PLAYER_MODE = "desktop_minimal_player_mode"
+        const val KEY_BORDER_EFFECT = "desktop_border_effect"
+        const val KEY_BORDER_EFFECT_THICKNESS_DP = "desktop_border_effect_thickness_dp"
+        const val KEY_BORDER_EFFECT_INTENSITY = "desktop_border_effect_intensity"
+        const val KEY_BORDER_SYNC_SENSITIVITY = "desktop_border_sync_sensitivity"
+        const val KEY_BORDER_CUSTOM_COLOR_ARGB = "desktop_border_custom_color_argb"
+        const val KEY_DESKTOP_LYRICS_PRESET = "desktop_lyrics_preset"
+
+        // Exact Android parity keys:
+        const val KEY_THEME = "theme_mode"
+        const val KEY_APP_FONT = "app_font"
+        const val KEY_CUSTOM_FONT_PATH = "custom_font_path"
+        const val KEY_CUSTOM_FONT_NAME = "custom_font_name"
+        const val KEY_FULL_BLEED_DETAIL_ARTWORK = "full_bleed_detail_artwork"
+        const val KEY_LIQUID_GLASS = "liquid_glass"
+        const val KEY_GLASS_PERFORMANCE = "glass_performance"
+        const val KEY_PROGRESSIVE_BLUR = "progressive_blur"
+        const val KEY_PREFER_MUSIC_ONLY = "prefer_music_only"
+        const val KEY_HIDE_RECENTS = "hide_recents"
+        const val KEY_HIDE_HOME_VIDEOS = "hide_home_videos"
+        const val KEY_HIDE_TOP_PICKS = "hide_top_picks"
+        const val KEY_HIDE_HOME_MOODS = "hide_home_moods"
+        const val KEY_SQUARE_VIDEO_THUMBNAILS = "square_video_thumbnails"
+        const val KEY_CROSSFADE = "crossfade_seconds"
+        const val KEY_AUTOMIX_PERFORMANCE_MODE = "automix_performance_mode"
+        const val KEY_SKIP_SILENCE = "skip_silence"
+        const val KEY_SLEEP_TIMER_FADE_OUT = "sleep_timer_fade_out"
+        const val KEY_SPATIAL_AUDIO = "spatial_audio"
+        const val KEY_LOUDNESS_NORMALIZATION = "loudness_normalization"
+        const val KEY_LOUDNESS_OFF_ON_SPEAKER = "loudness_off_on_speaker"
+        const val KEY_DIRECT_SOURCE_STREAM = "direct_source_stream"
+        const val KEY_SMART_VERSION_ALIGNMENT = "smart_version_alignment"
+        const val KEY_DONT_REPEAT_SUGGESTIONS = "dont_repeat_suggestions"
+        const val KEY_QUALITY_DOWNLOAD = "audio_quality_download"
+        const val KEY_SYNC_DOWNLOADED_PLAYLISTS = "sync_downloaded_playlists"
+        const val KEY_CACHE_LIMIT = "audio_cache_limit_bytes"
+        const val KEY_FILTER_NON_MUSIC_AUDIO = "filter_non_music_audio"
+        const val KEY_LOCAL_MUSIC_SORT = "local_music_sort"
+        const val KEY_LASTFM_ENABLED = "lastfm_enabled"
+        const val KEY_LASTFM_SCROBBLE_ENABLED = "lastfm_scrobble_enabled"
+        const val KEY_LASTFM_NOW_PLAYING = "lastfm_now_playing"
+        const val KEY_LASTFM_PRIMARY_ARTIST_ONLY = "lastfm_primary_artist_only"
+        const val KEY_SCROBBLE_MIN_DURATION = "scrobble_min_duration"
+        const val KEY_SCROBBLE_DELAY_PERCENT = "scrobble_delay_percent"
+        const val KEY_LISTENBRAINZ_ENABLED = "listenbrainz_enabled"
+        const val KEY_LISTENBRAINZ_TOKEN = "listenbrainz_token"
+        const val KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY = "listenbrainz_primary_artist_only"
+        const val KEY_DISCORD_USE_DETAILS = "discord_use_details"
+        const val KEY_DISCORD_SHOW_AUDIO_QUALITY = "discord_show_audio_quality"
+        const val KEY_DISCORD_ACTIVITY_NAME = "discord_activity_name"
 
         private val DEVICE_LOCAL = setOf(
             KEY_MPV_PATH_OVERRIDE,

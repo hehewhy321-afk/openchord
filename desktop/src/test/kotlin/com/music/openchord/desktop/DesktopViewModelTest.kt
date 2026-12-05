@@ -4,7 +4,10 @@ import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.HomeFeed
 import com.music.bitchord.data.model.HomeShelf
+import com.music.bitchord.data.model.LibraryPage
 import com.music.bitchord.data.model.LikeStatus
+import com.music.bitchord.data.model.MoodGenre
+import com.music.bitchord.data.model.MoodGenreSection
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.ShelfItem
@@ -15,9 +18,13 @@ import com.music.openchord.desktop.audio.MissingMpvException
 import com.music.openchord.desktop.audio.MpvAudioEngine
 import com.music.openchord.desktop.audio.MpvEvent
 import com.music.openchord.desktop.audio.MpvIpcSession
+import com.music.openchord.desktop.auth.DesktopAccountSession
+import com.music.openchord.desktop.auth.DesktopAuthStore
+import com.music.openchord.desktop.platform.DesktopLikesStore
 import com.music.openchord.desktop.platform.DesktopSettingsStore
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -28,6 +35,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -310,6 +320,191 @@ class DesktopViewModelTest {
         }
     }
 
+    @Test(timeout = 10_000L)
+    fun `loadExplore and refreshExplore backfill MoodGenre thumbnailUrl with bounded concurrency`(): Unit = runBlocking {
+        val engine = MpvAudioEngine(sessionFactory = { FakeMpvIpcSession() })
+        val activeFetches = AtomicInteger(0)
+        val maxConcurrent = AtomicInteger(0)
+        val initialSections = listOf(
+            MoodGenreSection(
+                title = "Moods",
+                items = (1..6).map { idx ->
+                    MoodGenre(
+                        title = "Mood $idx",
+                        browseId = "FEmood_$idx",
+                        params = "p$idx",
+                        thumbnailUrl = null,
+                    )
+                },
+            ),
+        )
+        val vm = DesktopViewModel(
+            settings = settings,
+            engine = engine,
+            fetchExplore = { Result.success(initialSections) },
+            fetchMoodGenreArtwork = { browseId, _ ->
+                val active = activeFetches.incrementAndGet()
+                maxConcurrent.accumulateAndGet(active, ::maxOf)
+                try {
+                    delay(30)
+                    Result.success("https://img.example/$browseId.jpg")
+                } finally {
+                    activeFetches.decrementAndGet()
+                }
+            },
+            autoLoadHome = false,
+        )
+        try {
+            vm.loadExplore()
+            withTimeout(3_000) {
+                vm.exploreState.first { state ->
+                    state is UiState.Success && state.data.first().items.all { it.thumbnailUrl != null }
+                }
+            }
+            val loadedItems = (vm.exploreState.value as UiState.Success).data.first().items
+            assertEquals(
+                (1..6).map { "https://img.example/FEmood_$it.jpg" },
+                loadedItems.map { it.thumbnailUrl },
+            )
+            assertTrue("Concurrency $maxConcurrent should be <= 4", maxConcurrent.get() in 1..4)
+
+            vm.refreshExplore()
+            withTimeout(3_000) {
+                vm.exploreState.first { state ->
+                    state is UiState.Success && state.data.first().items.all { it.thumbnailUrl != null }
+                }
+            }
+        } finally {
+            vm.close()
+            engine.shutdown()
+        }
+    }
+
+    @Test(timeout = 10_000L)
+    fun `loading YTM LIKED_MUSIC seeds DesktopLikesStore for Sync Liked`(): Unit = runBlocking {
+        val tempDir = Files.createTempDirectory("openchord-vm-likes-seed")
+        val authStore = DesktopAuthStore(tempDir.resolve("auth.json")).apply {
+            saveAndActivate(
+                DesktopAccountSession(
+                    accountId = "acc1",
+                    name = "Listener",
+                    email = "listener@example.com",
+                    cookie = "SAPISID=abc",
+                ),
+            )
+        }
+        val likesStore = DesktopLikesStore(tempDir.resolve("likes.json"))
+        val engine = MpvAudioEngine(sessionFactory = { FakeMpvIpcSession() })
+        val likedFromRemote = listOf(
+            Song(videoId = "ytm1", title = "Liked One", artist = "Artist 1", thumbnailUrl = "https://img/1.jpg"),
+            Song(videoId = "ytm2", title = "Liked Two", artist = "Artist 2", thumbnailUrl = "https://img/2.jpg"),
+        )
+        val vm = DesktopViewModel(
+            settings = settings,
+            engine = engine,
+            authStore = authStore,
+            likesStore = likesStore,
+            fetchLibrary = {
+                Result.success(
+                    LibraryPage(
+                        likedSongs = likedFromRemote,
+                        librarySongs = emptyList(),
+                        shelves = emptyList(),
+                    ),
+                )
+            },
+            autoLoadHome = false,
+        )
+        try {
+            vm.loadLibrary()
+            withTimeout(2_000) {
+                vm.likedSongs.first { it.size == 2 }
+            }
+            assertEquals(setOf("ytm1", "ytm2"), vm.likedSongs.value.map { it.videoId }.toSet())
+            assertTrue(vm.isLiked("ytm1"))
+            assertTrue(vm.isLiked("ytm2"))
+            assertTrue(likesStore.pendingSync.value.isEmpty())
+        } finally {
+            vm.close()
+            engine.shutdown()
+            tempDir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test(timeout = 10_000L)
+    fun `video mode, audio-video toggle, audioEnergy pulse, and inline search state work`(): Unit = runBlocking {
+        val fakeSession = FakeMpvIpcSession()
+        val engine = MpvAudioEngine(sessionFactory = { fakeSession })
+        val audioSong = Song(videoId = "aud1", title = "Track", artist = "Artist", thumbnailUrl = null, isVideo = false)
+        val videoSong = Song(videoId = "vid1", title = "Track (Video)", artist = "Artist", thumbnailUrl = null, isVideo = true)
+        val vm = DesktopViewModel(
+            settings = settings,
+            engine = engine,
+            resolveStream = { song -> ResolvedStream("https://stream.example/${song.videoId}") },
+            fetchSearchPage = { q, _ ->
+                Result.success(YtMusicRepository.SearchPage(rows = listOf(SearchResult.Track(audioSong)), continuation = null))
+            },
+            fetchSuggestions = { Result.success(emptyList()) },
+            fetchTypeahead = { Result.success(YtMusicRepository.SearchPage(emptyList(), null)) },
+            searchDebounceMs = 20L,
+            resolveVideoVersion = { song -> if (song.videoId == "aud1") videoSong else null },
+            resolveAudioVersion = { song -> if (song.videoId == "vid1") audioSong else song },
+            autoLoadHome = false,
+        )
+        try {
+            // Search bar helpers
+            vm.updateSearchQuery("daft punk")
+            assertEquals("daft punk", vm.searchQuery.value)
+            vm.submitSearch()
+            withTimeout(2_000) {
+                vm.searchResults.first { it is UiState.Success }
+            }
+            vm.clearSearch()
+            assertEquals("", vm.searchQuery.value)
+            assertNull(vm.searchResults.value)
+
+            // Video capability & toggle
+            assertFalse(vm.canSwitchAudioVideo(Song(videoId = "file:///a.mp3", title = "Local", artist = "A", thumbnailUrl = null, localUri = "file:///a.mp3")))
+            assertTrue(vm.canSwitchAudioVideo(audioSong))
+            assertFalse(vm.videoModeEnabled.value)
+            vm.toggleVideoMode()
+            assertTrue(vm.videoModeEnabled.value)
+            vm.toggleVideoMode()
+            assertFalse(vm.videoModeEnabled.value)
+
+            // Audio/video switch preserves position and updates queue
+            vm.playSong(audioSong)
+            withTimeout(2_000) {
+                while (fakeSession.loadUrls.isEmpty()) delay(10)
+            }
+            fakeSession.emitEvent(MpvEvent.PropertyChange(id = 2, name = "time-pos", data = JsonPrimitive(18.0)))
+            fakeSession.emitEvent(MpvEvent.PropertyChange(id = 1, name = "pause", data = JsonPrimitive(false)))
+            withTimeout(2_000) {
+                vm.playbackState.first { it.positionMs == 18_000L }
+                vm.audioEnergy.first { it > 0f }
+            }
+
+            vm.toggleAudioVideoVersion(audioSong)
+            withTimeout(2_000) {
+                vm.currentSong.first { it?.videoId == "vid1" }
+                while (fakeSession.loadUrls.size < 2) delay(10)
+            }
+            assertTrue(vm.videoModeEnabled.value)
+            assertEquals("https://stream.example/vid1", fakeSession.loadUrls.last())
+            val lastLoadOpts = fakeSession.lastLoadOptions
+            assertEquals(18.0, lastLoadOpts?.get("start")?.jsonPrimitive?.double ?: 0.0, 0.1)
+
+            // Pausing zeroes audioEnergy
+            fakeSession.emitEvent(MpvEvent.PropertyChange(id = 1, name = "pause", data = JsonPrimitive(true)))
+            withTimeout(2_000) {
+                vm.audioEnergy.first { it == 0f }
+            }
+        } finally {
+            vm.close()
+            engine.shutdown()
+        }
+    }
+
     private class FakeMpvIpcSession : MpvIpcSession {
         private val _events = MutableSharedFlow<MpvEvent>(
             replay = 0,
@@ -319,10 +514,14 @@ class DesktopViewModelTest {
         override val events: SharedFlow<MpvEvent> = _events.asSharedFlow()
         val loadUrls = CopyOnWriteArrayList<String>()
 
+        @Volatile
+        var lastLoadOptions: kotlinx.serialization.json.JsonObject? = null
+
         override suspend fun sendCommand(vararg args: JsonElement): JsonElement {
             val cmd = args.firstOrNull()?.jsonPrimitive?.content
             if (cmd == "loadfile" && args.size > 1) {
                 loadUrls.add(args[1].jsonPrimitive.content)
+                lastLoadOptions = args.lastOrNull() as? kotlinx.serialization.json.JsonObject
             }
             return JsonNull
         }

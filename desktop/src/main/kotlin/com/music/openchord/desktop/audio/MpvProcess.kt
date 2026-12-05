@@ -126,10 +126,12 @@ data class LaunchedMpv(
     val endpoint: String,
     val binaryPath: Path,
     val isWindows: Boolean,
+    val videoWid: Long? = null,
 )
 
 /**
- * Supervises a dedicated headless `mpv` subprocess in idle JSON-IPC mode.
+ * Supervises a dedicated `mpv` subprocess in idle JSON-IPC mode (headless audio by default,
+ * or embedded into an OS window handle via `--wid` when [videoWid] is provided).
  *
  * Callers pass [dataDir] directly so the audio package has no coupling to platform path
  * resolution. Closing the supervisor terminates the subprocess and cleans up any Unix socket.
@@ -156,6 +158,9 @@ class MpvProcessSupervisor(
     private var activeLaunch: LaunchedMpv? = null
 
     @Volatile
+    private var activeVideoWid: Long? = null
+
+    @Volatile
     private var unixSocketPath: Path? = null
 
     @Volatile
@@ -164,17 +169,40 @@ class MpvProcessSupervisor(
     /** Returns `true` if the supervised `mpv` subprocess is currently running. */
     fun isAlive(): Boolean = activeProcess?.isAlive == true
 
+    /** Updates the target OS window handle (`--wid`) for the next [start] or [restartForVideo]. */
+    fun setVideoWid(wid: Long?) {
+        synchronized(lock) {
+            activeVideoWid = wid?.takeIf { it > 0L }
+        }
+    }
+
+    /** Returns the currently configured OS window handle (`--wid`), or `null` in headless audio mode. */
+    fun currentVideoWid(): Long? = activeVideoWid
+
     /**
      * Ensures `mpv` is running in idle IPC mode and returns its connection endpoint.
      *
      * @throws MissingMpvException if no `mpv` binary can be located.
      */
-    fun start(): LaunchedMpv = synchronized(lock) {
+    fun start(): LaunchedMpv = start(videoWid = activeVideoWid)
+
+    /**
+     * Ensures `mpv` is running in idle IPC mode with [videoWid] (`null` for `--no-video`).
+     *
+     * @throws MissingMpvException if no `mpv` binary can be located.
+     */
+    fun start(videoWid: Long?): LaunchedMpv = synchronized(lock) {
+        val normalizedWid = videoWid?.takeIf { it > 0L }
         val currentProcess = activeProcess
         val currentLaunch = activeLaunch
-        if (currentProcess != null && currentProcess.isAlive && currentLaunch != null) {
+        if (currentProcess != null && currentProcess.isAlive && currentLaunch != null && activeVideoWid == normalizedWid) {
             return currentLaunch
         }
+
+        if (currentProcess != null) {
+            stopActiveLocked()
+        }
+        activeVideoWid = normalizedWid
 
         val override = overridePath()
         val binary = MpvBinaryResolver.findBinary(override, appDir, pathEnv, isWindows)
@@ -196,18 +224,7 @@ class MpvProcessSupervisor(
             sock.toAbsolutePath().toString()
         }
 
-        val command = listOf(
-            binary.toString(),
-            "--no-video",
-            "--no-terminal",
-            "--idle=yes",
-            "--force-window=no",
-            "--audio-display=no",
-            "--prefetch-playlist=yes",
-            "--gapless-audio=weak",
-            "--input-ipc-server=$endpoint",
-        )
-
+        val command = buildCommand(binary = binary, endpoint = endpoint, videoWid = normalizedWid)
         val process = processStarter(command)
         drainStreamAsync(process.inputStream)
 
@@ -215,6 +232,7 @@ class MpvProcessSupervisor(
             endpoint = endpoint,
             binaryPath = binary,
             isWindows = isWindows,
+            videoWid = normalizedWid,
         )
         activeProcess = process
         activeLaunch = launched
@@ -222,28 +240,72 @@ class MpvProcessSupervisor(
         return launched
     }
 
+    /**
+     * Restarts `mpv` if needed to attach or detach `--wid=[videoWid]`, falling back to
+     * headless `--no-video` if launching in video mode fails.
+     */
+    fun restartForVideo(videoWid: Long?): LaunchedMpv = synchronized(lock) {
+        val normalizedWid = videoWid?.takeIf { it > 0L }
+        if (activeProcess?.isAlive == true && activeLaunch != null && activeVideoWid == normalizedWid) {
+            return activeLaunch!!
+        }
+        stopActiveLocked()
+        return if (normalizedWid != null) {
+            try {
+                start(normalizedWid)
+            } catch (missing: MissingMpvException) {
+                throw missing
+            } catch (_: Throwable) {
+                start(null)
+            }
+        } else {
+            start(null)
+        }
+    }
+
     override fun close() {
-        val process: Process?
-        val sockPath: Path?
         val hook: Thread?
         synchronized(lock) {
-            process = activeProcess
-            activeProcess = null
-            activeLaunch = null
-            sockPath = unixSocketPath
-            unixSocketPath = null
             hook = shutdownHook
             shutdownHook = null
+            stopActiveLocked()
+            activeVideoWid = null
         }
 
         if (hook != null) {
             runCatching { Runtime.getRuntime().removeShutdownHook(hook) }
         }
+    }
+
+    private fun stopActiveLocked() {
+        val process = activeProcess
+        activeProcess = null
+        activeLaunch = null
+        val sockPath = unixSocketPath
+        unixSocketPath = null
         terminateProcess(process)
         if (sockPath != null) {
             runCatching { Files.deleteIfExists(sockPath) }
         }
     }
+
+    internal fun buildCommand(binary: Path, endpoint: String, videoWid: Long?): List<String> =
+        buildList {
+            add(binary.toString())
+            if (videoWid != null && videoWid > 0L) {
+                add("--wid=$videoWid")
+                add("--keep-open=no")
+            } else {
+                add("--no-video")
+            }
+            add("--no-terminal")
+            add("--idle=yes")
+            add("--force-window=no")
+            add("--audio-display=no")
+            add("--prefetch-playlist=yes")
+            add("--gapless-audio=weak")
+            add("--input-ipc-server=$endpoint")
+        }
 
     private fun installShutdownHook() {
         if (shutdownHook != null) return
