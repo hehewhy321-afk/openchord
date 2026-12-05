@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=OpenChord
+GenericName=Music Player
+Comment=Stream and organize music on desktop
+Exec=openchord
+Icon=openchord
+Terminal=false
+Categories=AudioVideo;Audio;Music;Player;
+StartupWMClass=OpenChord

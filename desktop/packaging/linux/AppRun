@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+HERE="$(cd "$(dirname "$0")" && pwd)"
+export PATH="$HERE/usr/bin:$PATH"
+exec "$HERE/opt/openchord/bin/OpenChord" "$@"

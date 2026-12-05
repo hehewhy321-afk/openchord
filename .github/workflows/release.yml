@@ -29,6 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,6 +45,7 @@ jobs:
             TAG="v${VER}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
   test:
     name: Unit Tests
@@ -246,9 +248,115 @@ jobs:
           path: release-assets/*.apk
           retention-days: 1
 
+  build-desktop-windows:
+    name: Build Windows Desktop
+    needs: resolve
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Stage pinned GPLv3 mpv (x64)
+        shell: pwsh
+        run: ./desktop/packaging/windows/stage-mpv.ps1 -TargetDir desktop/build/mpv-stage
+
+      - name: Build Windows distributable & MSI
+        shell: bash
+        run: ./gradlew :desktop:createReleaseDistributable :desktop:packageMsi --build-cache --parallel --no-daemon
+
+      - name: Package Windows MSI & portable zip
+        shell: pwsh
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          $msi = Get-ChildItem -Path "desktop/build/compose/binaries/main-release/msi/*.msi" | Select-Object -First 1
+          if (-not $msi) { throw "No MSI installer found in desktop/build/compose/binaries/main-release/msi" }
+          Copy-Item -Path $msi.FullName -Destination "release-assets/OpenChord-$env:TAG-windows-x64.msi" -Force
+
+          $stageRoot = "desktop/build/portable-stage"
+          if (Test-Path $stageRoot) { Remove-Item -Recurse -Force $stageRoot }
+          $appDest = Join-Path $stageRoot "OpenChord"
+          New-Item -ItemType Directory -Force -Path $appDest | Out-Null
+          Copy-Item -Path "desktop/build/compose/binaries/main-release/app/OpenChord/*" -Destination $appDest -Recurse -Force
+          $binDest = Join-Path $appDest "bin"
+          New-Item -ItemType Directory -Force -Path $binDest | Out-Null
+          Copy-Item -Path "desktop/build/mpv-stage/bin/*" -Destination $binDest -Recurse -Force
+
+          $zipPath = "release-assets/OpenChord-$env:TAG-windows-x64-portable.zip"
+          if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+          Compress-Archive -Path $appDest -DestinationPath $zipPath
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-desktop-windows
+          path: release-assets/*
+          retention-days: 1
+
+  build-desktop-linux:
+    name: Build Linux Desktop
+    needs: resolve
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew desktop/packaging/linux/AppRun desktop/packaging/linux/build-linux-packages.sh
+
+      - name: Install appimagetool & nfpm
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools"
+          curl -fsSL -o "$RUNNER_TEMP/tools/appimagetool" \
+            "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage"
+          echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  $RUNNER_TEMP/tools/appimagetool" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/tools/appimagetool"
+
+          curl -fsSL -o "$RUNNER_TEMP/tools/nfpm.tar.gz" \
+            "https://github.com/goreleaser/nfpm/releases/download/v2.49.0/nfpm_2.49.0_Linux_x86_64.tar.gz"
+          echo "2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7  $RUNNER_TEMP/tools/nfpm.tar.gz" | sha256sum -c -
+          tar -C "$RUNNER_TEMP/tools" -xzf "$RUNNER_TEMP/tools/nfpm.tar.gz" nfpm
+          chmod +x "$RUNNER_TEMP/tools/nfpm"
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+
+      - name: Fetch pinned portable mpv (x86_64)
+        run: |
+          mkdir -p "$RUNNER_TEMP/mpv-bundle"
+          cd "$RUNNER_TEMP/mpv-bundle"
+          curl -fsSL -o mpv.AppImage \
+            "https://github.com/pkgforge-dev/mpv-AppImage/releases/download/v0.42.0%402026-11-07_1794059289/mpv-v0.42.0-anylinux-x86_64.AppImage"
+          echo "c9c367a4038e85b8061ecf974521f56692f68df06f3b2cc37990ab1f43ed6203  mpv.AppImage" | sha256sum -c -
+          chmod +x mpv.AppImage
+          ./mpv.AppImage --appimage-extract >/dev/null
+          test -x squashfs-root/AppRun
+
+      - name: Build Linux distributable
+        run: ./gradlew :desktop:createReleaseDistributable --build-cache --parallel --no-daemon
+
+      - name: Package AppImage, deb, rpm, and tar.gz
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          MPV_BUNDLE_DIR="$RUNNER_TEMP/mpv-bundle/squashfs-root" \
+          OUT_DIR="release-assets" \
+            ./desktop/packaging/linux/build-linux-packages.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-desktop-linux
+          path: release-assets/*
+          retention-days: 1
+
   publish:
     name: Publish GitHub Release
-    needs: [resolve, test, build-phone-wear, build-tv]
+    needs: [resolve, test, build-phone-wear, build-tv, build-desktop-windows, build-desktop-linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -261,10 +369,20 @@ jobs:
           name: release-tv-apks
           path: release-assets
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-desktop-windows
+          path: release-assets
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-desktop-linux
+          path: release-assets
+
       - name: Generate SHA-256 checksums
         run: |
           cd release-assets
-          sha256sum *.apk > SHA256SUMS.txt
+          sha256sum * > SHA256SUMS.txt
           ls -lh
 
       - name: Publish GitHub Release
@@ -278,7 +396,7 @@ jobs:
           body: |
             ### Download & Install
 
-            | Device / Architecture | APK File | Notes |
+            | Device / Architecture | Package / File | Notes |
             | --- | --- | --- |
             | Phone / Tablet (`arm64-v8a`) | `OpenChord-${{ needs.resolve.outputs.tag }}_arm64-v8a.apk` | Recommended for most modern Android phones |
             | Phone / Tablet (Universal) | `OpenChord-${{ needs.resolve.outputs.tag }}.apk` | Works on any Android device (`arm64`, `armv7`, `x86_64`) |
@@ -286,5 +404,11 @@ jobs:
             | Phone / Emulator (`x86_64`) | `OpenChord-${{ needs.resolve.outputs.tag }}_x86_64.apk` | 64-bit emulators and x86 tablets |
             | Android TV | `OpenChordTV-${{ needs.resolve.outputs.tag }}.apk` | Leanback TV app (per-ABI splits also attached) |
             | Wear OS | `OpenChordWear-${{ needs.resolve.outputs.tag }}.apk` | Also bundled inside the Phone app Settings |
+            | Windows (`x64` Installer) | `OpenChord-${{ needs.resolve.outputs.tag }}-windows-x64.msi` | Windows MSI installer (bundles JRE + JavaFX) |
+            | Windows (`x64` Portable) | `OpenChord-${{ needs.resolve.outputs.tag }}-windows-x64-portable.zip` | Portable Windows archive with bundled `mpv` |
+            | Linux (`x86_64` AppImage) | `OpenChord-${{ needs.resolve.outputs.tag }}-linux-x86_64.AppImage` | Universal Linux AppImage with bundled `mpv` |
+            | Linux (Debian / Ubuntu) | `openchord_${{ needs.resolve.outputs.version }}_amd64.deb` | `.deb` package (depends on system `mpv`) |
+            | Linux (Fedora / RHEL / openSUSE) | `openchord-${{ needs.resolve.outputs.version }}-1.x86_64.rpm` | `.rpm` package (depends on system `mpv`) |
+            | Linux (`x86_64` Portable) | `OpenChord-${{ needs.resolve.outputs.tag }}-linux-x86_64.tar.gz` | Portable Linux tarball with bundled `mpv` |
 
             All checksums are included in `SHA256SUMS.txt`.
