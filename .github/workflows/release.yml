@@ -338,9 +338,12 @@ jobs:
       - name: Install appimagetool & nfpm
         run: |
           mkdir -p "$RUNNER_TEMP/tools"
-          curl -fsSL -o "$RUNNER_TEMP/tools/appimagetool" \
+          curl -fsSL -o "$RUNNER_TEMP/tools/appimagetool.AppImage" \
             "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage"
-          echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  $RUNNER_TEMP/tools/appimagetool" | sha256sum -c -
+          echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  $RUNNER_TEMP/tools/appimagetool.AppImage" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/tools/appimagetool.AppImage"
+          (cd "$RUNNER_TEMP/tools" && ./appimagetool.AppImage --appimage-extract >/dev/null && mv squashfs-root appimagetool-root)
+          printf '#!/bin/sh\nexec "%s/tools/appimagetool-root/AppRun" "$@"\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/tools/appimagetool"
           chmod +x "$RUNNER_TEMP/tools/appimagetool"
 
           curl -fsSL -o "$RUNNER_TEMP/tools/nfpm.tar.gz" \
@@ -369,9 +372,15 @@ jobs:
           TAG: ${{ needs.resolve.outputs.tag }}
           VERSION: ${{ needs.resolve.outputs.version }}
         run: |
-          MPV_BUNDLE_DIR="$RUNNER_TEMP/mpv-bundle/squashfs-root" \
-          OUT_DIR="release-assets" \
-            ./desktop/packaging/linux/build-linux-packages.sh
+          set -o pipefail
+          LOG_FILE="$RUNNER_TEMP/linux-pkg.log"
+          if ! MPV_BUNDLE_DIR="$RUNNER_TEMP/mpv-bundle/squashfs-root" \
+            OUT_DIR="release-assets" \
+            ./desktop/packaging/linux/build-linux-packages.sh 2>&1 | tee "$LOG_FILE"; then
+            TAIL_ERR="$(tail -n 25 "$LOG_FILE" | tr '\n' ' ' | sed 's/%/%25/g; s/\r//g')"
+            echo "::error::Linux packaging failed: $TAIL_ERR"
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
