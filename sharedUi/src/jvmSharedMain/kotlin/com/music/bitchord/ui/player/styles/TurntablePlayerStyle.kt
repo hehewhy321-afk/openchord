@@ -366,7 +366,13 @@ fun TurntablePlayerStyle(
                         style = MaterialTheme.typography.labelMedium,
                     )
                 }
-                Spacer(Modifier.height(if (compactHeight) 10.dp else 16.dp))
+                ModernSeekSlider(
+                    fraction = liveFraction,
+                    durationMs = duration,
+                    onSeekFraction = { f -> currentOnSeekFraction(f) },
+                    accentColor = Color(0xFFFFB74D),
+                )
+                Spacer(Modifier.height(if (compactHeight) 6.dp else 10.dp))
                 ModernTransportStrip(params = params, compact = compactHeight)
             }
         }

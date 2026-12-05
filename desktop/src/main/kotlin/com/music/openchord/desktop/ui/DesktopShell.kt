@@ -163,6 +163,7 @@ import com.music.openchord.desktop.DesktopAppIcon
 import com.music.openchord.desktop.DesktopAppInfo
 import com.music.openchord.desktop.DesktopTab
 import com.music.openchord.desktop.DesktopViewModel
+import com.music.openchord.desktop.audio.DesktopVideoStatus
 import com.music.openchord.desktop.audio.MpvVideoSurface
 import com.music.openchord.desktop.audio.PlaybackStateSnapshot
 import com.music.openchord.desktop.auth.DesktopAccountSession
@@ -1544,8 +1545,10 @@ private fun DesktopVideoNowPlaying(
     onOpenMenu: () -> Unit,
     onCollapse: () -> Unit,
 ) {
+    val videoState by viewModel.videoController.state.collectAsStateWithLifecycle()
+
     Surface(
-        color = MaterialTheme.colorScheme.background,
+        color = Color.Black,
         modifier = Modifier.fillMaxSize(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -1554,8 +1557,8 @@ private fun DesktopVideoNowPlaying(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .background(Color.Black)
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1586,8 +1589,15 @@ private fun DesktopVideoNowPlaying(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        val statusSuffix = when (videoState.status) {
+                            DesktopVideoStatus.RESOLVING -> " · Loading video…"
+                            DesktopVideoStatus.PLAYING -> videoState.resolutionLabel?.let { " · $it" } ?: " · Video"
+                            DesktopVideoStatus.UNAVAILABLE -> " · Video unavailable"
+                            DesktopVideoStatus.ERROR -> " · Video error"
+                            DesktopVideoStatus.IDLE -> ""
+                        }
                         Text(
-                            text = song.artist,
+                            text = song.artist + statusSuffix,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -1659,6 +1669,7 @@ private fun DesktopVideoNowPlaying(
                 ) {
                     MpvVideoSurface(
                         engine = viewModel.engine,
+                        videoController = viewModel.videoController,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

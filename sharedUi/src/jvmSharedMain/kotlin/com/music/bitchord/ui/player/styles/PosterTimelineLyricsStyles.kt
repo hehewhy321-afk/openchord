@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -646,13 +647,44 @@ fun LyricsStagePlayerStyle(
                 }
             }
 
-            ModernTransportStrip(
-                params = params,
-                compact = compactHeight,
+            Column(
                 modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxWidth()
                     .align(Alignment.CenterHorizontally)
-                    .padding(bottom = if (compactHeight) 12.dp else 22.dp, top = 8.dp),
-            )
+                    .padding(horizontal = horizontalPad, vertical = if (compactHeight) 6.dp else 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val stageFraction = if (params.durationMs > 0L) {
+                    (params.positionMs.toFloat() / params.durationMs).coerceIn(0f, 1f)
+                } else 0f
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = formatModernTime(params.positionMs),
+                        color = Color.White.copy(alpha = 0.72f),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    Text(
+                        text = formatModernTime(params.durationMs),
+                        color = Color.White.copy(alpha = 0.72f),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+                ModernSeekSlider(
+                    fraction = stageFraction,
+                    durationMs = params.durationMs,
+                    onSeekFraction = params.onSeekFraction,
+                    accentColor = Color.White,
+                )
+                Spacer(Modifier.height(if (compactHeight) 4.dp else 8.dp))
+                ModernTransportStrip(
+                    params = params,
+                    compact = compactHeight,
+                )
+            }
         }
     }
 }

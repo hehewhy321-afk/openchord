@@ -7,14 +7,15 @@ import androidx.compose.ui.awt.SwingPanel
 import com.sun.jna.Native
 import java.awt.Canvas
 import java.awt.Color
+import java.awt.Graphics
 import javax.swing.SwingUtilities
 
 /**
  * Heavyweight AWT [Canvas] surface hosted via Compose [SwingPanel] for `mpv --wid` video playback.
  *
- * Resolves the native OS window handle (`HWND` on Windows, X11 `Window` ID on Linux) once the
- * AWT peer is realized in [Canvas.addNotify] on the EDT, and clears/detaches before peer disposal
- * in [Canvas.removeNotify] and [DisposableEffect] to avoid invalid-handle crashes.
+ * Paints solid [backgroundColor] cleanly to prevent Windows GDI white flashes prior to the
+ * first decoded frame, resolves the OS handle (`HWND` on Windows, X11 `Window` ID on Linux)
+ * once realized on the EDT, and detaches safely before disposal.
  *
  * Because a heavyweight [Canvas] paints above Compose/Skiko layers within its bounds, callers
  * must keep interactive overlays and controls outside [MpvVideoSurface]'s layout bounds.
@@ -24,25 +25,47 @@ fun MpvVideoSurface(
     engine: MpvAudioEngine,
     modifier: Modifier = Modifier,
     backgroundColor: Color = Color.BLACK,
+    videoController: MpvVideoController? = null,
 ) {
-    DisposableEffect(engine) {
+    DisposableEffect(engine, videoController) {
         onDispose {
-            engine.detachVideoSurface()
+            if (videoController != null) {
+                videoController.detachVideoSurface()
+            } else {
+                engine.detachVideoSurface()
+            }
         }
     }
 
     SwingPanel(
         modifier = modifier,
+        background = androidx.compose.ui.graphics.Color(backgroundColor.red, backgroundColor.green, backgroundColor.blue, backgroundColor.alpha),
         factory = {
-            MpvCanvas(engine = engine).apply {
+            MpvCanvas(
+                onAttachWid = { wid ->
+                    if (videoController != null) {
+                        videoController.attachVideoSurface(wid)
+                    } else {
+                        engine.attachVideoSurface(wid)
+                    }
+                },
+                onDetachWid = {
+                    if (videoController != null) {
+                        videoController.detachVideoSurface()
+                    } else {
+                        engine.detachVideoSurface()
+                    }
+                },
+            ).apply {
                 background = backgroundColor
                 isFocusable = false
-                ignoreRepaint = true
+                ignoreRepaint = false
             }
         },
         update = { canvas ->
             if (canvas.background != backgroundColor) {
                 canvas.background = backgroundColor
+                canvas.repaint()
             }
         },
     )
@@ -55,8 +78,18 @@ internal fun resolveCanvasWindowId(canvas: Canvas): Long {
 }
 
 private class MpvCanvas(
-    private val engine: MpvAudioEngine,
+    private val onAttachWid: (Long) -> Unit,
+    private val onDetachWid: () -> Unit,
 ) : Canvas() {
+
+    override fun update(g: Graphics) {
+        paint(g)
+    }
+
+    override fun paint(g: Graphics) {
+        g.color = background ?: Color.BLACK
+        g.fillRect(0, 0, width, height)
+    }
 
     override fun addNotify() {
         super.addNotify()
@@ -64,14 +97,14 @@ private class MpvCanvas(
             if (isDisplayable) {
                 val wid = resolveCanvasWindowId(this)
                 if (wid > 0L) {
-                    engine.attachVideoSurface(wid)
+                    onAttachWid(wid)
                 }
             }
         }
     }
 
     override fun removeNotify() {
-        engine.detachVideoSurface()
+        onDetachWid()
         super.removeNotify()
     }
 }

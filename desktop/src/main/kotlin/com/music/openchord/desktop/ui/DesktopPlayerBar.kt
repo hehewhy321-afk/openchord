@@ -327,13 +327,7 @@ fun DesktopPlayerBar(
                     ) {
                         if (currentSong != null && (currentSong.isVideo || canSwitchAudioVideo)) {
                             IconButton(
-                                onClick = {
-                                    if (currentSong.isVideo) {
-                                        onToggleVideoMode()
-                                    } else {
-                                        onToggleAudioVideoVersion()
-                                    }
-                                },
+                                onClick = onToggleVideoMode,
                                 modifier = Modifier.size(actionButtonSize),
                             ) {
                                 Icon(

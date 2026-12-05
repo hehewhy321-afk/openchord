@@ -33,7 +33,9 @@ import com.music.bitchord.playback.QueueWindow
 import com.music.bitchord.ui.LyricsProviderState
 import com.music.bitchord.ui.player.PartyUi
 import com.music.bitchord.ui.player.RepeatModes
+import com.music.openchord.desktop.audio.DesktopVideoStream
 import com.music.openchord.desktop.audio.MpvAudioEngine
+import com.music.openchord.desktop.audio.MpvVideoController
 import com.music.openchord.desktop.audio.PlaybackStateSnapshot
 import com.music.openchord.desktop.auth.DesktopAccountSession
 import com.music.openchord.desktop.auth.DesktopAuthStore
@@ -233,6 +235,8 @@ class DesktopViewModel(
     },
     private val resolveAudioVersion: suspend (Song) -> Song = { YtMusicRepository.resolveAudio(it) },
     private val resolveVideoVersion: suspend (Song) -> Song? = { YtMusicRepository.resolveVideo(it) },
+    private val resolveVideoStream: suspend (String) -> DesktopVideoStream? =
+        MpvVideoController.Companion::defaultVideoStreamResolver,
 ) {
     interface DiscordPresenceBridge : Closeable {
         fun updatePresence(song: Song?, isPlaying: Boolean, positionMs: Long, durationMs: Long)
@@ -257,6 +261,15 @@ class DesktopViewModel(
     private val ownedScope: CoroutineScope? =
         if (externalScope == null) CoroutineScope(SupervisorJob() + Dispatchers.Default) else null
     private val scope: CoroutineScope = externalScope ?: ownedScope!!
+
+    val videoController: MpvVideoController = MpvVideoController(
+        dataDir = DesktopPaths.current().dataDir,
+        overridePath = { settings.mpvPathOverride.value },
+        audioEngine = engine,
+        resolveVideoVersion = resolveVideoVersion,
+        resolveVideoStream = resolveVideoStream,
+        ioDispatcher = ioDispatcher,
+    )
 
     private val _activeTab = MutableStateFlow(DesktopTab.HOME)
     val activeTab: StateFlow<DesktopTab> = _activeTab.asStateFlow()
@@ -2152,9 +2165,7 @@ class DesktopViewModel(
     fun toggleVideoMode() {
         val next = !_videoModeEnabled.value
         _videoModeEnabled.value = next
-        if (!next) {
-            engine.detachVideoSurface()
-        }
+        videoController.setTargetSong(_currentSong.value, next)
     }
 
     fun canSwitchAudioVideo(song: Song?): Boolean {
@@ -2229,9 +2240,7 @@ class DesktopViewModel(
 
             if (swappedCurrent) {
                 _videoModeEnabled.value = updatedSong.isVideo
-                if (!updatedSong.isVideo) {
-                    engine.detachVideoSurface()
-                }
+                videoController.setTargetSong(updatedSong, updatedSong.isVideo)
                 startLoadingSong(updatedSong, startPositionMs = resumePosMs)
             }
         }
@@ -2370,6 +2379,7 @@ class DesktopViewModel(
 
     private fun startLoadingSong(song: Song, startPositionMs: Long = 0L) {
         flushListeningSegment(forceCountPlay = false, resetTrack = true)
+        videoController.setTargetSong(song, _videoModeEnabled.value)
         synchronized(statsLock) {
             activeStatsSong = song
             accumulatedSongMs = 0L
@@ -2663,6 +2673,7 @@ class DesktopViewModel(
         runCatching { discordPresence?.close() }
         runCatching { smbProxy.close() }
         runCatching { listenTogetherClient.close() }
+        runCatching { videoController.shutdown() }
         ownedScope?.cancel()
     }
 

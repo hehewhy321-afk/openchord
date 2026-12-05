@@ -27,7 +27,9 @@ import com.music.bitchord.ui.player.PlayerHost
 import com.music.bitchord.ui.player.PlayerSettingsSource
 import com.music.bitchord.ui.player.SystemVolume
 import com.music.openchord.desktop.audio.AudioDeviceInfo
+import com.music.openchord.desktop.audio.DesktopVideoStatus
 import com.music.openchord.desktop.audio.MpvAudioEngine
+import com.music.openchord.desktop.audio.MpvVideoController
 import com.music.openchord.desktop.audio.MpvVideoSurface
 import dev.chrisbanes.haze.HazeState
 import java.util.Locale
@@ -53,6 +55,7 @@ class DesktopPlayerHost(
     externalScope: CoroutineScope? = null,
     override val party: StateFlow<PartyUi> = MutableStateFlow(PartyUi()).asStateFlow(),
     private val videoModeEnabled: StateFlow<Boolean> = MutableStateFlow(true),
+    private val videoController: MpvVideoController? = null,
 ) : PlayerHost {
 
     private val scope: CoroutineScope = externalScope ?: CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -88,12 +91,19 @@ class DesktopPlayerHost(
         modifier: Modifier,
     ) {
         val attached by engine.videoAttached.collectAsStateWithLifecycle()
-        LaunchedEffect(videoId, attached) {
-            onRenderedChanged(attached)
+        val videoState = videoController?.state?.collectAsStateWithLifecycle()?.value
+        val active = if (videoController != null) {
+            videoState?.status == DesktopVideoStatus.PLAYING
+        } else {
+            attached
+        }
+        LaunchedEffect(videoId, active) {
+            onRenderedChanged(active)
         }
         // Keep SwingPanel free of overlaid Compose controls so heavyweight AWT painting stays clean.
         MpvVideoSurface(
             engine = engine,
+            videoController = videoController,
             modifier = modifier,
         )
     }

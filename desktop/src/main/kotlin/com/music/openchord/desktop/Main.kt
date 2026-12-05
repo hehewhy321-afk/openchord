@@ -1,5 +1,6 @@
 package com.music.openchord.desktop
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +26,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.music.bitchord.data.lyrics.LyricsTranslation
@@ -45,9 +47,39 @@ import com.music.openchord.desktop.platform.DesktopPaths
 import com.music.openchord.desktop.platform.DesktopPlayerHost
 import com.music.openchord.desktop.platform.DesktopSettingsStore
 import com.music.openchord.desktop.platform.DesktopStreamHooks
+import com.music.openchord.desktop.platform.DesktopThemeMode
 import com.music.openchord.desktop.ui.DesktopShell
+import com.sun.jna.Library
+import com.sun.jna.Native
+import com.sun.jna.platform.win32.WinDef
+import com.sun.jna.ptr.IntByReference
+
+private interface DwmapiBridge : Library {
+    fun DwmSetWindowAttribute(
+        hwnd: WinDef.HWND,
+        dwAttribute: Int,
+        pvAttribute: IntByReference,
+        cbAttribute: Int,
+    ): Int
+}
+
+private fun applyWindowsDarkTitleBar(window: java.awt.Window, isDark: Boolean) {
+    if (!System.getProperty("os.name").orEmpty().contains("Windows", ignoreCase = true)) return
+    runCatching {
+        val ptr = Native.getComponentPointer(window) ?: return
+        val hwnd = WinDef.HWND(ptr)
+        val dwmapi = Native.load("dwmapi", DwmapiBridge::class.java)
+        val flag = IntByReference(if (isDark) 1 else 0)
+        // Win 11 / Win 10 20H1+ uses attribute 20; older Win 10 builds use attribute 19.
+        val hr = dwmapi.DwmSetWindowAttribute(hwnd, 20, flag, 4)
+        if (hr != 0) {
+            dwmapi.DwmSetWindowAttribute(hwnd, 19, flag, 4)
+        }
+    }
+}
 
 fun main() {
+    System.setProperty("sun.awt.noerasebackground", "true")
     val dirs = DesktopPaths.current().ensureCreated()
     val settings = DesktopSettingsStore(dirs.settingsFile())
     val authStore = DesktopAuthStore(dirs.configDir.resolve("auth.json"))
@@ -92,6 +124,7 @@ fun main() {
             onBannerMessage = viewModel::showMessage,
             party = viewModel.party,
             videoModeEnabled = viewModel.videoModeEnabled,
+            videoController = viewModel.videoController,
         ),
     )
 
@@ -104,6 +137,25 @@ fun main() {
         var windowVisible by remember { mutableStateOf(true) }
 
         val minimizeToTray by settings.minimizeToTray.collectAsState()
+        val minimalPlayerMode by settings.minimalPlayerMode.collectAsState()
+        val themeMode by settings.themeMode.collectAsState()
+        val systemDark = isSystemInDarkTheme()
+        val useDarkTitleBar = when (themeMode) {
+            DesktopThemeMode.DARK -> true
+            DesktopThemeMode.LIGHT -> false
+            DesktopThemeMode.SYSTEM -> systemDark
+        }
+        var preMinimalPlacement by remember { mutableStateOf(WindowPlacement.Floating) }
+        LaunchedEffect(minimalPlayerMode) {
+            if (minimalPlayerMode) {
+                if (windowState.placement != WindowPlacement.Fullscreen) {
+                    preMinimalPlacement = windowState.placement
+                    windowState.placement = WindowPlacement.Fullscreen
+                }
+            } else if (windowState.placement == WindowPlacement.Fullscreen) {
+                windowState.placement = preMinimalPlacement
+            }
+        }
         val playbackState by viewModel.playbackState.collectAsState()
         val currentSong by viewModel.currentSong.collectAsState()
 
@@ -217,8 +269,9 @@ fun main() {
                 }
             },
         ) {
-            LaunchedEffect(window) {
+            LaunchedEffect(window, useDarkTitleBar, minimalPlayerMode) {
                 window.minimumSize = java.awt.Dimension(820, 560)
+                applyWindowsDarkTitleBar(window, isDark = useDarkTitleBar)
             }
             CompositionLocalProvider(LocalLifecycleOwner provides desktopLifecycleOwner) {
                 val focusManager = LocalFocusManager.current

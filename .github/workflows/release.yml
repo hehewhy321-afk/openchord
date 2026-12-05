@@ -60,7 +60,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew
       - name: Run unit tests across all modules
-        run: ./gradlew :shared:jvmTest :sharedUi:jvmTest :app:testDevDebugUnitTest :tv:testDevDebugUnitTest --build-cache --parallel --no-daemon
+        run: ./gradlew :shared:jvmTest :sharedUi:jvmTest :desktop:test :app:testDevDebugUnitTest :tv:testDevDebugUnitTest --build-cache --parallel --no-daemon
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -259,6 +259,19 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
       - uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure WiX Toolset on PATH for EXE/MSI packaging
+        shell: pwsh
+        run: |
+          $wixBin = "C:\Program Files (x86)\WiX Toolset v3.11\bin"
+          if (Test-Path $wixBin) {
+            "$wixBin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          } elseif (-not (Get-Command light.exe -ErrorAction SilentlyContinue)) {
+            choco install wixtoolset -y --no-progress
+            if (Test-Path $wixBin) {
+              "$wixBin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            }
+          }
 
       - name: Stage pinned GPLv3 mpv (x64)
         shell: pwsh

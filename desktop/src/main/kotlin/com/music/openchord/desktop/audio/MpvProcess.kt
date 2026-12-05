@@ -147,6 +147,7 @@ class MpvProcessSupervisor(
             .redirectErrorStream(true)
             .start()
     },
+    private val noAudio: Boolean = false,
 ) : Closeable {
     private val lock = Any()
     private val instanceSeq = AtomicLong(0L)
@@ -294,7 +295,18 @@ class MpvProcessSupervisor(
             add(binary.toString())
             if (videoWid != null && videoWid > 0L) {
                 add("--wid=$videoWid")
-                add("--keep-open=no")
+                if (isWindows) {
+                    add("--vo=gpu,direct3d")
+                }
+                add("--hwdec=auto-safe")
+                if (noAudio) {
+                    add("--no-audio")
+                    add("--mute=yes")
+                    add("--keep-open=yes")
+                    add("--hr-seek=yes")
+                } else {
+                    add("--keep-open=no")
+                }
             } else {
                 add("--no-video")
             }
@@ -302,8 +314,10 @@ class MpvProcessSupervisor(
             add("--idle=yes")
             add("--force-window=no")
             add("--audio-display=no")
-            add("--prefetch-playlist=yes")
-            add("--gapless-audio=weak")
+            if (!noAudio) {
+                add("--prefetch-playlist=yes")
+                add("--gapless-audio=weak")
+            }
             add("--input-ipc-server=$endpoint")
         }
 

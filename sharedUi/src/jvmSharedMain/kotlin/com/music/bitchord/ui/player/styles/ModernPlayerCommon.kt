@@ -31,12 +31,16 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -372,4 +376,43 @@ internal fun rememberClockSnapshot(): ClockSnapshot {
             second = s,
         )
     }
+}
+
+@Composable
+internal fun ModernSeekSlider(
+    fraction: Float,
+    durationMs: Long,
+    onSeekFraction: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    accentColor: Color = Color.White,
+    inactiveTrackColor: Color = Color.White.copy(alpha = 0.22f),
+    enabled: Boolean = durationMs > 0L,
+) {
+    var dragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+    val displayFraction = (if (dragging) dragFraction else fraction).coerceIn(0f, 1f)
+
+    Slider(
+        value = displayFraction,
+        onValueChange = { next ->
+            dragging = true
+            dragFraction = next.coerceIn(0f, 1f)
+        },
+        onValueChangeFinished = {
+            if (dragging) {
+                onSeekFraction(dragFraction.coerceIn(0f, 1f))
+                dragging = false
+            }
+        },
+        enabled = enabled,
+        colors = SliderDefaults.colors(
+            thumbColor = accentColor,
+            activeTrackColor = accentColor,
+            inactiveTrackColor = inactiveTrackColor,
+            disabledThumbColor = accentColor.copy(alpha = 0.4f),
+            disabledActiveTrackColor = accentColor.copy(alpha = 0.4f),
+            disabledInactiveTrackColor = inactiveTrackColor.copy(alpha = 0.4f),
+        ),
+        modifier = modifier.fillMaxWidth(),
+    )
 }
