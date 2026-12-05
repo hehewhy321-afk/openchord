@@ -54,6 +54,9 @@ dependencies {
     implementation(compose.desktop.currentOs.substringBeforeLast(':') + ":$CMP_DESKTOP")
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
+    implementation("com.github.hypfvieh:dbus-java-core:5.2.0")
+    implementation("com.github.hypfvieh:dbus-java-transport-native-unixsocket:5.2.0")
+    implementation("net.java.dev.jna:jna-platform:5.19.1")
 
     implementation("org.openjfx:javafx-base:$javafxVersion:$javafxPlatform")
     implementation("org.openjfx:javafx-graphics:$javafxVersion:$javafxPlatform")
