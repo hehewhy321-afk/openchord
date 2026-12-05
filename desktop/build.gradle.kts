@@ -66,6 +66,8 @@ dependencies {
     implementation(compose.desktop.currentOs.substringBeforeLast(':') + ":$CMP_DESKTOP")
     // Match CMP 1.10.3's Material3 (sharedUi pins 1.7.3 for Android compat, which crashes against foundation-layout 1.10.3).
     implementation("org.jetbrains.compose.material3:material3:1.9.0")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.0.4")
+    implementation("io.coil-kt.coil3:coil-svg:3.0.4")
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
     implementation("com.github.hypfvieh:dbus-java-core:5.2.0")
@@ -89,7 +91,7 @@ compose.desktop {
         mainClass = "com.music.openchord.desktop.MainKt"
 
         nativeDistributions {
-            targetFormats(TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm)
+            targetFormats(TargetFormat.Exe, TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm)
             appResourcesRootDir.set(layout.buildDirectory.dir("app-resources"))
             packageName = "OpenChord"
             packageVersion = appVersionName

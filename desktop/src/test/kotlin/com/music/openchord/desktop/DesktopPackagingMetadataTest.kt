@@ -151,8 +151,10 @@ class DesktopPackagingMetadataTest {
         assertTrue(content.contains("build-desktop-windows:"))
         assertTrue(content.contains("runs-on: windows-latest"))
         assertTrue(content.contains(":desktop:createReleaseDistributable"))
-        assertTrue(content.contains(":desktop:packageMsi"))
+        assertTrue(content.contains(":desktop:packageReleaseMsi"))
+        assertTrue(content.contains(":desktop:packageReleaseExe"))
         assertTrue(content.contains("stage-mpv.ps1"))
+        assertTrue(content.contains("windows-x64-setup.exe"))
         assertTrue(content.contains("windows-x64.msi"))
         assertTrue(content.contains("windows-x64-portable.zip"))
 

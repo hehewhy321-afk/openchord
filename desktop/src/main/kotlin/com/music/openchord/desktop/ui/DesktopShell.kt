@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -116,6 +117,7 @@ import com.music.bitchord.ui.screens.LibraryLink
 import com.music.bitchord.ui.screens.LibraryScreen
 import com.music.bitchord.ui.screens.MixesScreen
 import com.music.bitchord.ui.screens.SearchScreen
+import com.music.openchord.desktop.DesktopAppIcon
 import com.music.openchord.desktop.DesktopAppInfo
 import com.music.openchord.desktop.DesktopTab
 import com.music.openchord.desktop.DesktopViewModel
@@ -336,13 +338,28 @@ fun DesktopShell(
                                 modifier = Modifier.fillMaxHeight(),
                                 containerColor = MaterialTheme.colorScheme.surface,
                             ) {
-                                Text(
-                                    text = DesktopAppInfo.APP_NAME,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
-                                )
+                                val appLogo = remember { DesktopAppIcon.bitmap() }
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (appLogo != null) {
+                                        Image(
+                                            bitmap = appLogo,
+                                            contentDescription = DesktopAppInfo.APP_NAME,
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(RoundedCornerShape(8.dp)),
+                                        )
+                                    }
+                                    Text(
+                                        text = DesktopAppInfo.APP_NAME,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
 
                                 val navItems = listOf(
                                     Triple(DesktopTab.HOME, "Home", BitChordIcons.Home),

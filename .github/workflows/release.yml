@@ -264,16 +264,20 @@ jobs:
         shell: pwsh
         run: ./desktop/packaging/windows/stage-mpv.ps1 -TargetDir desktop/build/mpv-stage
 
-      - name: Build Windows distributable & MSI
+      - name: Build Windows distributable, MSI, and EXE installers
         shell: bash
-        run: ./gradlew :desktop:createReleaseDistributable :desktop:packageMsi --build-cache --parallel --no-daemon
+        run: ./gradlew :desktop:createReleaseDistributable :desktop:packageReleaseMsi :desktop:packageReleaseExe --build-cache --parallel --no-daemon
 
-      - name: Package Windows MSI & portable zip
+      - name: Package Windows EXE, MSI & portable zip
         shell: pwsh
         env:
           TAG: ${{ needs.resolve.outputs.tag }}
         run: |
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          $exe = Get-ChildItem -Path "desktop/build/compose/binaries/main-release/exe/*.exe" | Select-Object -First 1
+          if (-not $exe) { throw "No EXE installer found in desktop/build/compose/binaries/main-release/exe" }
+          Copy-Item -Path $exe.FullName -Destination "release-assets/OpenChord-$env:TAG-windows-x64-setup.exe" -Force
+
           $msi = Get-ChildItem -Path "desktop/build/compose/binaries/main-release/msi/*.msi" | Select-Object -First 1
           if (-not $msi) { throw "No MSI installer found in desktop/build/compose/binaries/main-release/msi" }
           Copy-Item -Path $msi.FullName -Destination "release-assets/OpenChord-$env:TAG-windows-x64.msi" -Force
@@ -406,8 +410,9 @@ jobs:
             | Phone / Emulator (`x86_64`) | `OpenChord-${{ needs.resolve.outputs.tag }}_x86_64.apk` | 64-bit emulators and x86 tablets |
             | Android TV | `OpenChordTV-${{ needs.resolve.outputs.tag }}.apk` | Leanback TV app (per-ABI splits also attached) |
             | Wear OS | `OpenChordWear-${{ needs.resolve.outputs.tag }}.apk` | Also bundled inside the Phone app Settings |
-            | Windows (`x64` Installer) | `OpenChord-${{ needs.resolve.outputs.tag }}-windows-x64.msi` | Windows MSI installer (bundles JRE + JavaFX) |
-            | Windows (`x64` Portable) | `OpenChord-${{ needs.resolve.outputs.tag }}-windows-x64-portable.zip` | Portable Windows archive with bundled `mpv` |
+            | Windows (`x64` `.exe` Installer) | `OpenChord-${{ needs.resolve.outputs.tag }}-windows-x64-setup.exe` | Windows Setup executable installer (bundles JRE, JavaFX, and `mpv`) |
+            | Windows (`x64` MSI Installer) | `OpenChord-${{ needs.resolve.outputs.tag }}-windows-x64.msi` | Windows MSI installer (bundles JRE, JavaFX, and `mpv`) |
+            | Windows (`x64` Portable) | `OpenChord-${{ needs.resolve.outputs.tag }}-windows-x64-portable.zip` | Portable Windows archive (`OpenChord.exe` + bundled `mpv`) |
             | Linux (`x86_64` AppImage) | `OpenChord-${{ needs.resolve.outputs.tag }}-linux-x86_64.AppImage` | Universal Linux AppImage with bundled `mpv` |
             | Linux (Debian / Ubuntu) | `openchord_${{ needs.resolve.outputs.version }}_amd64.deb` | `.deb` package (depends on system `mpv`) |
             | Linux (Fedora / RHEL / openSUSE) | `openchord-${{ needs.resolve.outputs.version }}-1.x86_64.rpm` | `.rpm` package (depends on system `mpv`) |

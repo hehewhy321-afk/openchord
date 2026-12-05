@@ -18,7 +18,7 @@
 
 <br/>
 
-[**Download**](#download) · [**Hardware Decks**](#hardware-decks) · [**Modern Styles & Customise Studio**](#customise-studio) · [**Features**](#features) · [**Attributions**](#attributions) · [**Contributing**](#contributing) · [**Disclaimer**](#disclaimer)
+[**Download**](#download) · [**Supported Platforms**](#platforms) · [**Desktop & Mobile Setup**](#setup) · [**Hardware Decks**](#hardware-decks) · [**Modern Styles & Customise Studio**](#customise-studio) · [**Features**](#features) · [**Attributions**](#attributions) · [**Contributing**](#contributing) · [**Disclaimer**](#disclaimer)
 
 </div>
 
@@ -31,7 +31,18 @@
 
 <img src="Banner.jpg" alt="OpenChord banner" width="100%" />
 
-OpenChord combines **BitChord's** Hi-Res Android, Android TV, and Wear OS music engine, **OpenDeck's** 9 tactile hardware Now Playing players (42 verified colorways, `.deckskin.json` v1 skin support, and Album Art color matching), and [**Mochy-Music's**](https://github.com/realidkroo/Mochy-Music) **Customise Studio & 7 Modern Player Styles** — all drawn natively in Jetpack Compose.
+OpenChord combines **BitChord's** Hi-Res **Android**, **Android TV**, **Wear OS**, and **Windows / Linux Desktop** music engine, **OpenDeck's** 9 tactile hardware Now Playing players (42 verified colorways, `.deckskin.json` v1 skin support, and Album Art color matching), and [**Mochy-Music's**](https://github.com/realidkroo/Mochy-Music) **Customise Studio & 7 Modern Player Styles** — all drawn natively in Jetpack Compose / Compose Multiplatform.
+
+<h1><a id="platforms"></a>Supported Platforms</h1>
+
+| Platform | Target Module | Playback Engine | Distribution Formats |
+| --- | --- | --- | --- |
+| **Windows (`x64`)** | `:desktop` | `mpv` JSON-IPC + 10-band EQ + SMTC hotkeys | `.exe` Setup Installer, `.msi` Installer, Portable `.zip` |
+| **Linux (`x86_64`)** | `:desktop` | `mpv` JSON-IPC + 10-band EQ + MPRIS2 D-Bus | `.AppImage`, `.deb`, `.rpm`, Portable `.tar.gz` |
+| **Android Phone & Tablet** | `:app` | ExoPlayer + native C++ Oboe/USB DAC DSP | `arm64-v8a`, `armeabi-v7a`, `x86_64`, Universal APK |
+| **Android TV** | `:tv` | Leanback Compose UI + native audio engine | Universal & per-ABI TV APKs |
+| **Wear OS** | `:wearos` | Standalone & Phone-synced watch companion | `OpenChordWear` APK (also bundled in Phone app) |
+| **Listen Together Server** | `backend/` | Go WebSocket clock-sync party server | Single Go binary / Render web service |
 
 <h1><a id="features"></a>Features</h1>
 
@@ -46,7 +57,8 @@ OpenChord combines **BitChord's** Hi-Res Android, Android TV, and Wear OS music 
 - **Automix [Beta]** — DJ-style transitions with beat-matching and tempo-stretching.
 - **Bit-perfect USB exclusive output** — sends lossless tracks to a USB DAC unchanged at each track's own sample rate and bit depth. Thanks to [Mornye](https://github.com/mornyeapp/Mornye) for the reference.
 - **Offline downloads** — save tracks with embedded metadata and synced lyrics.
-- **Local music library**, WebDAV & SMB support, Android TV app, and Wear OS companion.
+- **Local music library**, WebDAV & SMB support, native Windows/Linux Desktop app, Android TV app, and Wear OS companion.
+- **Desktop OS integrations** — embedded YouTube Music sign-in + PoToken minting, system tray controls, MPRIS2 (Linux), SMTC media keys (Windows), Discord Rich Presence, and global keyboard shortcuts (`Ctrl/Cmd+K`/`F`, `Space`).
 
 #### Connectivity & Accounts
 - **Sign in with your Google account** for personalized shelves and playlists.
@@ -126,12 +138,92 @@ Open **Settings → Appearance → Customise Studio** for the full Mochy-inspire
 
 <a href="https://github.com/hehewhy321-afk/openchord/releases" target="_blank" rel="noopener noreferrer"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/supported/android/cozy.svg" alt="Download for Android" height="55"/></a>
 
-Grab the latest signed **Phone**, **Android TV**, or **Wear OS** APK from the [Releases](https://github.com/hehewhy321-afk/openchord/releases) page. Sideloading requires enabling *"Install unknown apps"* for your browser or file manager.
-
-### Automated CI/CD & Auto-Release
-Every push and pull request runs unit tests (`shared`, `sharedUi`, `app`, `tv`) and builds dev APKs via GitHub Actions. Pushing a version tag (`v*.*.*`) or triggering **OpenChord Release** builds signed `OpenChord`, `OpenChordTV`, and `OpenChordWear` APKs, generates `SHA256SUMS.txt`, and publishes a GitHub Release automatically.
+Grab the latest installers, portable archives, or APKs from the [Releases](https://github.com/hehewhy321-afk/openchord/releases) page:
 
 </div>
+
+| Platform | Asset | Notes |
+| --- | --- | --- |
+| **Windows (`x64` Setup)** | `OpenChord-<tag>-windows-x64-setup.exe` | Standard Windows `.exe` installer (bundles JRE, JavaFX, and `mpv`) |
+| **Windows (`x64` MSI)** | `OpenChord-<tag>-windows-x64.msi` | Windows Installer package (bundles JRE, JavaFX, and `mpv`) |
+| **Windows (`x64` Portable)** | `OpenChord-<tag>-windows-x64-portable.zip` | Extract anywhere and run `OpenChord.exe` (`mpv` included) |
+| **Linux (`x86_64` AppImage)** | `OpenChord-<tag>-linux-x86_64.AppImage` | `chmod +x` and run; bundles `mpv` |
+| **Linux (Debian / Ubuntu)** | `openchord_<version>_amd64.deb` | Installs to `/opt/openchord` with system `mpv` dependency |
+| **Linux (Fedora / RHEL / openSUSE)** | `openchord-<version>-1.x86_64.rpm` | Installs to `/opt/openchord` with system `mpv` dependency |
+| **Linux (`x86_64` Portable)** | `OpenChord-<tag>-linux-x86_64.tar.gz` | Extract and launch `AppRun` / `OpenChord` (`mpv` included) |
+| **Android Phone / Tablet** | `OpenChord-<tag>_arm64-v8a.apk` / `OpenChord-<tag>.apk` | Enable *"Install unknown apps"* in Android settings to sideload |
+| **Android TV** | `OpenChordTV-<tag>.apk` | Leanback TV build |
+| **Wear OS** | `OpenChordWear-<tag>.apk` | Standalone or installed directly from the Phone app Settings |
+
+---
+
+<h1><a id="setup"></a>Setup &amp; Building from Source</h1>
+
+> **Note:** [settings.gradle.kts](settings.gradle.kts) automatically detects your Android SDK (`local.properties` or `ANDROID_HOME`). If no Android SDK is present, Gradle configures `:shared`, `:sharedUi`, and `:desktop` cleanly on their own.
+
+### Windows Desktop
+**Prerequisites:** **JDK 21** (e.g., Eclipse Temurin 21 or Android Studio JBR 21) and **7-Zip** (`7z.exe`) if staging the bundled `mpv` binary (or place `mpv.exe` on `PATH` / set it in **Settings**).
+
+1. *(Optional, recommended)* Download and SHA-256-verify the pinned `mpv` Windows binary into `desktop/build/mpv-stage/bin`:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\desktop\packaging\windows\stage-mpv.ps1
+   ```
+2. Run the Desktop app directly:
+   ```powershell
+   .\gradlew.bat :desktop:run
+   ```
+3. Run Desktop tests or build Windows distributables/installers (WiX Toolset required on `PATH` for `.exe`/`.msi`):
+   ```powershell
+   .\gradlew.bat :desktop:test :desktop:createReleaseDistributable :desktop:packageReleaseExe :desktop:packageReleaseMsi
+   ```
+
+### Linux Desktop
+**Prerequisites:** **JDK 21** (Temurin 21 or OpenJDK 21) and **`mpv`** on `PATH` (for runtime audio playback):
+
+```bash
+# Debian / Ubuntu
+sudo apt update && sudo apt install -y mpv openjdk-21-jdk
+
+# Fedora
+sudo dnf install -y mpv java-21-openjdk-devel
+
+# Arch Linux
+sudo pacman -S mpv jdk21-openjdk
+```
+
+1. Run the Desktop app directly:
+   ```bash
+   ./gradlew :desktop:run
+   ```
+2. Run Desktop tests and build distributables:
+   ```bash
+   ./gradlew :desktop:test :desktop:createReleaseDistributable
+   ```
+   To generate `.AppImage`, `.deb`, `.rpm`, and `.tar.gz` artifacts, run `./desktop/packaging/linux/build-linux-packages.sh` with `appimagetool` and `nfpm` on `PATH` (as done in `.github/workflows/release.yml`).
+
+### Android (Phone, Wear OS & Android TV)
+**Prerequisites:** **JDK 17 or 21**, **Android SDK** (`compileSdk = 36`, `minSdk = 26`), **CMake 3.22.1+**, and **Android NDK** (for native C++ audio DSP in `:app` / `:tv`). See [CONTRIBUTING.md](CONTRIBUTING.md) for full contributor guidelines.
+
+```bash
+# Build Phone, TV, and Wear debug APKs
+./gradlew :app:assembleDevDebug :tv:assembleDevDebug :wearos:assembleDevDebug
+
+# Run all Android & shared Kotlin/Compose unit tests
+./gradlew :shared:jvmTest :sharedUi:jvmTest :app:testDevDebugUnitTest :tv:testDevDebugUnitTest
+```
+
+### Listen Together Backend (Optional)
+Requires **Go 1.22+**. See [backend/README.md](backend/README.md) for deployment and synchronization details:
+
+```bash
+cd backend
+go run .
+go test -v ./...
+```
+
+### Automated CI/CD & Auto-Release
+- **Continuous Integration ([check.yml](.github/workflows/check.yml)):** Every push to `main` and pull request runs unit tests across `:shared`, `:sharedUi`, `:app`, and `:tv`, builds the Android dev APK, tests and builds `:desktop:createDistributable` on both `ubuntu-latest` and `windows-latest`, and runs Go backend build/vet/tests.
+- **Auto-Release ([release.yml](.github/workflows/release.yml)):** Pushing a version tag (`v*.*.*`) or triggering **OpenChord Release** manually runs the full test suite, builds signed `OpenChord`, `OpenChordTV`, and `OpenChordWear` APKs, builds Windows (`.exe` setup installer, `.msi` installer, portable `.zip` with bundled `mpv`) and Linux (`.AppImage`, `.deb`, `.rpm`, `.tar.gz`) packages, generates `SHA256SUMS.txt`, and publishes a GitHub Release automatically.
 
 ---
 

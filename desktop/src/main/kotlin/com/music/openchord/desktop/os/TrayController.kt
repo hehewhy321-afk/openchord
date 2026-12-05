@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.window.ApplicationScope
 import androidx.compose.ui.window.Tray
+import com.music.openchord.desktop.DesktopAppIcon
 import com.music.openchord.desktop.DesktopAppInfo
 import java.awt.Color
 import java.awt.GraphicsEnvironment
@@ -42,8 +43,9 @@ object TrayController {
     /** Returns the Play/Pause tray menu label for [isPlaying]. */
     fun playPauseLabel(isPlaying: Boolean): String = if (isPlaying) "Pause" else "Play"
 
-    /** Renders a programmatic 32x32 OpenChord badge icon for the OS system tray. */
+    /** Returns the 32x32 OpenChord icon for the OS system tray (from `Logo.png`, with fallback badge). */
     fun createTrayIconPainter(): Painter {
+        DesktopAppIcon.scaledTrayPainter(32)?.let { return it }
         val size = 32
         val image = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
         val g2 = image.createGraphics()

@@ -37,6 +37,7 @@ import com.music.openchord.desktop.os.PlatformMediaKeysBridge
 import com.music.openchord.desktop.os.TrayController
 import com.music.openchord.desktop.platform.DesktopAppUiHost
 import com.music.openchord.desktop.platform.DesktopDownloadsManager
+import com.music.openchord.desktop.platform.DesktopImageLoader
 import com.music.openchord.desktop.platform.DesktopLikesStore
 import com.music.openchord.desktop.platform.DesktopListeningStats
 import com.music.openchord.desktop.platform.DesktopPaths
@@ -51,6 +52,7 @@ fun main() {
     val authStore = DesktopAuthStore(dirs.configDir.resolve("auth.json"))
     authStore.applyToInnertube()
     DesktopStreamHooks.install(dirs = dirs, settings = settings)
+    DesktopImageLoader.install(cacheDir = dirs.cacheDir)
     LyricsTranslation.cacheDir = dirs.cacheDir.toFile()
 
     val likesStore = DesktopLikesStore(dirs.dataDir.resolve("likes.json"))
@@ -93,6 +95,7 @@ fun main() {
 
     application {
         val windowState = rememberWindowState(width = 1180.dp, height = 780.dp)
+        val windowIcon = remember { DesktopAppIcon.windowPainter() }
         val searchFocusRequester = remember { FocusRequester() }
         var searchFocusRequestCount by remember { mutableIntStateOf(0) }
         var isTextInputFocused by remember { mutableStateOf(false) }
@@ -152,6 +155,7 @@ fun main() {
             },
             state = windowState,
             title = DesktopAppInfo.APP_NAME,
+            icon = windowIcon,
             onPreviewKeyEvent = { event ->
                 if (event.type != KeyEventType.KeyDown) {
                     false
