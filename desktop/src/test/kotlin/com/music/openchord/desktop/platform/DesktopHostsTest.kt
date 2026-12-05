@@ -187,6 +187,9 @@ class DesktopHostsTest {
         override suspend fun observeProperty(id: Int, name: String) = Unit
 
         suspend fun emitEvent(event: MpvEvent) {
+            withTimeout(2_000) {
+                _events.subscriptionCount.first { it > 0 }
+            }
             _events.emit(event)
         }
 
