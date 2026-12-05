@@ -36,11 +36,13 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
@@ -117,12 +119,11 @@ import com.music.openchord.desktop.DesktopTab
 import com.music.openchord.desktop.DesktopViewModel
 import com.music.openchord.desktop.auth.DesktopAccountSession
 import com.music.openchord.desktop.auth.DesktopSignInDialog
-import javax.swing.JFileChooser
-import javax.swing.SwingUtilities
+import com.music.openchord.desktop.os.DesktopFilePicker
+import com.music.openchord.desktop.os.TrayController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
+import kotlinx.coroutines.withContext
 
 private val DesktopDarkColors = darkColorScheme(
     primary = Color.White,
@@ -178,6 +179,13 @@ fun DesktopShell(
     val localFolders by viewModel.localFolders.collectAsStateWithLifecycle()
     val localSongs by viewModel.localSongs.collectAsStateWithLifecycle()
     val localScanning by viewModel.localScanning.collectAsStateWithLifecycle()
+
+    val downloadedSongs by viewModel.downloadedSongs.collectAsStateWithLifecycle()
+    val downloadedIds by viewModel.downloadedIds.collectAsStateWithLifecycle()
+    val downloadProgress by viewModel.downloadProgress.collectAsStateWithLifecycle()
+    val likedSongs by viewModel.likedSongs.collectAsStateWithLifecycle()
+    val pendingLikesCount by viewModel.pendingLikesCount.collectAsStateWithLifecycle()
+    val downloadLikedSongs by viewModel.settings.downloadLikedSongs.collectAsStateWithLifecycle()
 
     val query by viewModel.query.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
@@ -302,6 +310,7 @@ fun DesktopShell(
                                     Triple(DesktopTab.EXPLORE, "Explore", BitChordIcons.TabExplore),
                                     Triple(DesktopTab.MIXES, "Mixes", BitChordIcons.TabRadio),
                                     Triple(DesktopTab.LIBRARY, "Library", BitChordIcons.TabLibrary),
+                                    Triple(DesktopTab.DOWNLOADS, "Downloads", BitChordIcons.Download),
                                     Triple(DesktopTab.SEARCH, "Search", BitChordIcons.TabSearch),
                                     Triple(DesktopTab.LOCAL, "Local", Icons.Rounded.Folder),
                                 )
@@ -331,6 +340,24 @@ fun DesktopShell(
                                 }
 
                                 Spacer(Modifier.weight(1f))
+
+                                NavigationRailItem(
+                                    selected = detailStack.isEmpty() && activeTab == DesktopTab.SETTINGS,
+                                    onClick = {
+                                        viewModel.clearDetail()
+                                        onTextInputFocusChanged(false)
+                                        viewModel.selectTab(DesktopTab.SETTINGS)
+                                    },
+                                    icon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Settings,
+                                            contentDescription = "Settings",
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    },
+                                    label = { Text("Settings") },
+                                    colors = railItemColors,
+                                )
 
                                 NavigationRailItem(
                                     selected = appearanceOpen,
@@ -490,6 +517,18 @@ fun DesktopShell(
                                                     add(
                                                         LibraryLink(
                                                             item = ShelfItem(
+                                                                title = "Downloads",
+                                                                subtitle = "",
+                                                                thumbnailUrl = null,
+                                                                videoId = null,
+                                                                browseId = DOWNLOADS_LINK_BROWSE_ID,
+                                                            ),
+                                                            icon = BitChordIcons.Download,
+                                                        ),
+                                                    )
+                                                    add(
+                                                        LibraryLink(
+                                                            item = ShelfItem(
                                                                 title = "Local Music",
                                                                 subtitle = "",
                                                                 thumbnailUrl = null,
@@ -506,10 +545,10 @@ fun DesktopShell(
                                                 state = libraryState,
                                                 listState = libraryListState,
                                                 onShelfItemClick = { item ->
-                                                    if (item.browseId == LOCAL_LINK_BROWSE_ID) {
-                                                        viewModel.selectTab(DesktopTab.LOCAL)
-                                                    } else {
-                                                        viewModel.openShelfItem(item)
+                                                    when (item.browseId) {
+                                                        LOCAL_LINK_BROWSE_ID -> viewModel.selectTab(DesktopTab.LOCAL)
+                                                        DOWNLOADS_LINK_BROWSE_ID -> viewModel.selectTab(DesktopTab.DOWNLOADS)
+                                                        else -> viewModel.openShelfItem(item)
                                                     }
                                                 },
                                                 onShelfItemLongPress = { item -> viewModel.openShelfItem(item) },
@@ -527,6 +566,31 @@ fun DesktopShell(
                                                 links = links,
                                                 deviceItems = emptyList(),
                                                 showTitle = false,
+                                            )
+                                        }
+
+                                        DesktopTab.DOWNLOADS -> {
+                                            DesktopDownloadsScreen(
+                                                songs = downloadedSongs,
+                                                likedSongs = likedSongs,
+                                                activeProgress = downloadProgress,
+                                                downloadLikedSongs = downloadLikedSongs,
+                                                pendingLikesCount = pendingLikesCount,
+                                                currentSong = currentSong,
+                                                isPlaying = playbackState.isPlaying,
+                                                likedOverrides = likedOverrides,
+                                                onToggleDownloadLikedSongs = viewModel::setDownloadLikedSongs,
+                                                onSyncLikedNow = viewModel::syncLikedSongs,
+                                                onRetryPendingSync = viewModel::retryPendingLikesSync,
+                                                onPlayAll = { list -> viewModel.playQueue(list, 0) },
+                                                onShuffleAll = { list ->
+                                                    if (list.isNotEmpty()) viewModel.playQueue(list.shuffled(), 0)
+                                                },
+                                                onPlayAt = { list, idx -> viewModel.playQueue(list, idx) },
+                                                onPlayNext = viewModel::enqueueNext,
+                                                onAddToQueue = viewModel::addToQueue,
+                                                onToggleLike = viewModel::toggleLike,
+                                                onDeleteDownload = viewModel::deleteDownload,
                                             )
                                         }
 
@@ -645,6 +709,31 @@ fun DesktopShell(
                                                 onTextInputFocusChanged = onTextInputFocusChanged,
                                             )
                                         }
+
+                                        DesktopTab.SETTINGS -> {
+                                            DesktopSettingsScreen(
+                                                settings = viewModel.settings,
+                                                downloadedCount = downloadedSongs.size,
+                                                pendingLikesCount = pendingLikesCount,
+                                                signedIn = signedIn,
+                                                traySupported = remember { TrayController.isSupported() },
+                                                onOpenAppearance = viewModel::openAppearance,
+                                                onOpenDownloads = { viewModel.selectTab(DesktopTab.DOWNLOADS) },
+                                                onToggleDownloadLikedSongs = viewModel::setDownloadLikedSongs,
+                                                onRetryPendingSync = viewModel::retryPendingLikesSync,
+                                                onEqualizerEnabledChange = viewModel::setEqualizerEnabled,
+                                                onEqualizerBandChange = viewModel::setEqualizerBand,
+                                                onEqualizerPresetSelect = viewModel::setEqualizerPreset,
+                                                onMinimizeToTrayChange = viewModel::setMinimizeToTray,
+                                                onAddLocalFolder = viewModel::addLocalFolder,
+                                                onRemoveLocalFolder = viewModel::removeLocalFolder,
+                                                onRescanLocalLibrary = viewModel::scanLocalLibrary,
+                                                onExportBackup = viewModel::exportBackup,
+                                                onImportBackup = viewModel::importBackup,
+                                                onShowMessage = viewModel::showMessage,
+                                                onTextInputFocusChanged = onTextInputFocusChanged,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -759,8 +848,20 @@ fun DesktopShell(
                 }
 
                 if (playerMenuOpen && playingSong != null) {
+                    val isDownloaded = playingSong.videoId in downloadedIds
+                    val isDeviceLocal = playingSong.localPath != null || playingSong.videoId.startsWith("local:")
                     DesktopNowPlayingMenuDialog(
                         song = playingSong,
+                        isDownloaded = isDownloaded,
+                        canDownload = !isDeviceLocal,
+                        onDownload = {
+                            playerMenuOpen = false
+                            if (isDownloaded) {
+                                viewModel.deleteDownload(playingSong.videoId)
+                            } else {
+                                viewModel.downloadSong(playingSong)
+                            }
+                        },
                         onOpenAppearance = {
                             playerMenuOpen = false
                             viewModel.openAppearance()
@@ -937,10 +1038,12 @@ private fun DesktopLocalScreen(
             }
             OutlinedButton(
                 onClick = {
-                    uiScope.launch(Dispatchers.Main) {
-                        val picked = pickLocalDirectory()
-                        if (!picked.isNullOrBlank()) {
-                            onAddFolder(picked)
+                    uiScope.launch {
+                        val picked = withContext(Dispatchers.IO) {
+                            DesktopFilePicker.pickDirectory("Choose Local Music Folder")
+                        }
+                        if (picked != null) {
+                            onAddFolder(picked.toAbsolutePath().toString())
                         }
                     }
                 },
@@ -1140,6 +1243,9 @@ private fun LocalTrackRow(
 @Composable
 private fun DesktopNowPlayingMenuDialog(
     song: Song,
+    isDownloaded: Boolean,
+    canDownload: Boolean,
+    onDownload: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenLyricsOffset: () -> Unit,
     onOpenArtist: () -> Unit,
@@ -1167,6 +1273,13 @@ private fun DesktopNowPlayingMenuDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (canDownload) {
+                    MenuDialogRow(
+                        label = if (isDownloaded) "Remove Download" else "Download Track",
+                        icon = if (isDownloaded) Icons.Rounded.Delete else BitChordIcons.Download,
+                        onClick = onDownload,
+                    )
+                }
                 MenuDialogRow("Appearance & Skins", Icons.Rounded.Palette, onOpenAppearance)
                 MenuDialogRow("Lyrics Timing Offset", Icons.AutoMirrored.Rounded.PlaylistAdd, onOpenLyricsOffset)
                 MenuDialogRow("Go to Artist", Icons.Rounded.AccountCircle, onOpenArtist)
@@ -1348,25 +1461,5 @@ private fun StatusBanner(
     }
 }
 
-private suspend fun pickLocalDirectory(): String? = suspendCancellableCoroutine { cont ->
-    runCatching {
-        SwingUtilities.invokeLater {
-            val result = runCatching {
-                val chooser = JFileChooser().apply {
-                    fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
-                    dialogTitle = "Choose Local Music Folder"
-                }
-                if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
-                    chooser.selectedFile?.absolutePath
-                } else {
-                    null
-                }
-            }.getOrNull()
-            if (cont.isActive) cont.resume(result)
-        }
-    }.onFailure {
-        if (cont.isActive) cont.resume(null)
-    }
-}
-
 private const val LOCAL_LINK_BROWSE_ID = "desktop:local"
+private const val DOWNLOADS_LINK_BROWSE_ID = "desktop:downloads"

@@ -27,6 +27,8 @@ import com.music.bitchord.data.settings.MixTransitionView
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.settings.SmartAnalysis
 import com.music.bitchord.data.settings.TransitionWindow
+import com.music.bitchord.playback.EqLayout
+import com.music.bitchord.playback.EqualizerPreset
 import com.music.bitchord.ui.player.AutoMixArtworkPreferences
 import com.music.bitchord.ui.player.MAX_LYRICS_OFFSET_MS
 import com.music.bitchord.ui.player.MIN_LYRICS_OFFSET_MS
@@ -358,6 +360,21 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     private val _localFolders = MutableStateFlow<List<String>>(emptyList())
     val localFolders: StateFlow<List<String>> = _localFolders.asStateFlow()
 
+    private val _equalizerEnabled = MutableStateFlow(false)
+    val equalizerEnabled: StateFlow<Boolean> = _equalizerEnabled.asStateFlow()
+
+    private val _equalizerBands = MutableStateFlow(EqualizerPreset.FLAT.bands)
+    val equalizerBands: StateFlow<List<Float>> = _equalizerBands.asStateFlow()
+
+    private val _equalizerPreset = MutableStateFlow(EqualizerPreset.FLAT)
+    val equalizerPreset: StateFlow<EqualizerPreset> = _equalizerPreset.asStateFlow()
+
+    private val _downloadLikedSongs = MutableStateFlow(false)
+    val downloadLikedSongs: StateFlow<Boolean> = _downloadLikedSongs.asStateFlow()
+
+    private val _minimizeToTray = MutableStateFlow(false)
+    val minimizeToTray: StateFlow<Boolean> = _minimizeToTray.asStateFlow()
+
     /** Effective stream quality ceiling for the current connection and override. */
     val effectiveAudioQuality: AudioQuality
         get() = ceilingFor(
@@ -508,6 +525,27 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     fun removeLocalFolder(path: String) {
         setLocalFolders(_localFolders.value - path)
     }
+
+    fun setEqualizerEnabled(value: Boolean) = updateBoolean(KEY_EQ_ENABLED, value, _equalizerEnabled)
+
+    fun setEqualizerBands(values: List<Float>) {
+        val clamped = clampEqualizerBands(values)
+        synchronized(lock) {
+            _equalizerBands.value = clamped
+            _equalizerPreset.value = EqualizerPreset.matching(clamped)
+            rawPrefs[KEY_EQ_BANDS] = StoredPrefValue(StoredPrefValue.STRING, clamped.joinToString(","))
+            persistLocked()
+        }
+    }
+
+    fun setEqualizerPreset(preset: EqualizerPreset) {
+        if (preset == EqualizerPreset.CUSTOM) return
+        setEqualizerBands(preset.bands)
+    }
+
+    fun setDownloadLikedSongs(value: Boolean) = updateBoolean(KEY_DOWNLOAD_LIKED_SONGS, value, _downloadLikedSongs)
+
+    fun setMinimizeToTray(value: Boolean) = updateBoolean(KEY_MINIMIZE_TO_TRAY, value, _minimizeToTray)
 
     fun setAnimatedCanvas(value: Boolean) = updateBoolean(KEY_ANIMATED_CANVAS, value, _animatedCanvas)
     fun setCanvasOverCellular(value: Boolean) = updateBoolean(KEY_CANVAS_OVER_CELLULAR, value, _canvasOverCellular)
@@ -794,6 +832,12 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         _localFolders.value = readString(KEY_LOCAL_FOLDERS)?.let { encoded ->
             runCatching { json.decodeFromString(stringListSerializer, encoded) }.getOrNull()
         }?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct() ?: emptyList()
+
+        _equalizerEnabled.value = readBool(KEY_EQ_ENABLED, false)
+        _equalizerBands.value = readEqualizerBands()
+        _equalizerPreset.value = EqualizerPreset.matching(_equalizerBands.value)
+        _downloadLikedSongs.value = readBool(KEY_DOWNLOAD_LIKED_SONGS, false)
+        _minimizeToTray.value = readBool(KEY_MINIMIZE_TO_TRAY, false)
     }
 
     private fun migrateLegacyQualityLocked() {
@@ -873,6 +917,24 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         val saved = stored.split(",").mapNotNull { name -> LyricsSource.entries.firstOrNull { it.name == name } }
         return LyricsSource.ordered(saved)
     }
+
+    private fun readEqualizerBands(): List<Float> {
+        val stored = readString(KEY_EQ_BANDS)
+            ?.split(",")
+            ?.mapNotNull { it.trim().toFloatOrNull() }
+            .orEmpty()
+        return clampEqualizerBands(stored)
+    }
+
+    private fun clampEqualizerBands(values: List<Float>): List<Float> =
+        List(EqLayout.MANUAL_COUNT) { index ->
+            val raw = values.getOrElse(index) { 0f }
+            if (raw.isFinite()) {
+                raw.coerceIn(-EqLayout.MANUAL_RANGE_DB, EqLayout.MANUAL_RANGE_DB)
+            } else {
+                0f
+            }
+        }
 
     private fun ceilingFor(
         wifi: AudioQuality,
@@ -963,12 +1025,16 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         const val KEY_LIBRARY_SORT = "library_sort"
         const val KEY_PINNED_PLAYLISTS = "pinned_playlists"
         const val KEY_HISTORY = "search_history"
+        const val KEY_DOWNLOAD_LIKED_SONGS = "download_liked_songs"
+        const val KEY_EQ_ENABLED = "equalizer_enabled"
+        const val KEY_EQ_BANDS = "equalizer_bands"
 
         // Desktop-specific keys:
         const val KEY_DESKTOP_VOLUME = "desktop_volume"
         const val KEY_MPV_PATH_OVERRIDE = "mpv_path_override"
         const val KEY_APP_LANGUAGE = "app_language"
         const val KEY_LOCAL_FOLDERS = "desktop_local_folders"
+        const val KEY_MINIMIZE_TO_TRAY = "desktop_minimize_to_tray"
 
         private val DEVICE_LOCAL = setOf(
             KEY_MPV_PATH_OVERRIDE,

@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
  */
 class DesktopAppUiHost(
     settings: DesktopSettingsStore,
-    private val downloadedIdsFlow: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
+    val downloadedIdsFlow: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
 ) : AppUiHost {
     override val swipeToPlayNext: StateFlow<Boolean> = settings.swipeToPlayNext
     override val pinnedPlaylists: StateFlow<List<String>> = settings.pinnedPlaylists

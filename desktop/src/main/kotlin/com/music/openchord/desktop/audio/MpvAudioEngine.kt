@@ -114,6 +114,9 @@ class MpvAudioEngine(
     @Volatile
     private var desiredAudioDevice: String? = null
 
+    @Volatile
+    private var desiredAudioFilter: String = ""
+
     private val _state = MutableStateFlow(PlaybackStateSnapshot())
     val state: StateFlow<PlaybackStateSnapshot> = _state.asStateFlow()
 
@@ -301,6 +304,20 @@ class MpvAudioEngine(
         }
     }
 
+    /** Applies the 7-band manual equalizer over IPC (`set_property af ...`). */
+    fun setEqualizer(enabled: Boolean, bandsDb: List<Float>) {
+        if (isShutdown.get()) return
+        val filterChain = MpvEqualizer.buildFilterChain(enabled, bandsDb)
+        desiredAudioFilter = filterChain
+        sendControlCommand { session ->
+            session.sendCommand(
+                JsonPrimitive("set_property"),
+                JsonPrimitive("af"),
+                JsonPrimitive(filterChain),
+            )
+        }
+    }
+
     /** Terminates IPC and supervised `mpv` process resources cleanly. */
     fun shutdown() {
         if (!isShutdown.compareAndSet(false, true)) return
@@ -369,6 +386,14 @@ class MpvAudioEngine(
                         JsonPrimitive("set_property"),
                         JsonPrimitive("audio-device"),
                         JsonPrimitive(deviceName),
+                    )
+                }
+                val initialFilter = desiredAudioFilter
+                if (initialFilter.isNotEmpty()) {
+                    session.sendCommand(
+                        JsonPrimitive("set_property"),
+                        JsonPrimitive("af"),
+                        JsonPrimitive(initialFilter),
                     )
                 }
             } catch (t: Throwable) {

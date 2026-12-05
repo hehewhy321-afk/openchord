@@ -19,13 +19,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.lyrics.LyricsTranslation
 import com.music.bitchord.ui.AppUi
 import com.music.bitchord.ui.player.PlayerBack
 import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.openchord.desktop.audio.MpvAudioEngine
 import com.music.openchord.desktop.auth.DesktopAuthStore
+import com.music.openchord.desktop.os.OpenChordTray
+import com.music.openchord.desktop.os.PlatformMediaKeysBridge
+import com.music.openchord.desktop.os.TrayController
 import com.music.openchord.desktop.platform.DesktopAppUiHost
+import com.music.openchord.desktop.platform.DesktopDownloadsManager
+import com.music.openchord.desktop.platform.DesktopLikesStore
+import com.music.openchord.desktop.platform.DesktopListeningStats
 import com.music.openchord.desktop.platform.DesktopPaths
 import com.music.openchord.desktop.platform.DesktopPlayerHost
 import com.music.openchord.desktop.platform.DesktopSettingsStore
@@ -40,6 +47,15 @@ fun main() {
     DesktopStreamHooks.install(dirs = dirs, settings = settings)
     LyricsTranslation.cacheDir = dirs.cacheDir.toFile()
 
+    val likesStore = DesktopLikesStore(dirs.dataDir.resolve("likes.json"))
+    val downloadsDir = dirs.dataDir.resolve("downloads")
+    val downloadsManager = DesktopDownloadsManager(
+        downloadsDir = downloadsDir,
+        indexFile = downloadsDir.resolve("index.json"),
+    )
+    val listeningStats = DesktopListeningStats(dirs.dataDir.resolve("listening"))
+    val mediaKeysBridge = PlatformMediaKeysBridge.create()
+
     val engine = MpvAudioEngine(
         dataDir = dirs.dataDir,
         overridePath = { settings.mpvPathOverride.value },
@@ -48,9 +64,18 @@ fun main() {
         settings = settings,
         engine = engine,
         authStore = authStore,
+        likesStore = likesStore,
+        downloadsManager = downloadsManager,
+        listeningStats = listeningStats,
+        mediaKeysBridge = mediaKeysBridge,
     )
 
-    AppUi.install(DesktopAppUiHost(settings = settings))
+    AppUi.install(
+        DesktopAppUiHost(
+            settings = settings,
+            downloadedIdsFlow = downloadsManager.downloadedIds,
+        ),
+    )
     PlayerPlatform.install(
         DesktopPlayerHost(
             settings = settings,
@@ -64,6 +89,11 @@ fun main() {
         val searchFocusRequester = remember { FocusRequester() }
         var searchFocusRequestCount by remember { mutableIntStateOf(0) }
         var isTextInputFocused by remember { mutableStateOf(false) }
+        var windowVisible by remember { mutableStateOf(true) }
+
+        val minimizeToTray by settings.minimizeToTray.collectAsStateWithLifecycle()
+        val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+        val currentSong by viewModel.currentSong.collectAsStateWithLifecycle()
 
         DisposableEffect(Unit) {
             onDispose {
@@ -78,8 +108,28 @@ fun main() {
             exitApplication()
         }
 
+        OpenChordTray(
+            isPlaying = playbackState.isPlaying,
+            currentTrackTitle = currentSong?.title,
+            onPlayPause = viewModel::togglePlayPause,
+            onNext = viewModel::next,
+            onPrevious = viewModel::previous,
+            onShowWindow = {
+                windowVisible = true
+                windowState.isMinimized = false
+            },
+            onQuit = shutdownAndExit,
+        )
+
         Window(
-            onCloseRequest = shutdownAndExit,
+            visible = windowVisible,
+            onCloseRequest = {
+                if (minimizeToTray && TrayController.isSupported()) {
+                    windowVisible = false
+                } else {
+                    shutdownAndExit()
+                }
+            },
             state = windowState,
             title = DesktopAppInfo.APP_NAME,
             onPreviewKeyEvent = { event ->

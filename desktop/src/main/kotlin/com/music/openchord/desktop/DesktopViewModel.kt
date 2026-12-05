@@ -26,6 +26,8 @@ import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.withoutRepeatsOf
+import com.music.bitchord.playback.EqLayout
+import com.music.bitchord.playback.EqualizerPreset
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.playback.QueueWindow
 import com.music.bitchord.ui.LyricsProviderState
@@ -38,7 +40,15 @@ import com.music.openchord.desktop.auth.hasRequiredYoutubeAuthCookies
 import com.music.openchord.desktop.auth.normalizeCookieHeader
 import com.music.openchord.desktop.media.DesktopLyricsController
 import com.music.openchord.desktop.media.LocalAudioScanner
+import com.music.openchord.desktop.os.MediaKeysBridge
+import com.music.openchord.desktop.os.MediaTransportCallbacks
+import com.music.openchord.desktop.platform.DesktopBackup
+import com.music.openchord.desktop.platform.DesktopBackupSummary
+import com.music.openchord.desktop.platform.DesktopDownloadsManager
+import com.music.openchord.desktop.platform.DesktopLikesStore
+import com.music.openchord.desktop.platform.DesktopListeningStats
 import com.music.openchord.desktop.platform.DesktopSettingsStore
+import com.music.openchord.desktop.platform.DownloadedTrackEntry
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
@@ -59,6 +69,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -71,8 +83,10 @@ enum class DesktopTab {
     EXPLORE,
     MIXES,
     LIBRARY,
+    DOWNLOADS,
     SEARCH,
     LOCAL,
+    SETTINGS,
 }
 
 /** Detail page entry pushed onto [DesktopViewModel.detailStack]. */
@@ -153,6 +167,14 @@ class DesktopViewModel(
     },
     private val scanLocalAudio: (List<Path>) -> List<Song> = LocalAudioScanner::scanFolders,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    val likesStore: DesktopLikesStore? = null,
+    val downloadsManager: DesktopDownloadsManager? = null,
+    val listeningStats: DesktopListeningStats? = null,
+    private val mediaKeysBridge: MediaKeysBridge? = null,
+    private val rateRemote: suspend (String, LikeStatus) -> Result<Unit> = { id, status ->
+        YtMusicRepository.rate(id, status)
+    },
+    private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
     private val ownedScope: CoroutineScope? =
         if (externalScope == null) CoroutineScope(SupervisorJob() + Dispatchers.Default) else null
@@ -299,6 +321,21 @@ class DesktopViewModel(
 
     val likedOverrides: StateFlow<Map<String, LikeStatus>> = LikeState.overrides
 
+    val downloadedEntries: StateFlow<Map<String, DownloadedTrackEntry>> =
+        downloadsManager?.entries ?: MutableStateFlow<Map<String, DownloadedTrackEntry>>(emptyMap()).asStateFlow()
+    val downloadedIds: StateFlow<Set<String>> =
+        downloadsManager?.downloadedIds ?: MutableStateFlow<Set<String>>(emptySet()).asStateFlow()
+    val downloadProgress: StateFlow<Map<String, Float>> =
+        downloadsManager?.activeProgress ?: MutableStateFlow<Map<String, Float>>(emptyMap()).asStateFlow()
+    val downloadedSongs: StateFlow<List<Song>> = downloadedEntries
+        .map { map -> map.values.sortedByDescending { it.addedAtMs }.map(DownloadedTrackEntry::toSong) }
+        .stateIn(scope, SharingStarted.Eagerly, downloadsManager?.downloadedSongs().orEmpty())
+    val likedSongs: StateFlow<List<Song>> =
+        likesStore?.likedSongs ?: MutableStateFlow<List<Song>>(emptyList()).asStateFlow()
+    val pendingLikesCount: StateFlow<Int> = (likesStore?.pendingSync ?: MutableStateFlow(emptyMap()))
+        .map { it.size }
+        .stateIn(scope, SharingStarted.Eagerly, likesStore?.pendingSync?.value?.size ?: 0)
+
     val lyrics: StateFlow<List<LyricLine>?> = lyricsController.lyrics
     val lyricsSource: StateFlow<LyricsSource?> = lyricsController.source
     val lyricsProviderStates: StateFlow<Map<LyricsSource, LyricsProviderState>> = lyricsController.providerStates
@@ -330,9 +367,60 @@ class DesktopViewModel(
     private val loadGeneration = AtomicLong(0L)
     private var trackLoadJob: Job? = null
 
+    private val statsLock = Any()
+    private var activeStatsSong: Song? = null
+    private var activePlayStartNano: Long? = null
+    private var accumulatedSongMs: Long = 0L
+    private var countedPlayForCurrentLoad: Boolean = false
+
+    private var lastMediaSongId: String? = null
+    private var lastMediaPlaying: Boolean? = null
+    private var lastMediaDurationMs: Long = -1L
+
     init {
         engine.setVolume(settings.desktopVolume.value)
+        engine.setSpeed(settings.playbackSpeed.value)
+        engine.setEqualizer(settings.equalizerEnabled.value, settings.equalizerBands.value)
         authStore?.applyToInnertube()
+        likesStore?.seedToLikeState(onlyPending = false)
+
+        mediaKeysBridge?.start(
+            MediaTransportCallbacks(
+                onPlay = { engine.setPlaying(true) },
+                onPause = { engine.setPlaying(false) },
+                onPlayPause = ::togglePlayPause,
+                onNext = ::next,
+                onPrevious = ::previous,
+                onStop = { engine.setPlaying(false) },
+                onSeekOffsetUs = { offsetUs ->
+                    seekToMs(engine.state.value.positionMs + offsetUs / 1_000L)
+                },
+            ),
+        )
+
+        scope.launch {
+            combine(settings.equalizerEnabled, settings.equalizerBands) { enabled, bands ->
+                enabled to bands
+            }
+                .drop(1)
+                .collect { (enabled, bands) ->
+                    engine.setEqualizer(enabled, bands)
+                }
+        }
+
+        scope.launch {
+            signedIn.collect { isSignedIn ->
+                if (isSignedIn) {
+                    flushPendingLikes()
+                }
+            }
+        }
+
+        scope.launch {
+            _currentSong.collect { song ->
+                publishMediaKeysMetadata(song, engine.state.value)
+            }
+        }
 
         scope.launch {
             engine.trackEnded.collect { endedGeneration ->
@@ -345,12 +433,24 @@ class DesktopViewModel(
         scope.launch {
             engine.state.collect { snap ->
                 playbackPosition.report(snap.positionMs, isPlaying = snap.isPlaying)
+                updateListeningStats(isPlaying = snap.isPlaying)
+                publishMediaKeysMetadata(_currentSong.value, snap)
+                mediaKeysBridge?.updatePosition(snap.positionMs.coerceAtLeast(0L) * 1_000L)
                 val err = snap.error
                 if (err != null && err != lastSeenEngineError) {
                     lastSeenEngineError = err
                     _errorBanner.value = err
                 } else if (err == null) {
                     lastSeenEngineError = null
+                }
+            }
+        }
+
+        if (settings.downloadLikedSongs.value && likesStore != null && downloadsManager != null) {
+            val initialLiked = likesStore.likedSongs.value
+            if (initialLiked.isNotEmpty()) {
+                scope.launch {
+                    downloadsManager.syncLikedSongs(initialLiked)
                 }
             }
         }
@@ -379,7 +479,11 @@ class DesktopViewModel(
                 loadLibraryPlaylists()
             }
             DesktopTab.LOCAL -> if (!localAttempted) scanLocalLibrary()
-            DesktopTab.HOME, DesktopTab.SEARCH -> Unit
+            DesktopTab.HOME,
+            DesktopTab.DOWNLOADS,
+            DesktopTab.SEARCH,
+            DesktopTab.SETTINGS,
+            -> Unit
         }
     }
 
@@ -450,6 +554,7 @@ class DesktopViewModel(
                 thumbnailUrl = null,
             )
             reloadAccountFeeds()
+            flushPendingLikes()
         }
     }
 
@@ -457,13 +562,16 @@ class DesktopViewModel(
         val store = authStore ?: return
         if (!store.switchAccount(accountId)) return
         store.applyToInnertube()
+        likesStore?.clearSyncedOnAccountChange()
         _account.value = null
         reloadAccountFeeds()
+        retryPendingLikesSync()
     }
 
     fun signOut() {
         authStore?.signOut()
         authStore?.applyToInnertube()
+        likesStore?.clearSyncedOnAccountChange()
         _account.value = null
         mixesAttempted = false
         libraryAttempted = false
@@ -1380,6 +1488,7 @@ class DesktopViewModel(
     }
 
     fun clearQueue() {
+        flushListeningSegment(forceCountPlay = false, resetTrack = true)
         trackLoadJob?.cancel()
         loadGeneration.incrementAndGet()
         synchronized(queueLock) {
@@ -1473,17 +1582,151 @@ class DesktopViewModel(
         lyricsController.selectProvider(source)
     }
 
-    fun isLiked(videoId: String): Boolean =
-        LikeState.overrides.value[videoId] == LikeStatus.LIKE
+    fun isLiked(videoId: String): Boolean {
+        val effective = LikeState.overrides.value[videoId] ?: likesStore?.localRatingOf(videoId)
+        return effective == LikeStatus.LIKE
+    }
 
-    fun toggleLike(song: Song) = toggleLike(song.videoId)
+    fun toggleLike(song: Song) {
+        if (song.videoId.isBlank()) return
+        val nextStatus = if (isLiked(song.videoId)) LikeStatus.INDIFFERENT else LikeStatus.LIKE
+        if (likesStore != null) {
+            likesStore.recordRating(song.videoId, nextStatus, song = song, queueForAccountSync = true)
+            scope.launch {
+                flushPendingLikes()
+            }
+            if (nextStatus == LikeStatus.LIKE && settings.downloadLikedSongs.value) {
+                syncLikedSongs()
+            }
+        } else {
+            LikeState.set(song.videoId, nextStatus)
+        }
+    }
 
     fun toggleLike(videoId: String) {
+        if (videoId.isBlank()) return
+        val matched = findSongByVideoId(videoId)
+        if (matched != null) {
+            toggleLike(matched)
+            return
+        }
         val nextStatus = if (isLiked(videoId)) LikeStatus.INDIFFERENT else LikeStatus.LIKE
-        LikeState.set(videoId, nextStatus)
+        if (likesStore != null) {
+            likesStore.recordRating(videoId, nextStatus, song = null, queueForAccountSync = true)
+            scope.launch {
+                flushPendingLikes()
+            }
+        } else {
+            LikeState.set(videoId, nextStatus)
+        }
+    }
+
+    fun retryPendingLikesSync() {
+        scope.launch {
+            flushPendingLikes()
+        }
+    }
+
+    fun downloadSong(song: Song) {
+        val mgr = downloadsManager ?: return
+        scope.launch {
+            mgr.downloadSong(song).fold(
+                onSuccess = { showMessage("Downloaded \"${song.title}\"") },
+                onFailure = { err -> showMessage(err.message ?: "Failed to download \"${song.title}\"") },
+            )
+        }
+    }
+
+    fun deleteDownload(videoId: String) {
+        downloadsManager?.deleteDownload(videoId)
+    }
+
+    fun setDownloadLikedSongs(enabled: Boolean) {
+        settings.setDownloadLikedSongs(enabled)
+        if (enabled) {
+            syncLikedSongs()
+        }
+    }
+
+    fun syncLikedSongs() {
+        val mgr = downloadsManager ?: return
+        val liked = likesStore?.likedSongs?.value.orEmpty()
+        if (liked.isEmpty()) return
+        scope.launch {
+            mgr.syncLikedSongs(liked)
+        }
+    }
+
+    fun setEqualizerEnabled(enabled: Boolean) {
+        settings.setEqualizerEnabled(enabled)
+        engine.setEqualizer(enabled, settings.equalizerBands.value)
+    }
+
+    fun setEqualizerBand(index: Int, db: Float) {
+        if (index !in 0 until EqLayout.MANUAL_COUNT) return
+        val updated = MutableList(EqLayout.MANUAL_COUNT) { idx ->
+            settings.equalizerBands.value.getOrElse(idx) { 0f }
+        }
+        updated[index] = db
+        settings.setEqualizerBands(updated)
+        engine.setEqualizer(settings.equalizerEnabled.value, settings.equalizerBands.value)
+    }
+
+    fun setEqualizerBands(bandsDb: List<Float>) {
+        settings.setEqualizerBands(bandsDb)
+        engine.setEqualizer(settings.equalizerEnabled.value, settings.equalizerBands.value)
+    }
+
+    fun setEqualizerPreset(preset: EqualizerPreset) {
+        settings.setEqualizerPreset(preset)
+        engine.setEqualizer(settings.equalizerEnabled.value, settings.equalizerBands.value)
+    }
+
+    fun setMinimizeToTray(enabled: Boolean) {
+        settings.setMinimizeToTray(enabled)
+    }
+
+    fun exportBackup(destination: Path): Result<Int> {
+        val stats = listeningStats ?: return Result.failure(IllegalStateException("Listening stats unavailable"))
+        return runCatching {
+            DesktopBackup.exportTo(destination, settings, stats)
+        }
+    }
+
+    fun importBackup(source: Path): Result<DesktopBackupSummary> {
+        val stats = listeningStats ?: return Result.failure(IllegalStateException("Listening stats unavailable"))
+        return runCatching {
+            DesktopBackup.importFrom(source, settings, stats)
+        }.onSuccess {
+            engine.setVolume(settings.desktopVolume.value)
+            engine.setSpeed(settings.playbackSpeed.value)
+            engine.setEqualizer(settings.equalizerEnabled.value, settings.equalizerBands.value)
+            if (settings.localFolders.value.isNotEmpty()) {
+                scanLocalLibrary()
+            }
+            if (settings.downloadLikedSongs.value) {
+                syncLikedSongs()
+            }
+        }
+    }
+
+    private suspend fun flushPendingLikes() {
+        likesStore?.flushPending(
+            canSyncRemote = { signedIn.value },
+            rateRemote = rateRemote,
+        )
+    }
+
+    private fun findSongByVideoId(videoId: String): Song? {
+        _currentSong.value?.takeIf { it.videoId == videoId }?.let { return it }
+        _queue.value.firstOrNull { it.videoId == videoId }?.let { return it }
+        _localSongs.value.firstOrNull { it.videoId == videoId }?.let { return it }
+        likesStore?.likedSongs?.value?.firstOrNull { it.videoId == videoId }?.let { return it }
+        return downloadsManager?.entries?.value?.get(videoId)?.toSong()
     }
 
     private fun handleTrackEnded() {
+        flushListeningSegment(forceCountPlay = true, resetTrack = true)
         val repeatMode = settings.repeatMode.value
         if (repeatMode == RepeatModes.ONE) {
             _currentSong.value?.let(::startLoadingSong)
@@ -1508,13 +1751,26 @@ class DesktopViewModel(
     }
 
     private fun startLoadingSong(song: Song) {
+        flushListeningSegment(forceCountPlay = false, resetTrack = true)
+        synchronized(statsLock) {
+            activeStatsSong = song
+            accumulatedSongMs = 0L
+            countedPlayForCurrentLoad = false
+        }
         val generation = loadGeneration.incrementAndGet()
         trackLoadJob?.cancel()
         _errorBanner.value = null
         lyricsController.loadForSong(song)
         trackLoadJob = scope.launch {
             try {
-                val resolved = resolveStream(song)
+                val offlineUri = withContext(ioDispatcher) {
+                    downloadsManager?.localFileUriFor(song.videoId)
+                }
+                val resolved = if (offlineUri != null) {
+                    ResolvedStream(url = offlineUri)
+                } else {
+                    resolveStream(song)
+                }
                 if (generation != loadGeneration.get()) return@launch
                 engine.loadTrack(
                     generation = generation,
@@ -1533,7 +1789,92 @@ class DesktopViewModel(
         }
     }
 
+    private fun updateListeningStats(isPlaying: Boolean) {
+        val song = _currentSong.value
+        if (isPlaying && song != null) {
+            synchronized(statsLock) {
+                if (activeStatsSong?.videoId != song.videoId) {
+                    flushLocked(forceCountPlay = false, resetTrack = true)
+                    activeStatsSong = song
+                }
+                if (activePlayStartNano == null) {
+                    activePlayStartNano = System.nanoTime()
+                }
+            }
+        } else {
+            flushListeningSegment(forceCountPlay = false, resetTrack = false)
+        }
+    }
+
+    private fun flushListeningSegment(forceCountPlay: Boolean, resetTrack: Boolean) {
+        synchronized(statsLock) {
+            flushLocked(forceCountPlay = forceCountPlay, resetTrack = resetTrack)
+        }
+    }
+
+    private fun flushLocked(forceCountPlay: Boolean, resetTrack: Boolean) {
+        val song = activeStatsSong
+        val startNano = activePlayStartNano
+        val elapsedMs = if (startNano != null) {
+            ((System.nanoTime() - startNano) / 1_000_000L).coerceIn(0L, MAX_SEGMENT_MS)
+        } else {
+            0L
+        }
+        activePlayStartNano = null
+
+        if (song != null) {
+            accumulatedSongMs += elapsedMs
+            val shouldCountPlay = !countedPlayForCurrentLoad && (
+                accumulatedSongMs >= PLAY_COUNT_THRESHOLD_MS ||
+                    (forceCountPlay && accumulatedSongMs >= MIN_EOF_PLAY_MS)
+                )
+            if (shouldCountPlay) {
+                countedPlayForCurrentLoad = true
+            }
+            if (elapsedMs > 0L || shouldCountPlay) {
+                listeningStats?.recordPlay(
+                    song = song,
+                    playedMs = elapsedMs,
+                    countsAsPlay = shouldCountPlay,
+                    timestampMs = clockMs(),
+                )
+            }
+        }
+
+        if (resetTrack) {
+            activeStatsSong = null
+            accumulatedSongMs = 0L
+            countedPlayForCurrentLoad = false
+        }
+    }
+
+    private fun publishMediaKeysMetadata(song: Song?, snap: PlaybackStateSnapshot) {
+        val bridge = mediaKeysBridge ?: return
+        if (song == null) return
+        val durationMs = snap.durationMs.coerceAtLeast(0L)
+        if (
+            lastMediaSongId == song.videoId &&
+            lastMediaPlaying == snap.isPlaying &&
+            lastMediaDurationMs == durationMs
+        ) {
+            return
+        }
+        lastMediaSongId = song.videoId
+        lastMediaPlaying = snap.isPlaying
+        lastMediaDurationMs = durationMs
+        bridge.updateNowPlaying(
+            title = song.title,
+            artist = song.artist,
+            album = song.albumName,
+            artUrl = song.thumbnailUrl,
+            trackId = song.videoId,
+            durationUs = durationMs * 1_000L,
+            isPlaying = snap.isPlaying,
+        )
+    }
+
     fun close() {
+        flushListeningSegment(forceCountPlay = false, resetTrack = true)
         trackLoadJob?.cancel()
         homeLoadJob?.cancel()
         exploreLoadJob?.cancel()
@@ -1545,6 +1886,7 @@ class DesktopViewModel(
         suggestJob?.cancel()
         searchJob?.cancel()
         lyricsController.close()
+        runCatching { mediaKeysBridge?.close() }
         ownedScope?.cancel()
     }
 
@@ -1566,6 +1908,9 @@ class DesktopViewModel(
     private companion object {
         const val DEFAULT_SEARCH_DEBOUNCE_MS = 220L
         const val PREVIOUS_RESTART_THRESHOLD_MS = 3_000L
+        const val PLAY_COUNT_THRESHOLD_MS = 30_000L
+        const val MIN_EOF_PLAY_MS = 5_000L
+        const val MAX_SEGMENT_MS = 3_600_000L
 
         suspend fun defaultStreamResolver(song: Song): ResolvedStream {
             val local = song.localPath ?: song.localUri
