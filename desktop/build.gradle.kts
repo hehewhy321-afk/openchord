@@ -112,7 +112,6 @@ compose.desktop {
             }
 
             linux {
-                packageName = "openchord"
                 iconFile.set(file("packaging/linux/openchord.png"))
             }
         }
