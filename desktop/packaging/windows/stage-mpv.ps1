@@ -1,11 +1,14 @@
 [CmdletBinding()]
 param(
-    [string]$TargetDir = (Join-Path $PSScriptRoot "..\..\build\mpv-stage"),
+    [string]$TargetDir = "",
     [string]$ArchiveUrl = "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261204/mpv-x86_64-20261204-git-97f1d50712.7z",
     [string]$ExpectedSha256 = "6c80424a11a5efd1f08b2a444af4111eec2d480ee5eef0992c2103d5058a9325"
 )
 
 $ErrorActionPreference = "Stop"
+if ([string]::IsNullOrWhiteSpace($TargetDir)) {
+    $TargetDir = Join-Path $PSScriptRoot "..\..\build\mpv-stage"
+}
 
 function Resolve-SevenZip {
     $cmd = Get-Command 7z -ErrorAction SilentlyContinue

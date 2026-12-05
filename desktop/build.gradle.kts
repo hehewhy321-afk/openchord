@@ -35,6 +35,18 @@ val generateDesktopVersionResource by tasks.registering {
     }
 }
 
+val syncMpvAppResources by tasks.registering(Sync::class) {
+    val mpvBin = layout.buildDirectory.dir("mpv-stage/bin")
+    from(mpvBin) {
+        include("*.exe", "*.dll", "*.com")
+    }
+    into(layout.buildDirectory.dir("app-resources/windows/bin"))
+}
+
+tasks.matching { it.name == "prepareAppResources" }.configureEach {
+    dependsOn(syncMpvAppResources)
+}
+
 sourceSets.main {
     resources.srcDir(generateDesktopVersionResource)
 }
@@ -52,6 +64,8 @@ dependencies {
     implementation(project(":sharedUi"))
 
     implementation(compose.desktop.currentOs.substringBeforeLast(':') + ":$CMP_DESKTOP")
+    // Match CMP 1.10.3's Material3 (sharedUi pins 1.7.3 for Android compat, which crashes against foundation-layout 1.10.3).
+    implementation("org.jetbrains.compose.material3:material3:1.9.0")
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
     implementation("com.github.hypfvieh:dbus-java-core:5.2.0")
@@ -76,6 +90,7 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm)
+            appResourcesRootDir.set(layout.buildDirectory.dir("app-resources"))
             packageName = "OpenChord"
             packageVersion = appVersionName
             description = "OpenChord Desktop Music Player"

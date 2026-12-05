@@ -283,9 +283,11 @@ jobs:
           $appDest = Join-Path $stageRoot "OpenChord"
           New-Item -ItemType Directory -Force -Path $appDest | Out-Null
           Copy-Item -Path "desktop/build/compose/binaries/main-release/app/OpenChord/*" -Destination $appDest -Recurse -Force
-          $binDest = Join-Path $appDest "bin"
-          New-Item -ItemType Directory -Force -Path $binDest | Out-Null
-          Copy-Item -Path "desktop/build/mpv-stage/bin/*" -Destination $binDest -Recurse -Force
+          if (-not (Test-Path (Join-Path $appDest "app\resources\bin\mpv.exe"))) {
+            $binDest = Join-Path $appDest "bin"
+            New-Item -ItemType Directory -Force -Path $binDest | Out-Null
+            Copy-Item -Path "desktop/build/mpv-stage/bin/*" -Destination $binDest -Recurse -Force
+          }
 
           $zipPath = "release-assets/OpenChord-$env:TAG-windows-x64-portable.zip"
           if (Test-Path $zipPath) { Remove-Item -Force $zipPath }

@@ -1,11 +1,18 @@
 package com.music.openchord.desktop
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -19,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.lyrics.LyricsTranslation
 import com.music.bitchord.ui.AppUi
 import com.music.bitchord.ui.player.PlayerBack
@@ -92,12 +98,25 @@ fun main() {
         var isTextInputFocused by remember { mutableStateOf(false) }
         var windowVisible by remember { mutableStateOf(true) }
 
-        val minimizeToTray by settings.minimizeToTray.collectAsStateWithLifecycle()
-        val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
-        val currentSong by viewModel.currentSong.collectAsStateWithLifecycle()
+        val minimizeToTray by settings.minimizeToTray.collectAsState()
+        val playbackState by viewModel.playbackState.collectAsState()
+        val currentSong by viewModel.currentSong.collectAsState()
 
+        val desktopLifecycleOwner = remember {
+            object : LifecycleOwner {
+                val registry = LifecycleRegistry(this).apply {
+                    currentState = Lifecycle.State.CREATED
+                }
+                override val lifecycle: Lifecycle get() = registry
+            }
+        }
+        LaunchedEffect(windowVisible, windowState.isMinimized) {
+            desktopLifecycleOwner.registry.currentState =
+                if (windowVisible && !windowState.isMinimized) Lifecycle.State.RESUMED else Lifecycle.State.STARTED
+        }
         DisposableEffect(Unit) {
             onDispose {
+                desktopLifecycleOwner.registry.currentState = Lifecycle.State.DESTROYED
                 viewModel.close()
                 engine.shutdown()
             }
@@ -181,18 +200,20 @@ fun main() {
                 }
             },
         ) {
-            val focusManager = LocalFocusManager.current
-            DesktopShell(
-                viewModel = viewModel,
-                searchFocusRequester = searchFocusRequester,
-                searchFocusRequestCount = searchFocusRequestCount,
-                onTextInputFocusChanged = { focused ->
-                    isTextInputFocused = focused
-                    if (!focused && viewModel.activeTab.value == DesktopTab.HOME) {
-                        focusManager.clearFocus(force = true)
-                    }
-                },
-            )
+            CompositionLocalProvider(LocalLifecycleOwner provides desktopLifecycleOwner) {
+                val focusManager = LocalFocusManager.current
+                DesktopShell(
+                    viewModel = viewModel,
+                    searchFocusRequester = searchFocusRequester,
+                    searchFocusRequestCount = searchFocusRequestCount,
+                    onTextInputFocusChanged = { focused ->
+                        isTextInputFocused = focused
+                        if (!focused && viewModel.activeTab.value == DesktopTab.HOME) {
+                            focusManager.clearFocus(force = true)
+                        }
+                    },
+                )
+            }
         }
     }
 }
