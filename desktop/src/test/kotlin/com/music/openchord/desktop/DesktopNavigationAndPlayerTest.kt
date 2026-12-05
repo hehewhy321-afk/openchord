@@ -472,8 +472,10 @@ class DesktopNavigationAndPlayerTest {
         assertEquals(LyricsWordAnimation.SPRING_BUMP, mapDesktopLyricsPresetToWordAnimation(DesktopLyricsPreset.SPRING_BUMP))
         assertEquals(LyricsWordAnimation.KINETIC_WAVE, mapDesktopLyricsPresetToWordAnimation(DesktopLyricsPreset.KINETIC_WAVE))
         assertEquals(LyricsWordAnimation.KARAOKE_POP, mapDesktopLyricsPresetToWordAnimation(DesktopLyricsPreset.KARAOKE_POP))
+        assertEquals(LyricsWordAnimation.KARAOKE_POP, mapDesktopLyricsPresetToWordAnimation(DesktopLyricsPreset.WORD_BY_WORD))
         assertEquals(LyricsWordAnimation.GLASS_FLOAT, mapDesktopLyricsPresetToWordAnimation(DesktopLyricsPreset.GLASS_FLOAT))
-        assertEquals(LyricsWordAnimation.DEFAULT, mapDesktopLyricsPresetToWordAnimation(DesktopLyricsPreset.AUTO))
+        assertEquals(LyricsWordAnimation.SPRING_BUMP, mapDesktopLyricsPresetToWordAnimation(DesktopLyricsPreset.AUTO))
+        assertEquals(LyricsWordAnimation.DEFAULT, mapDesktopLyricsPresetToWordAnimation(DesktopLyricsPreset.PLAIN))
 
         val recents = HomeShelf(YtMusicRepository.RECENT_TITLE, listOf(ShelfItem("Recent", "Art", null, "r1", null)))
         val videos = HomeShelf(

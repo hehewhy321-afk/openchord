@@ -2,6 +2,7 @@ package com.music.openchord.desktop
 
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.innertube.InnerTubeXResolver
 import com.music.bitchord.data.innertube.Innertube
 import com.music.bitchord.data.innertube.InnertubeParser
 import com.music.bitchord.data.innertube.StreamResolver
@@ -56,6 +57,7 @@ import com.music.openchord.desktop.platform.DesktopLikesStore
 import com.music.openchord.desktop.platform.DesktopListenTogetherClient
 import com.music.openchord.desktop.platform.DesktopListeningStats
 import com.music.openchord.desktop.platform.DesktopPaths
+import com.music.openchord.desktop.platform.DesktopReplaySnapshot
 import com.music.openchord.desktop.platform.DesktopSettingsStore
 import com.music.openchord.desktop.platform.DesktopUpdateInfo
 import com.music.openchord.desktop.platform.DesktopUpdater
@@ -63,6 +65,7 @@ import com.music.openchord.desktop.platform.DownloadedTrackEntry
 import com.music.openchord.desktop.platform.ListenTogetherConnectionState
 import java.io.Closeable
 import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.sin
 import kotlinx.coroutines.CancellationException
@@ -101,6 +104,7 @@ enum class DesktopTab {
     EXPLORE,
     MIXES,
     LIBRARY,
+    REPLAY,
     DOWNLOADS,
     SEARCH,
     LOCAL,
@@ -237,6 +241,7 @@ class DesktopViewModel(
     private val resolveVideoVersion: suspend (Song) -> Song? = { YtMusicRepository.resolveVideo(it) },
     private val resolveVideoStream: suspend (String) -> DesktopVideoStream? =
         MpvVideoController.Companion::defaultVideoStreamResolver,
+    private val deferredStartupDelayMs: Long = 0L,
 ) {
     interface DiscordPresenceBridge : Closeable {
         fun updatePresence(song: Song?, isPlaying: Boolean, positionMs: Long, durationMs: Long)
@@ -261,6 +266,7 @@ class DesktopViewModel(
     private val ownedScope: CoroutineScope? =
         if (externalScope == null) CoroutineScope(SupervisorJob() + Dispatchers.Default) else null
     private val scope: CoroutineScope = externalScope ?: ownedScope!!
+    private val closed = AtomicBoolean(false)
 
     val videoController: MpvVideoController = MpvVideoController(
         dataDir = DesktopPaths.current().dataDir,
@@ -482,6 +488,8 @@ class DesktopViewModel(
         .stateIn(scope, SharingStarted.Eagerly, downloadsManager?.downloadedSongs().orEmpty())
     val likedSongs: StateFlow<List<Song>> =
         likesStore?.likedSongs ?: MutableStateFlow<List<Song>>(emptyList()).asStateFlow()
+    val replaySnapshot: StateFlow<DesktopReplaySnapshot> =
+        listeningStats?.snapshot ?: MutableStateFlow(DesktopReplaySnapshot()).asStateFlow()
     val pendingLikesCount: StateFlow<Int> = (likesStore?.pendingSync ?: MutableStateFlow(emptyMap()))
         .map { it.size }
         .stateIn(scope, SharingStarted.Eagerly, likesStore?.pendingSync?.value?.size ?: 0)
@@ -557,19 +565,55 @@ class DesktopViewModel(
         authStore?.applyToInnertube()
         likesStore?.seedToLikeState(onlyPending = false)
 
-        mediaKeysBridge?.start(
-            MediaTransportCallbacks(
-                onPlay = { engine.setPlaying(true) },
-                onPause = { engine.setPlaying(false) },
-                onPlayPause = ::togglePlayPause,
-                onNext = ::next,
-                onPrevious = ::previous,
-                onStop = { engine.setPlaying(false) },
-                onSeekOffsetUs = { offsetUs ->
-                    seekToMs(engine.state.value.positionMs + offsetUs / 1_000L)
-                },
-            ),
-        )
+        if (autoLoadHome) {
+            loadHome()
+        }
+
+        val runSecondaryStartup: () -> Unit = {
+            mediaKeysBridge?.start(
+                MediaTransportCallbacks(
+                    onPlay = { engine.setPlaying(true) },
+                    onPause = { engine.setPlaying(false) },
+                    onPlayPause = ::togglePlayPause,
+                    onNext = ::next,
+                    onPrevious = ::previous,
+                    onStop = { engine.setPlaying(false) },
+                    onSeekOffsetUs = { offsetUs ->
+                        seekToMs(engine.state.value.positionMs + offsetUs / 1_000L)
+                    },
+                ),
+            )
+            if (settings.downloadLikedSongs.value && likesStore != null && downloadsManager != null) {
+                val initialLiked = likesStore.likedSongs.value
+                if (initialLiked.isNotEmpty()) {
+                    scope.launch {
+                        downloadsManager.syncLikedSongs(initialLiked)
+                    }
+                }
+            }
+            if (autoLoadHome) {
+                if (authStore?.signedIn?.value == true) {
+                    refreshAccount()
+                    loadLibraryPlaylists()
+                }
+                if (settings.localFolders.value.isNotEmpty()) {
+                    scanLocalLibrary()
+                }
+            }
+            if (checkUpdatesOnStartup) {
+                checkForUpdates(userInitiated = false)
+            }
+        }
+        if (deferredStartupDelayMs > 0L) {
+            scope.launch(ioDispatcher) {
+                delay(deferredStartupDelayMs)
+                if (!closed.get()) {
+                    runSecondaryStartup()
+                }
+            }
+        } else {
+            runSecondaryStartup()
+        }
 
         scope.launch {
             combine(settings.equalizerEnabled, settings.equalizerBands) { enabled, bands ->
@@ -644,30 +688,6 @@ class DesktopViewModel(
                 mediaKeysBridge?.updatePosition(snap.positionMs.coerceAtLeast(0L) * 1_000L)
             }
         }
-
-        if (settings.downloadLikedSongs.value && likesStore != null && downloadsManager != null) {
-            val initialLiked = likesStore.likedSongs.value
-            if (initialLiked.isNotEmpty()) {
-                scope.launch {
-                    downloadsManager.syncLikedSongs(initialLiked)
-                }
-            }
-        }
-
-        if (autoLoadHome) {
-            loadHome()
-            if (authStore?.signedIn?.value == true) {
-                refreshAccount()
-                loadLibraryPlaylists()
-            }
-            if (settings.localFolders.value.isNotEmpty()) {
-                scanLocalLibrary()
-            }
-        }
-
-        if (checkUpdatesOnStartup) {
-            checkForUpdates(userInitiated = false)
-        }
     }
 
     // ── Navigation & Dialog Controls ─────────────────────────────────────────
@@ -691,6 +711,7 @@ class DesktopViewModel(
                 }
             }
             DesktopTab.HOME,
+            DesktopTab.REPLAY,
             DesktopTab.DOWNLOADS,
             DesktopTab.SEARCH,
             DesktopTab.SETTINGS,
@@ -770,26 +791,40 @@ class DesktopViewModel(
 
     // ── Auth & Account ───────────────────────────────────────────────────────
 
-    fun completeSignIn(rawCookie: String) {
+    fun completeSignIn(
+        rawCookie: String,
+        pageId: String? = null,
+        dataSyncId: String? = null,
+        authUser: String? = null,
+    ) {
         val normalized = normalizeCookieHeader(rawCookie)
         if (!hasRequiredYoutubeAuthCookies(normalized)) {
             showMessage("Cookie must include a valid SAPISID or __Secure-3PAPISID value")
             return
         }
 
-        Innertube.selectChannel(null, null, null)
         Innertube.cookie = normalized
+        Innertube.selectChannel(
+            pageId = pageId,
+            dataSyncId = dataSyncId,
+            authUser = authUser,
+        )
+        runCatching { InnerTubeXResolver.onSessionChanged() }
         _signInOpen.value = false
 
         scope.launch {
             val fetchedAccount = fetchAccount().getOrNull()
-            val accountId = fetchedAccount?.email?.trim()?.takeIf { it.isNotEmpty() }
+            val accountId = pageId?.trim()?.takeIf { it.isNotEmpty() }
+                ?: fetchedAccount?.email?.trim()?.takeIf { it.isNotEmpty() }
                 ?: "ytm-${normalized.hashCode().toUInt()}"
             val session = DesktopAccountSession(
                 accountId = accountId,
                 name = fetchedAccount?.name?.takeIf { it.isNotBlank() } ?: "YouTube Music",
                 email = fetchedAccount?.email?.takeIf { it.isNotBlank() },
                 cookie = normalized,
+                pageId = pageId,
+                dataSyncId = dataSyncId,
+                authUser = authUser,
             )
             authStore?.saveAndActivate(session)
             authStore?.applyToInnertube()
@@ -798,6 +833,7 @@ class DesktopViewModel(
                 email = session.email.orEmpty(),
                 thumbnailUrl = null,
             )
+            showMessage("Signed in as ${session.name}")
             reloadAccountFeeds()
             flushPendingLikes()
         }
@@ -807,6 +843,7 @@ class DesktopViewModel(
         val store = authStore ?: return
         if (!store.switchAccount(accountId)) return
         store.applyToInnertube()
+        runCatching { InnerTubeXResolver.onSessionChanged() }
         likesStore?.clearSyncedOnAccountChange()
         _account.value = null
         reloadAccountFeeds()
@@ -816,6 +853,7 @@ class DesktopViewModel(
     fun signOut() {
         authStore?.signOut()
         authStore?.applyToInnertube()
+        runCatching { InnerTubeXResolver.onSessionChanged() }
         likesStore?.clearSyncedOnAccountChange()
         _account.value = null
         mixesAttempted = false
@@ -2302,7 +2340,7 @@ class DesktopViewModel(
         val stats = listeningStats ?: return Result.failure(IllegalStateException("Listening stats unavailable"))
         return runCatching {
             DesktopBackup.importFrom(source, settings, stats)
-        }.onSuccess {
+        }.onSuccess { summary ->
             engine.setVolume(settings.desktopVolume.value)
             engine.setSpeed(settings.playbackSpeed.value)
             engine.setEqualizer(settings.equalizerEnabled.value, settings.equalizerBands.value)
@@ -2311,6 +2349,9 @@ class DesktopViewModel(
             }
             if (settings.downloadLikedSongs.value) {
                 syncLikedSongs()
+            }
+            if (summary.tracks > 0) {
+                _activeTab.value = DesktopTab.REPLAY
             }
         }
     }
@@ -2647,6 +2688,7 @@ class DesktopViewModel(
             ?: "Desktop Listener"
 
     fun close() {
+        if (!closed.compareAndSet(false, true)) return
         flushListeningSegment(forceCountPlay = false, resetTrack = true)
         trackLoadJob?.cancel()
         versionSwitchJob?.cancel()

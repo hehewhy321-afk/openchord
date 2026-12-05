@@ -234,4 +234,71 @@ class DesktopBackupAndStatsTest {
         assertFalse(settings.autoplay.value)
         assertEquals(1, stats.exportAllRaw().size)
     }
+
+    @Test
+    fun `importFrom populates Replay snapshot with top tracks, artists, albums, and playable songs`() {
+        val settingsFile = tempDir.resolve("settings.json")
+        val statsDir = tempDir.resolve("listening")
+        val backupIn = tempDir.resolve("mobile-backup.json")
+        val mobileJson = """
+            {
+              "app": "bitchord",
+              "version": 1,
+              "versionName": "1.10.5",
+              "exportedAt": "2026-12-05T12:00:00Z",
+              "settings": {
+                "autoplay": { "type": "bool", "value": "true", "values": [] }
+              },
+              "listening": [
+                {
+                  "version": 1,
+                  "month": "2026-12",
+                  "tracks": [
+                    {
+                      "id": "yt-track-1",
+                      "title": "Midnight Signal",
+                      "artist": "Solaris",
+                      "album": "Night Waves",
+                      "albumId": "MPREb_1",
+                      "artistId": "UC_1",
+                      "art": "https://example.com/art1.jpg",
+                      "ms": 240000,
+                      "plays": 4,
+                      "last": 1795000000000
+                    },
+                    {
+                      "id": "yt-track-2",
+                      "title": "Dawn Chorus",
+                      "artist": "Solaris",
+                      "ms": 120000,
+                      "plays": 2,
+                      "last": 1796000000000
+                    }
+                  ],
+                  "artists": [],
+                  "albums": []
+                }
+              ]
+            }
+        """.trimIndent()
+        Files.writeString(backupIn, mobileJson)
+
+        val settings = DesktopSettingsStore(settingsFile)
+        val stats = DesktopListeningStats(statsDir)
+        val summary = DesktopBackup.importFrom(backupIn, settings, stats)
+
+        assertEquals(2, summary.tracks)
+        assertEquals(1, summary.artists)
+        assertEquals(1, summary.albums)
+
+        val replay = stats.snapshot.value
+        assertEquals(2, replay.uniqueTrackCount)
+        assertEquals(6, replay.totalPlays)
+        assertEquals(360_000L, replay.totalMs)
+        assertEquals("yt-track-1", replay.topTracks.first().videoId)
+        assertEquals("Midnight Signal", replay.topTracks.first().toSong().title)
+        assertEquals("yt-track-2", replay.recentTracks.first().videoId)
+        assertEquals("Solaris", replay.topArtists.first().name)
+        assertEquals("Night Waves", replay.topAlbums.first().name)
+    }
 }

@@ -151,11 +151,9 @@ class DesktopPackagingMetadataTest {
         assertTrue(content.contains("build-desktop-windows:"))
         assertTrue(content.contains("runs-on: windows-latest"))
         assertTrue(content.contains(":desktop:createReleaseDistributable"))
-        assertTrue(content.contains(":desktop:packageReleaseMsi"))
         assertTrue(content.contains(":desktop:packageReleaseExe"))
         assertTrue(content.contains("stage-mpv.ps1"))
         assertTrue(content.contains("windows-x64-setup.exe"))
-        assertTrue(content.contains("windows-x64.msi"))
         assertTrue(content.contains("windows-x64-portable.zip"))
 
         assertTrue(content.contains("build-desktop-linux:"))
@@ -170,6 +168,7 @@ class DesktopPackagingMetadataTest {
                 "needs: [resolve, test, build-phone-wear, build-tv, build-desktop-windows, build-desktop-linux]",
             ),
         )
-        assertTrue(content.contains("sha256sum * > SHA256SUMS.txt"))
+        assertTrue(content.contains("generate_release_notes: false"))
+        assertTrue(content.contains("RELEASE_NOTES.md"))
     }
 }

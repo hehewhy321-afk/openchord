@@ -35,6 +35,8 @@ import com.music.bitchord.ui.player.PlayerBack
 import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.openchord.desktop.audio.MpvAudioEngine
 import com.music.openchord.desktop.auth.DesktopAuthStore
+import com.music.openchord.desktop.auth.JavaFxRuntime
+import com.music.openchord.desktop.os.DesktopInstanceLock
 import com.music.openchord.desktop.os.OpenChordTray
 import com.music.openchord.desktop.os.PlatformMediaKeysBridge
 import com.music.openchord.desktop.os.TrayController
@@ -53,6 +55,16 @@ import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.platform.win32.WinDef
 import com.sun.jna.ptr.IntByReference
+import java.io.PrintWriter
+import java.io.StringWriter
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption
+import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.swing.SwingUtilities
+import kotlin.concurrent.thread
+import kotlin.system.exitProcess
 
 private interface DwmapiBridge : Library {
     fun DwmSetWindowAttribute(
@@ -63,12 +75,17 @@ private interface DwmapiBridge : Library {
     ): Int
 }
 
+private val cachedDwmapi: DwmapiBridge? by lazy {
+    if (!System.getProperty("os.name").orEmpty().contains("Windows", ignoreCase = true)) null
+    else runCatching { Native.load("dwmapi", DwmapiBridge::class.java) }.getOrNull()
+}
+
 private fun applyWindowsDarkTitleBar(window: java.awt.Window, isDark: Boolean) {
-    if (!System.getProperty("os.name").orEmpty().contains("Windows", ignoreCase = true)) return
+    val dwmapi = cachedDwmapi ?: return
+    if (!window.isDisplayable) return
     runCatching {
         val ptr = Native.getComponentPointer(window) ?: return
         val hwnd = WinDef.HWND(ptr)
-        val dwmapi = Native.load("dwmapi", DwmapiBridge::class.java)
         val flag = IntByReference(if (isDark) 1 else 0)
         // Win 11 / Win 10 20H1+ uses attribute 20; older Win 10 builds use attribute 19.
         val hr = dwmapi.DwmSetWindowAttribute(hwnd, 20, flag, 4)
@@ -78,9 +95,33 @@ private fun applyWindowsDarkTitleBar(window: java.awt.Window, isDark: Boolean) {
     }
 }
 
+private fun appendCrashLog(dataDir: Path, threadName: String, error: Throwable) {
+    runCatching {
+        val logFile = dataDir.resolve("crash.log")
+        val sw = StringWriter()
+        error.printStackTrace(PrintWriter(sw))
+        val entry = "=== ${Instant.now()} [$threadName] ===\n$sw\n"
+        Files.writeString(
+            logFile,
+            entry,
+            StandardOpenOption.CREATE,
+            StandardOpenOption.APPEND,
+        )
+    }
+}
+
 fun main() {
     System.setProperty("sun.awt.noerasebackground", "true")
     val dirs = DesktopPaths.current().ensureCreated()
+    val instanceLock = DesktopInstanceLock.tryAcquire(dirs.dataDir)
+        ?: return
+
+    val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+        appendCrashLog(dirs.dataDir, thread.name, throwable)
+        previousHandler?.uncaughtException(thread, throwable)
+    }
+
     val settings = DesktopSettingsStore(dirs.settingsFile())
     val authStore = DesktopAuthStore(dirs.configDir.resolve("auth.json"))
     authStore.applyToInnertube()
@@ -109,6 +150,7 @@ fun main() {
         downloadsManager = downloadsManager,
         listeningStats = listeningStats,
         mediaKeysBridge = mediaKeysBridge,
+        deferredStartupDelayMs = 800L,
     )
 
     AppUi.install(
@@ -135,6 +177,18 @@ fun main() {
         var searchFocusRequestCount by remember { mutableIntStateOf(0) }
         var isTextInputFocused by remember { mutableStateOf(false) }
         var windowVisible by remember { mutableStateOf(true) }
+        var trayReady by remember { mutableStateOf(false) }
+        val shutdownStarted = remember { AtomicBoolean(false) }
+
+        LaunchedEffect(Unit) {
+            trayReady = true
+            instanceLock.setFocusHandler {
+                SwingUtilities.invokeLater {
+                    windowVisible = true
+                    windowState.isMinimized = false
+                }
+            }
+        }
 
         val minimizeToTray by settings.minimizeToTray.collectAsState()
         val minimalPlayerMode by settings.minimalPlayerMode.collectAsState()
@@ -171,32 +225,47 @@ fun main() {
             desktopLifecycleOwner.registry.currentState =
                 if (windowVisible && !windowState.isMinimized) Lifecycle.State.RESUMED else Lifecycle.State.STARTED
         }
+        val performShutdown = {
+            if (shutdownStarted.compareAndSet(false, true)) {
+                runCatching { instanceLock.close() }
+                runCatching { viewModel.close() }
+                runCatching { engine.shutdown() }
+                JavaFxRuntime.shutdownIfStarted()
+            }
+        }
         DisposableEffect(Unit) {
             onDispose {
                 desktopLifecycleOwner.registry.currentState = Lifecycle.State.DESTROYED
-                viewModel.close()
-                engine.shutdown()
+                performShutdown()
             }
         }
 
         val shutdownAndExit = {
-            viewModel.close()
-            engine.shutdown()
+            val worker = thread(isDaemon = true, name = "openchord-shutdown") {
+                performShutdown()
+            }
+            runCatching { worker.join(2_000L) }
+            thread(isDaemon = true, name = "openchord-exit-failsafe") {
+                runCatching { Thread.sleep(2_500L) }
+                exitProcess(0)
+            }
             exitApplication()
         }
 
-        OpenChordTray(
-            isPlaying = playbackState.isPlaying,
-            currentTrackTitle = currentSong?.title,
-            onPlayPause = viewModel::togglePlayPause,
-            onNext = viewModel::next,
-            onPrevious = viewModel::previous,
-            onShowWindow = {
-                windowVisible = true
-                windowState.isMinimized = false
-            },
-            onQuit = shutdownAndExit,
-        )
+        if (trayReady) {
+            OpenChordTray(
+                isPlaying = playbackState.isPlaying,
+                currentTrackTitle = currentSong?.title,
+                onPlayPause = viewModel::togglePlayPause,
+                onNext = viewModel::next,
+                onPrevious = viewModel::previous,
+                onShowWindow = {
+                    windowVisible = true
+                    windowState.isMinimized = false
+                },
+                onQuit = shutdownAndExit,
+            )
+        }
 
         Window(
             visible = windowVisible,

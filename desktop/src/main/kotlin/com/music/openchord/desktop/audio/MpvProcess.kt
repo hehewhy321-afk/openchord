@@ -304,6 +304,10 @@ class MpvProcessSupervisor(
                     add("--mute=yes")
                     add("--keep-open=yes")
                     add("--hr-seek=yes")
+                    add("--osc=no")
+                    add("--osd-level=0")
+                    add("--input-default-bindings=no")
+                    add("--input-vo-keyboard=no")
                 } else {
                     add("--keep-open=no")
                 }
@@ -339,6 +343,7 @@ class MpvProcessSupervisor(
         runCatching {
             process.destroy()
             if (!process.waitFor(500, TimeUnit.MILLISECONDS)) {
+                runCatching { process.descendants().forEach { it.destroyForcibly() } }
                 process.destroyForcibly()
                 process.waitFor(500, TimeUnit.MILLISECONDS)
             }

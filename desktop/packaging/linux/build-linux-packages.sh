@@ -77,7 +77,7 @@ chmod -R u+rwX,go+rX "$APP_DIR"
 export APPIMAGE_EXTRACT_AND_RUN=1
 ARCH="$ARCH" "$APPIMAGETOOL_BIN" "$APP_DIR" "$OUT_DIR/OpenChord-${TAG}-linux-${ARCH}.AppImage"
 
-# 2. Build .deb and .rpm via nFPM (declares system mpv dependency).
+# 2. Build .deb (and optional .rpm) via nFPM (declares system mpv dependency).
 # nFPM rejects symlinks inside `type: tree` directories, so dereference any jpackage symlinks.
 NFPM_APP_IMAGE_DIR="$WORK_DIR/nfpm-app-image"
 mkdir -p "$NFPM_APP_IMAGE_DIR"
@@ -87,18 +87,23 @@ chmod -R u+rwX,go+rX "$NFPM_APP_IMAGE_DIR"
 PACKAGING_DIR="$SCRIPT_DIR"
 VERSION="$VERSION" APP_IMAGE_DIR="$NFPM_APP_IMAGE_DIR" PACKAGING_DIR="$PACKAGING_DIR" \
   "$NFPM_BIN" package --config "$SCRIPT_DIR/nfpm.yaml" --packager deb --target "$OUT_DIR/openchord_${VERSION}_amd64.deb"
-VERSION="$VERSION" APP_IMAGE_DIR="$NFPM_APP_IMAGE_DIR" PACKAGING_DIR="$PACKAGING_DIR" \
-  "$NFPM_BIN" package --config "$SCRIPT_DIR/nfpm.yaml" --packager rpm --target "$OUT_DIR/openchord-${VERSION}-1.${ARCH}.rpm"
 
-# 3. Build self-contained portable .tar.gz
-TAR_NAME="OpenChord-${TAG}-linux-${ARCH}"
-TAR_ROOT="$WORK_DIR/$TAR_NAME"
-mkdir -p "$TAR_ROOT/opt/openchord" "$TAR_ROOT/usr/bin"
-cp -a "$APP_IMAGE_DIR/." "$TAR_ROOT/opt/openchord/"
-install -m 0755 "$SCRIPT_DIR/AppRun" "$TAR_ROOT/AppRun"
-install -m 0644 "$SCRIPT_DIR/openchord.desktop" "$TAR_ROOT/openchord.desktop"
-install -m 0644 "$SCRIPT_DIR/openchord.png" "$TAR_ROOT/openchord.png"
-ln -sf ../../opt/openchord/bin/OpenChord "$TAR_ROOT/usr/bin/openchord"
-stage_mpv "$TAR_ROOT/usr"
+if [ "${BUILD_RPM:-0}" = "1" ]; then
+  VERSION="$VERSION" APP_IMAGE_DIR="$NFPM_APP_IMAGE_DIR" PACKAGING_DIR="$PACKAGING_DIR" \
+    "$NFPM_BIN" package --config "$SCRIPT_DIR/nfpm.yaml" --packager rpm --target "$OUT_DIR/openchord-${VERSION}-1.${ARCH}.rpm"
+fi
 
-tar -C "$WORK_DIR" -czf "$OUT_DIR/${TAR_NAME}.tar.gz" "$TAR_NAME"
+# 3. Optional portable .tar.gz (only built when BUILD_TARBALL=1)
+if [ "${BUILD_TARBALL:-0}" = "1" ]; then
+  TAR_NAME="OpenChord-${TAG}-linux-${ARCH}"
+  TAR_ROOT="$WORK_DIR/$TAR_NAME"
+  mkdir -p "$TAR_ROOT/opt/openchord" "$TAR_ROOT/usr/bin"
+  cp -a "$APP_IMAGE_DIR/." "$TAR_ROOT/opt/openchord/"
+  install -m 0755 "$SCRIPT_DIR/AppRun" "$TAR_ROOT/AppRun"
+  install -m 0644 "$SCRIPT_DIR/openchord.desktop" "$TAR_ROOT/openchord.desktop"
+  install -m 0644 "$SCRIPT_DIR/openchord.png" "$TAR_ROOT/openchord.png"
+  ln -sf ../../opt/openchord/bin/OpenChord "$TAR_ROOT/usr/bin/openchord"
+  stage_mpv "$TAR_ROOT/usr"
+
+  tar -C "$WORK_DIR" -czf "$OUT_DIR/${TAR_NAME}.tar.gz" "$TAR_NAME"
+fi

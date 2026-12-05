@@ -23,6 +23,9 @@ object JavaFxRuntime {
     @Volatile
     private var cachedSupport: Boolean? = null
 
+    @Volatile
+    private var toolkitStarted: Boolean = false
+
     /**
      * Ensures the JavaFX toolkit is started once if the environment can host WebView, returning
      * `false` gracefully on headless hosts or when JavaFX/WebKit fails to initialize.
@@ -103,6 +106,14 @@ object JavaFxRuntime {
 
         // Verify javafx-web classes can be linked cleanly.
         Class.forName("javafx.scene.web.WebEngine")
+        toolkitStarted = true
         return true
+    }
+
+    /** Cleanly terminates the JavaFX toolkit thread if it was started during this session. */
+    fun shutdownIfStarted() {
+        if (!toolkitStarted) return
+        toolkitStarted = false
+        runCatching { Platform.exit() }
     }
 }

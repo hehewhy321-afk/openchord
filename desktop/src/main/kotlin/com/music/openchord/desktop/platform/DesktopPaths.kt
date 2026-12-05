@@ -1,20 +1,46 @@
 package com.music.openchord.desktop.platform
 
+import java.io.IOException
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.atomic.AtomicLong
 
-/** Writes [content] to a sibling temp file and atomically replaces [file]. */
+private val ATOMIC_TMP_SEQ = AtomicLong(0L)
+
+/** Writes [content] to a unique sibling temp file and atomically replaces [file] with short Windows-safe retries. */
 internal fun writeTextAtomically(file: Path, content: String) {
     val parent = file.parent
     if (parent != null) Files.createDirectories(parent)
-    val tmp = file.resolveSibling("${file.fileName}.tmp")
-    Files.writeString(tmp, content)
+    val pid = runCatching { ProcessHandle.current().pid() }.getOrDefault(0L)
+    val seq = ATOMIC_TMP_SEQ.incrementAndGet()
+    val tmp = file.resolveSibling("${file.fileName}.$pid.$seq.tmp")
     try {
-        Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-    } catch (_: AtomicMoveNotSupportedException) {
-        Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING)
+        Files.writeString(tmp, content)
+        var lastError: IOException? = null
+        for (attempt in 0 until 4) {
+            try {
+                try {
+                    Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+                } catch (_: AtomicMoveNotSupportedException) {
+                    Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING)
+                }
+                return
+            } catch (e: IOException) {
+                lastError = e
+                if (attempt < 3) {
+                    runCatching { Thread.sleep(25L * (attempt + 1)) }
+                }
+            }
+        }
+        // Final fallback when a Windows AV/indexer temporarily blocks rename-over-existing.
+        runCatching { Files.writeString(file, content) }.getOrElse { writeErr ->
+            lastError?.addSuppressed(writeErr)
+            throw writeErr
+        }
+    } finally {
+        runCatching { Files.deleteIfExists(tmp) }
     }
 }
 

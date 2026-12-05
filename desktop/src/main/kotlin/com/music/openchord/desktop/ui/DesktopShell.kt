@@ -40,7 +40,9 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
@@ -48,12 +50,14 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
@@ -63,6 +67,7 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -133,6 +138,7 @@ import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.toSong
 import com.music.bitchord.data.model.withoutVideos
+import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.ui.LocalPullToRefreshEnabled
 import com.music.bitchord.ui.LyricsProviderState
 import com.music.bitchord.ui.components.LocalAnimationSpeed
@@ -153,6 +159,7 @@ import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.opendeck.AppearancePickerRequest
 import com.music.bitchord.ui.player.NowPlayingScreen
 import com.music.bitchord.ui.player.RepeatModes
+import com.music.bitchord.ui.player.SyncedLyricsPanel
 import com.music.bitchord.ui.screens.ExploreScreen
 import com.music.bitchord.ui.screens.HomeScreen
 import com.music.bitchord.ui.screens.LibraryLink
@@ -171,6 +178,9 @@ import com.music.openchord.desktop.auth.DesktopSignInDialog
 import com.music.openchord.desktop.os.DesktopFilePicker
 import com.music.openchord.desktop.os.TrayController
 import com.music.openchord.desktop.platform.DesktopLyricsPreset
+import com.music.openchord.desktop.platform.DesktopReplayEntity
+import com.music.openchord.desktop.platform.DesktopReplaySnapshot
+import com.music.openchord.desktop.platform.DesktopReplayTrack
 import com.music.openchord.desktop.platform.DesktopUpdateInfo
 import java.awt.Desktop
 import java.net.URI
@@ -181,12 +191,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal fun mapDesktopLyricsPresetToWordAnimation(preset: DesktopLyricsPreset): LyricsWordAnimation = when (preset) {
-    DesktopLyricsPreset.SPRING_BUMP -> LyricsWordAnimation.SPRING_BUMP
-    DesktopLyricsPreset.KINETIC_WAVE -> LyricsWordAnimation.KINETIC_WAVE
-    DesktopLyricsPreset.KARAOKE_POP -> LyricsWordAnimation.KARAOKE_POP
-    DesktopLyricsPreset.GLASS_FLOAT -> LyricsWordAnimation.GLASS_FLOAT
     DesktopLyricsPreset.AUTO,
+    DesktopLyricsPreset.SPRING_BUMP,
+    -> LyricsWordAnimation.SPRING_BUMP
+    DesktopLyricsPreset.KINETIC_WAVE -> LyricsWordAnimation.KINETIC_WAVE
     DesktopLyricsPreset.WORD_BY_WORD,
+    DesktopLyricsPreset.KARAOKE_POP,
+    -> LyricsWordAnimation.KARAOKE_POP
+    DesktopLyricsPreset.GLASS_FLOAT -> LyricsWordAnimation.GLASS_FLOAT
     DesktopLyricsPreset.LEGACY,
     DesktopLyricsPreset.PLAIN,
     -> LyricsWordAnimation.DEFAULT
@@ -296,6 +308,7 @@ fun DesktopShell(
     val downloadedIds by viewModel.downloadedIds.collectAsStateWithLifecycle()
     val downloadProgress by viewModel.downloadProgress.collectAsStateWithLifecycle()
     val likedSongs by viewModel.likedSongs.collectAsStateWithLifecycle()
+    val replaySnapshot by viewModel.replaySnapshot.collectAsStateWithLifecycle()
     val pendingLikesCount by viewModel.pendingLikesCount.collectAsStateWithLifecycle()
     val downloadLikedSongs by viewModel.settings.downloadLikedSongs.collectAsStateWithLifecycle()
 
@@ -505,6 +518,7 @@ fun DesktopShell(
                                             Triple(DesktopTab.EXPLORE, "Explore", BitChordIcons.TabExplore),
                                             Triple(DesktopTab.MIXES, "Mixes", BitChordIcons.TabRadio),
                                             Triple(DesktopTab.LIBRARY, "Library", BitChordIcons.TabLibrary),
+                                            Triple(DesktopTab.REPLAY, "Replay", Icons.Rounded.BarChart),
                                             Triple(DesktopTab.DOWNLOADS, "Downloads", BitChordIcons.Download),
                                             Triple(DesktopTab.LOCAL, "Local", Icons.Rounded.Folder),
                                             Triple(DesktopTab.SOURCES, "Sources", Icons.Rounded.Cloud),
@@ -854,7 +868,15 @@ fun DesktopShell(
                                                         viewModel.showMessage("Creating playlists on desktop arrives in Milestone 3")
                                                     },
                                                     onShowAll = viewModel::openLibraryShelfGrid,
-                                                    replay = {},
+                                                    replay = {
+                                                        if (replaySnapshot.uniqueTrackCount > 0) {
+                                                            LibraryReplaySummaryCard(
+                                                                snapshot = replaySnapshot,
+                                                                onOpenReplay = { viewModel.selectTab(DesktopTab.REPLAY) },
+                                                                modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 6.dp),
+                                                            )
+                                                        }
+                                                    },
                                                     onSignIn = viewModel::openSignIn,
                                                     onRetry = viewModel::loadLibrary,
                                                     refreshing = libraryRefreshing,
@@ -867,6 +889,54 @@ fun DesktopShell(
                                                     modifier = Modifier.weight(1f).fillMaxWidth(),
                                                 )
                                             }
+                                        }
+
+                                        DesktopTab.REPLAY -> {
+                                            DesktopReplayScreen(
+                                                snapshot = replaySnapshot,
+                                                currentSong = currentSong,
+                                                isPlaying = playbackState.isPlaying,
+                                                likedOverrides = likedOverrides,
+                                                signedIn = signedIn,
+                                                onPlayAll = { list -> viewModel.playQueue(list, 0) },
+                                                onShuffleAll = { list ->
+                                                    if (list.isNotEmpty()) viewModel.playQueue(list.shuffled(), 0)
+                                                },
+                                                onPlayAt = { list, idx -> viewModel.playQueue(list, idx) },
+                                                onPlayNext = viewModel::enqueueNext,
+                                                onAddToQueue = viewModel::addToQueue,
+                                                onToggleLike = viewModel::toggleLike,
+                                                onOpenArtist = { artist ->
+                                                    val id = artist.id
+                                                    if (!id.isNullOrBlank()) {
+                                                        viewModel.openArtist(id, artist.name)
+                                                    } else {
+                                                        viewModel.updateSearchQuery(artist.name)
+                                                        viewModel.submitSearch()
+                                                        viewModel.selectTab(DesktopTab.SEARCH)
+                                                    }
+                                                },
+                                                onOpenAlbum = { album ->
+                                                    val id = album.id
+                                                    if (!id.isNullOrBlank()) {
+                                                        viewModel.openBrowse(
+                                                            browseId = id,
+                                                            title = album.name,
+                                                            subtitle = album.subtitle,
+                                                            thumbnailUrl = album.thumbnailUrl,
+                                                            type = BrowseType.ALBUM,
+                                                        )
+                                                    } else {
+                                                        val q = listOfNotNull(album.name, album.subtitle).joinToString(" ")
+                                                        viewModel.updateSearchQuery(q)
+                                                        viewModel.submitSearch()
+                                                        viewModel.selectTab(DesktopTab.SEARCH)
+                                                    }
+                                                },
+                                                onImportBackup = viewModel::importBackup,
+                                                onOpenSignIn = viewModel::openSignIn,
+                                                onShowMessage = viewModel::showMessage,
+                                            )
                                         }
 
                                         DesktopTab.DOWNLOADS -> {
@@ -1032,6 +1102,13 @@ fun DesktopShell(
                                                 onDiscordRpcEnabledChange = viewModel::setDiscordRpcEnabled,
                                                 onCheckForUpdates = { viewModel.checkForUpdates(userInitiated = true) },
                                                 onOpenUpdateUrl = ::openDesktopBrowserUrl,
+                                                accountName = account?.name ?: activeSession?.name,
+                                                onOpenSignIn = {
+                                                    if (signedIn) accountDialogOpen = true
+                                                    else viewModel.openSignIn()
+                                                },
+                                                replaySnapshot = replaySnapshot,
+                                                onOpenReplay = { viewModel.selectTab(DesktopTab.REPLAY) },
                                             )
                                         }
                                     }
@@ -1278,7 +1355,15 @@ fun DesktopShell(
 
                 if (signInOpen) {
                     DesktopSignInDialog(
-                        onCookieCaptured = viewModel::completeSignIn,
+                        onCookieCaptured = { cookie -> viewModel.completeSignIn(cookie) },
+                        onSessionCaptured = { cookie, pageId, dataSyncId, authUser ->
+                            viewModel.completeSignIn(
+                                rawCookie = cookie,
+                                pageId = pageId,
+                                dataSyncId = dataSyncId,
+                                authUser = authUser,
+                            )
+                        },
                         onDismiss = viewModel::closeSignIn,
                     )
                 }
@@ -1604,6 +1689,22 @@ private fun DesktopVideoNowPlaying(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    if (videoState.status == DesktopVideoStatus.ERROR ||
+                        videoState.status == DesktopVideoStatus.UNAVAILABLE
+                    ) {
+                        OutlinedButton(
+                            onClick = viewModel.videoController::retryCurrentVideo,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("Retry Video")
+                        }
+                    }
                     FilterChip(
                         selected = lyricsSplit,
                         onClick = onToggleLyricsSplit,
@@ -1653,6 +1754,37 @@ private fun DesktopVideoNowPlaying(
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                if ((videoState.status == DesktopVideoStatus.ERROR ||
+                        videoState.status == DesktopVideoStatus.UNAVAILABLE) &&
+                    !videoState.message.isNullOrBlank()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.errorContainer)
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = videoState.message!!,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        TextButton(onClick = viewModel.videoController::retryCurrentVideo) {
+                            Text("Retry")
+                        }
+                    }
+                }
             }
 
             // Middle: MpvVideoSurface adjacent to LyricsPanel (ZERO Compose overlays inside MpvVideoSurface bounds)
@@ -1683,7 +1815,7 @@ private fun DesktopVideoNowPlaying(
                         lyricsProviderStates = lyricsProviderStates,
                         lyricsUnavailable = lyricsUnavailable,
                         isPlaying = playbackState.isPlaying,
-                        readPositionMs = { viewModel.playbackPosition.positionMs },
+                        playbackPosition = viewModel.playbackPosition,
                         onSeekToMs = viewModel::seekToMs,
                         onSelectProvider = viewModel::selectLyricsProvider,
                         modifier = Modifier
@@ -1807,34 +1939,16 @@ private fun DesktopVideoLyricsPane(
     lyricsProviderStates: Map<LyricsSource, LyricsProviderState>,
     lyricsUnavailable: Boolean,
     isPlaying: Boolean,
-    readPositionMs: () -> Long,
+    playbackPosition: PlaybackPosition,
     onSeekToMs: (Long) -> Unit,
     onSelectProvider: (LyricsSource) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var positionMs by remember(song.videoId) { mutableLongStateOf(readPositionMs()) }
-    LaunchedEffect(song.videoId, isPlaying) {
-        while (isActive) {
-            positionMs = readPositionMs()
-            delay(if (isPlaying) 120L else 400L)
-        }
-    }
-
     val lines = lyrics.orEmpty()
-    val activeIndex = remember(lines, positionMs) {
-        if (lines.isEmpty()) -1
-        else lines.indexOfLast { it.timeMs <= positionMs }.coerceAtLeast(0)
-    }
-    val listState = rememberLazyListState()
-    LaunchedEffect(activeIndex) {
-        if (activeIndex >= 0 && lines.isNotEmpty()) {
-            listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
-        }
-    }
 
     Column(
         modifier = modifier
-            .background(MaterialTheme.colorScheme.surface)
+            .background(Color(0xFF0E1017))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -1847,13 +1961,13 @@ private fun DesktopVideoLyricsPane(
                 text = "Lyrics",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = Color.White,
             )
             lyricsSource?.let { source ->
                 Text(
                     text = source.label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color.White.copy(alpha = 0.65f),
                 )
             }
         }
@@ -1873,12 +1987,12 @@ private fun DesktopVideoLyricsPane(
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+        HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
 
         when {
             lyrics == null && !lyricsUnavailable -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
+                    CircularProgressIndicator(color = Color.White)
                 }
             }
 
@@ -1887,41 +2001,22 @@ private fun DesktopVideoLyricsPane(
                     Text(
                         text = "Lyrics unavailable for this track",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color.White.copy(alpha = 0.7f),
                     )
                 }
             }
 
             else -> {
-                LazyColumn(
-                    state = listState,
+                SyncedLyricsPanel(
+                    lines = lines,
+                    trackKey = song.videoId,
+                    position = playbackPosition,
+                    looking = true,
+                    isPlaying = isPlaying,
+                    onSeekToLine = onSeekToMs,
+                    centerFocus = true,
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(vertical = 12.dp),
-                ) {
-                    itemsIndexed(lines, key = { idx, line -> "$idx:${line.timeMs}" }) { idx, line ->
-                        val isActive = idx == activeIndex
-                        Text(
-                            text = line.text,
-                            style = if (isActive) {
-                                MaterialTheme.typography.titleMedium
-                            } else {
-                                MaterialTheme.typography.bodyLarge
-                            },
-                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
-                            color = if (isActive) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onSeekToMs(line.timeMs) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
-                    }
-                }
+                )
             }
         }
     }
@@ -2557,3 +2652,529 @@ private fun UpdateAvailableBanner(
 private const val LOCAL_LINK_BROWSE_ID = "desktop:local"
 private const val DOWNLOADS_LINK_BROWSE_ID = "desktop:downloads"
 private const val SOURCES_LINK_BROWSE_ID = "desktop:sources"
+
+private enum class ReplayFilterTab(val label: String) {
+    TOP_TRACKS("Top Tracks"),
+    RECENT("Recently Played"),
+    ARTISTS("Top Artists"),
+    ALBUMS("Top Albums"),
+}
+
+@Composable
+private fun LibraryReplaySummaryCard(
+    snapshot: DesktopReplaySnapshot,
+    onOpenReplay: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+            .clickable(onClick = onOpenReplay),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+        shape = RoundedCornerShape(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.BarChart,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(26.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Replay & Imported History",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "${snapshot.uniqueTrackCount} tracks · ${snapshot.totalPlays} plays · ${formatListenDuration(snapshot.totalMs)} (${snapshot.monthCount} month(s))",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            OutlinedButton(onClick = onOpenReplay) {
+                Text("Open Replay")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DesktopReplayScreen(
+    snapshot: DesktopReplaySnapshot,
+    currentSong: Song?,
+    isPlaying: Boolean,
+    likedOverrides: Map<String, LikeStatus>,
+    signedIn: Boolean,
+    onPlayAll: (List<Song>) -> Unit,
+    onShuffleAll: (List<Song>) -> Unit,
+    onPlayAt: (List<Song>, Int) -> Unit,
+    onPlayNext: (Song) -> Unit,
+    onAddToQueue: (Song) -> Unit,
+    onToggleLike: (Song) -> Unit,
+    onOpenArtist: (DesktopReplayEntity) -> Unit,
+    onOpenAlbum: (DesktopReplayEntity) -> Unit,
+    onImportBackup: (java.nio.file.Path) -> Result<com.music.openchord.desktop.platform.DesktopBackupSummary>,
+    onOpenSignIn: () -> Unit,
+    onShowMessage: (String) -> Unit,
+) {
+    var selectedTab by remember { mutableStateOf(ReplayFilterTab.TOP_TRACKS) }
+    val uiScope = rememberCoroutineScope()
+    val topSongs = remember(snapshot.topTracks) { snapshot.topTracks.map(DesktopReplayTrack::toSong) }
+    val recentSongs = remember(snapshot.recentTracks) { snapshot.recentTracks.map(DesktopReplayTrack::toSong) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = PAGE_GUTTER, vertical = 16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Replay & Listening History",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
+                    text = if (snapshot.uniqueTrackCount > 0) {
+                        "${snapshot.uniqueTrackCount} tracks · ${snapshot.topArtists.size} artists · ${snapshot.topAlbums.size} albums · ${formatListenDuration(snapshot.totalMs)}"
+                    } else {
+                        "Your mobile backup stats, top songs, artists, and recent plays appear here"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (topSongs.isNotEmpty()) {
+                    Button(onClick = { onPlayAll(topSongs) }) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Play Top")
+                    }
+                    OutlinedButton(onClick = { onShuffleAll(topSongs) }) {
+                        Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Shuffle")
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        uiScope.launch {
+                            val source = withContext(Dispatchers.IO) {
+                                DesktopFilePicker.pickOpenFile(
+                                    title = "Import OpenChord Mobile Backup",
+                                    extensions = listOf("json"),
+                                )
+                            }
+                            if (source != null) {
+                                withContext(Dispatchers.IO) { onImportBackup(source) }.fold(
+                                    onSuccess = { summary ->
+                                        onShowMessage(
+                                            "Imported ${summary.tracks} tracks across ${summary.months} month(s) and ${summary.settings} setting(s)",
+                                        )
+                                    },
+                                    onFailure = { err ->
+                                        onShowMessage(err.message ?: "Backup import failed")
+                                    },
+                                )
+                            }
+                        }
+                    },
+                ) {
+                    Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Import Backup…")
+                }
+            }
+        }
+
+        if (!signedIn) {
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Tip: Local mobile backups restore songs, stats, and preferences. Sign in to YouTube Music to sync your cloud playlists and liked songs.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onOpenSignIn) {
+                        Text("Sign In")
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        if (snapshot.uniqueTrackCount == 0) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                MessageState(
+                    message = "No listening history or mobile backup data yet. Export a JSON backup from OpenChord Mobile and click 'Import Backup…' above, or listen to tracks here.",
+                )
+            }
+        } else {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ReplaySummaryPill(label = "Listen Time", value = formatListenDuration(snapshot.totalMs))
+                ReplaySummaryPill(label = "Plays", value = snapshot.totalPlays.toString())
+                ReplaySummaryPill(label = "Tracks", value = snapshot.uniqueTrackCount.toString())
+                ReplaySummaryPill(label = "Artists", value = snapshot.topArtists.size.toString())
+                ReplaySummaryPill(label = "Months", value = snapshot.monthCount.toString())
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ReplayFilterTab.entries.forEach { tab ->
+                    FilterChip(
+                        selected = selectedTab == tab,
+                        onClick = { selectedTab = tab },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = when (tab) {
+                                    ReplayFilterTab.TOP_TRACKS -> Icons.Rounded.BarChart
+                                    ReplayFilterTab.RECENT -> Icons.Rounded.History
+                                    ReplayFilterTab.ARTISTS -> Icons.Rounded.Person
+                                    ReplayFilterTab.ALBUMS -> Icons.Rounded.Album
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        label = { Text(tab.label) },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(vertical = 8.dp),
+            ) {
+                when (selectedTab) {
+                    ReplayFilterTab.TOP_TRACKS, ReplayFilterTab.RECENT -> {
+                        val tracks = if (selectedTab == ReplayFilterTab.TOP_TRACKS) snapshot.topTracks else snapshot.recentTracks
+                        val songList = if (selectedTab == ReplayFilterTab.TOP_TRACKS) topSongs else recentSongs
+                        itemsIndexed(tracks, key = { idx, t -> "${selectedTab.name}:$idx:${t.videoId}" }) { index, entry ->
+                            val song = songList[index]
+                            val isCurrent = currentSong?.videoId == song.videoId
+                            val isLiked = likedOverrides[song.videoId] == LikeStatus.LIKE
+                            ReplayTrackRow(
+                                rank = index + 1,
+                                track = entry,
+                                song = song,
+                                isCurrent = isCurrent,
+                                isPlaying = isCurrent && isPlaying,
+                                isLiked = isLiked,
+                                onPlay = { onPlayAt(songList, index) },
+                                onPlayNext = { onPlayNext(song) },
+                                onAddToQueue = { onAddToQueue(song) },
+                                onToggleLike = { onToggleLike(song) },
+                            )
+                            if (index < tracks.lastIndex) {
+                                HorizontalDivider(
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                )
+                            }
+                        }
+                    }
+
+                    ReplayFilterTab.ARTISTS, ReplayFilterTab.ALBUMS -> {
+                        val entities = if (selectedTab == ReplayFilterTab.ARTISTS) snapshot.topArtists else snapshot.topAlbums
+                        itemsIndexed(entities, key = { idx, e -> "${selectedTab.name}:$idx:${e.name}" }) { index, entity ->
+                            ReplayEntityRow(
+                                rank = index + 1,
+                                entity = entity,
+                                isArtist = selectedTab == ReplayFilterTab.ARTISTS,
+                                onClick = {
+                                    if (selectedTab == ReplayFilterTab.ARTISTS) onOpenArtist(entity)
+                                    else onOpenAlbum(entity)
+                                },
+                            )
+                            if (index < entities.lastIndex) {
+                                HorizontalDivider(
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReplaySummaryPill(
+    label: String,
+    value: String,
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(10.dp)),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReplayTrackRow(
+    rank: Int,
+    track: DesktopReplayTrack,
+    song: Song,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+    isLiked: Boolean,
+    onPlay: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onToggleLike: () -> Unit,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val artShape = coverCornerShape(6.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(
+                if (isCurrent) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                else MaterialTheme.colorScheme.background,
+            )
+            .clickable(onClick = onPlay)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = rank.toString(),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(26.dp),
+        )
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(artShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (song.thumbnailUrl != null) {
+                AsyncImage(
+                    model = song.artworkAt(ROW_ART_PX),
+                    contentDescription = song.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    imageVector = if (isCurrent && isPlaying) Icons.Rounded.PlayArrow else BitChordIcons.MusicNote,
+                    contentDescription = null,
+                    tint = if (isCurrent) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (isCurrent) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val sub = listOfNotNull(
+                track.artist.takeIf { it.isNotBlank() },
+                track.albumName?.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+            Text(
+                text = sub.ifBlank { track.videoId },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            text = "${track.plays}x · ${formatListenDuration(track.totalMs)}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Box {
+            IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Track options",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+            ) {
+                DropdownMenuItem(
+                    text = { Text("Play Now") },
+                    onClick = {
+                        menuExpanded = false
+                        onPlay()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Play Next") },
+                    onClick = {
+                        menuExpanded = false
+                        onPlayNext()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Add to Queue") },
+                    onClick = {
+                        menuExpanded = false
+                        onAddToQueue()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(if (isLiked) "Unlike" else "Like") },
+                    onClick = {
+                        menuExpanded = false
+                        onToggleLike()
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReplayEntityRow(
+    rank: Int,
+    entity: DesktopReplayEntity,
+    isArtist: Boolean,
+    onClick: () -> Unit,
+) {
+    val artShape = if (isArtist) CircleShape else coverCornerShape(6.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = rank.toString(),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(26.dp),
+        )
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(artShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (entity.thumbnailUrl != null) {
+                AsyncImage(
+                    model = entity.thumbnailUrl,
+                    contentDescription = entity.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    imageVector = if (isArtist) Icons.Rounded.Person else Icons.Rounded.Album,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = entity.name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            entity.subtitle?.takeIf { it.isNotBlank() }?.let { sub ->
+                Text(
+                    text = sub,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Text(
+            text = "${entity.plays}x · ${formatListenDuration(entity.totalMs)}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private fun formatListenDuration(totalMs: Long): String {
+    val totalMinutes = (totalMs.coerceAtLeast(0L) / 60_000L)
+    val hours = totalMinutes / 60L
+    val mins = totalMinutes % 60L
+    return when {
+        hours > 0L -> "${hours}h ${mins}m"
+        totalMinutes > 0L -> "${totalMinutes}m"
+        else -> "${(totalMs.coerceAtLeast(0L) / 1000L)}s"
+    }
+}

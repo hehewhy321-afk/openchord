@@ -90,6 +90,7 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "com.music.openchord.desktop.MainKt"
+        jvmArgs("-Xms64m", "-Xmx768m", "-Dsun.awt.noerasebackground=true")
 
         buildTypes.release.proguard {
             // ProGuard chokes on OpenJFX modular jars, JNA, Rhino, smbj, and dbus-java reflection;

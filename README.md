@@ -37,10 +37,10 @@ OpenChord combines **BitChord's** Hi-Res **Android**, **Android TV**, **Wear OS*
 
 | Platform | Target Module | Playback Engine | Distribution Formats |
 | --- | --- | --- | --- |
-| **Windows (`x64`)** | `:desktop` | `mpv` JSON-IPC + 10-band EQ + SMTC hotkeys | `.exe` Setup Installer, `.msi` Installer, Portable `.zip` |
-| **Linux (`x86_64`)** | `:desktop` | `mpv` JSON-IPC + 10-band EQ + MPRIS2 D-Bus | `.AppImage`, `.deb`, `.rpm`, Portable `.tar.gz` |
-| **Android Phone & Tablet** | `:app` | ExoPlayer + native C++ Oboe/USB DAC DSP | `arm64-v8a`, `armeabi-v7a`, `x86_64`, Universal APK |
-| **Android TV** | `:tv` | Leanback Compose UI + native audio engine | Universal & per-ABI TV APKs |
+| **Windows (`x64`)** | `:desktop` | `mpv` JSON-IPC + 10-band EQ + SMTC hotkeys | `.exe` Setup Installer, Portable `.zip` |
+| **Linux (`x86_64`)** | `:desktop` | `mpv` JSON-IPC + 10-band EQ + MPRIS2 D-Bus | `.AppImage`, `.deb` |
+| **Android Phone & Tablet** | `:app` | ExoPlayer + native C++ Oboe/USB DAC DSP | `arm64-v8a`, `armeabi-v7a`, Universal APK |
+| **Android TV** | `:tv` | Leanback Compose UI + native audio engine | Universal TV APK |
 | **Wear OS** | `:wearos` | Standalone & Phone-synced watch companion | `OpenChordWear` APK (also bundled in Phone app) |
 | **Listen Together Server** | `backend/` | Go WebSocket clock-sync party server | Single Go binary / Render web service |
 
@@ -142,7 +142,7 @@ Grab the latest installers, portable archives, or APKs directly from the [**v1.1
   <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/OpenChord-v1.10.5-windows-x64-setup.exe"><img src="https://img.shields.io/badge/Windows_.exe_Setup-v1.10.5-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows .exe Setup" height="40"/></a>
   <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/OpenChord-v1.10.5-windows-x64-portable.zip"><img src="https://img.shields.io/badge/Windows_Portable-.zip-2B579A?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows Portable" height="40"/></a>
   <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/OpenChord-v1.10.5-linux-x86_64.AppImage"><img src="https://img.shields.io/badge/Linux_AppImage-x86__64-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Download Linux AppImage" height="40"/></a>
-  <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/openchord_1.10.5_amd64.deb"><img src="https://img.shields.io/badge/Linux_.deb_.rpm-Installers-A81D33?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Download Linux .deb" height="40"/></a>
+  <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/openchord_1.10.5_amd64.deb"><img src="https://img.shields.io/badge/Linux_.deb-Debian%2FUbuntu-A81D33?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Download Linux .deb" height="40"/></a>
   <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/OpenChord-v1.10.5_arm64-v8a.apk"><img src="https://img.shields.io/badge/Android-APK-3DDC84?style=for-the-badge&logo=android&logoColor=black" alt="Download Android APK" height="40"/></a>
   <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/OpenChordTV-v1.10.5.apk"><img src="https://img.shields.io/badge/Android_TV-APK-0F9D58?style=for-the-badge&logo=android&logoColor=white" alt="Download Android TV APK" height="40"/></a>
   <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/OpenChordWear-v1.10.5.apk"><img src="https://img.shields.io/badge/Wear_OS-APK-4285F4?style=for-the-badge&logo=wearos&logoColor=white" alt="Download Wear OS APK" height="40"/></a>
@@ -153,20 +153,16 @@ Grab the latest installers, portable archives, or APKs directly from the [**v1.1
 | Platform | File | Direct Download | Notes |
 | --- | --- | --- | --- |
 | **Windows (`x64` `.exe` Setup)** | `OpenChord-v1.10.5-windows-x64-setup.exe` | [Download `.exe`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/OpenChord-v1.10.5-windows-x64-setup.exe) | Recommended Windows installer (bundles JRE, JavaFX & `mpv`) |
-| **Windows (`x64` MSI)** | `OpenChord-v1.10.5-windows-x64.msi` | [Download `.msi`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/OpenChord-v1.10.5-windows-x64.msi) | Windows MSI installer (bundles JRE, JavaFX & `mpv`) |
 | **Windows (`x64` Portable)** | `OpenChord-v1.10.5-windows-x64-portable.zip` | [Download `.zip`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/OpenChord-v1.10.5-windows-x64-portable.zip) | Extract & run `OpenChord.exe` directly (`mpv` included) |
 | **Linux (`x86_64` AppImage)** | `OpenChord-v1.10.5-linux-x86_64.AppImage` | [Download `AppImage`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/OpenChord-v1.10.5-linux-x86_64.AppImage) | `chmod +x` and run; bundles portable `mpv` |
 | **Linux (Debian / Ubuntu)** | `openchord_1.10.5_amd64.deb` | [Download `.deb`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/openchord_1.10.5_amd64.deb) | Installs `/opt/openchord` (uses system `mpv`) |
-| **Linux (Fedora / RHEL / openSUSE)** | `openchord-1.10.5-1.x86_64.rpm` | [Download `.rpm`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/openchord-1.10.5-1.x86_64.rpm) | Installs `/opt/openchord` (uses system `mpv`) |
-| **Linux (`x86_64` Portable)** | `OpenChord-v1.10.5-linux-x86_64.tar.gz` | [Download `.tar.gz`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/OpenChord-v1.10.5-linux-x86_64.tar.gz) | Extract & launch `AppRun` (`mpv` included) |
 | **Android (`arm64-v8a`)** | `OpenChord-v1.10.5_arm64-v8a.apk` | [Download `arm64`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/OpenChord-v1.10.5_arm64-v8a.apk) | Recommended for modern Android phones & tablets |
 | **Android (Universal)** | `OpenChord-v1.10.5.apk` | [Download Universal](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/OpenChord-v1.10.5.apk) | Works on all Android ABIs (`arm64`, `armv7`, `x86_64`) |
-| **Android (`armeabi-v7a` / `x86_64`)** | Split ABIs | [`armv7`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/OpenChord-v1.10.5_armeabi-v7a.apk) · [`x86_64`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/OpenChord-v1.10.5_x86_64.apk) | Older 32-bit devices or 64-bit emulators |
+| **Android (`armeabi-v7a`)** | `OpenChord-v1.10.5_armeabi-v7a.apk` | [Download `armv7`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/OpenChord-v1.10.5_armeabi-v7a.apk) | Older 32-bit Android phones |
 | **Android TV** | `OpenChordTV-v1.10.5.apk` | [Download TV APK](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/OpenChordTV-v1.10.5.apk) | Leanback TV interface |
 | **Wear OS** | `OpenChordWear-v1.10.5.apk` | [Download Wear APK](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/OpenChordWear-v1.10.5.apk) | Standalone or installed from Phone app Settings |
-| **Checksums** | `SHA256SUMS.txt` | [View Checksums](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.5/SHA256SUMS.txt) | Verified SHA-256 checksums for all release assets |
 
-> Note: Direct versioned links track [`v1.10.5`](https://github.com/hehewhy321-afk/openchord/releases/tag/v1.10.5); browse [Releases](https://github.com/hehewhy321-afk/openchord/releases) for newer tags and full changelogs. On Android, enable *"Install unknown apps"* when sideloading.
+> Note: Direct versioned links track [`v1.10.5`](https://github.com/hehewhy321-afk/openchord/releases/tag/v1.10.5); browse [Releases](https://github.com/hehewhy321-afk/openchord/releases) for newer tags and release notes. On Android, enable *"Install unknown apps"* when sideloading.
 
 ---
 
@@ -185,9 +181,9 @@ Grab the latest installers, portable archives, or APKs directly from the [**v1.1
    ```powershell
    .\gradlew.bat :desktop:run
    ```
-3. Run Desktop tests or build Windows distributables/installers (WiX Toolset required on `PATH` for `.exe`/`.msi`):
+3. Run Desktop tests or build Windows distributables/installers (WiX Toolset required on `PATH` for `.exe`):
    ```powershell
-   .\gradlew.bat :desktop:test :desktop:createReleaseDistributable :desktop:packageReleaseExe :desktop:packageReleaseMsi
+   .\gradlew.bat :desktop:test :desktop:createReleaseDistributable :desktop:packageReleaseExe
    ```
 
 ### Linux Desktop
@@ -212,7 +208,7 @@ sudo pacman -S mpv jdk21-openjdk
    ```bash
    ./gradlew :desktop:test :desktop:createReleaseDistributable
    ```
-   To generate `.AppImage`, `.deb`, `.rpm`, and `.tar.gz` artifacts, run `./desktop/packaging/linux/build-linux-packages.sh` with `appimagetool` and `nfpm` on `PATH` (as done in `.github/workflows/release.yml`).
+   To generate `.AppImage` and `.deb` artifacts, run `./desktop/packaging/linux/build-linux-packages.sh` with `appimagetool` and `nfpm` on `PATH` (as done in `.github/workflows/release.yml`).
 
 ### Android (Phone, Wear OS & Android TV)
 **Prerequisites:** **JDK 17 or 21**, **Android SDK** (`compileSdk = 36`, `minSdk = 26`), **CMake 3.22.1+**, and **Android NDK** (for native C++ audio DSP in `:app` / `:tv`). See [CONTRIBUTING.md](CONTRIBUTING.md) for full contributor guidelines.
@@ -236,7 +232,7 @@ go test -v ./...
 
 ### Automated CI/CD & Auto-Release
 - **Continuous Integration ([check.yml](.github/workflows/check.yml)):** Every push to `main` and pull request runs unit tests across `:shared`, `:sharedUi`, `:app`, and `:tv`, builds the Android dev APK, tests and builds `:desktop:createDistributable` on both `ubuntu-latest` and `windows-latest`, and runs Go backend build/vet/tests.
-- **Auto-Release ([release.yml](.github/workflows/release.yml)):** Pushing a version tag (`v*.*.*`) or triggering **OpenChord Release** manually runs the full test suite, builds signed `OpenChord`, `OpenChordTV`, and `OpenChordWear` APKs, builds Windows (`.exe` setup installer, `.msi` installer, portable `.zip` with bundled `mpv`) and Linux (`.AppImage`, `.deb`, `.rpm`, `.tar.gz`) packages, generates `SHA256SUMS.txt`, and publishes a GitHub Release automatically.
+- **Auto-Release ([release.yml](.github/workflows/release.yml)):** Pushing a version tag (`v*.*.*`) or triggering **OpenChord Release** manually runs the full test suite, builds signed `OpenChord` (`arm64-v8a`, `armeabi-v7a`, `Universal`), `OpenChordTV` (`Universal`), and `OpenChordWear` APKs, builds Windows (`.exe` setup installer and portable `.zip` with bundled `mpv`) and Linux (`.AppImage` and `.deb`) packages, and publishes a GitHub Release with `RELEASE_NOTES.md`.
 
 ---
 

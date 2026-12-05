@@ -1,6 +1,8 @@
 package com.music.openchord.desktop.auth
 
 import com.music.bitchord.data.innertube.Innertube
+import java.net.CookieHandler
+import java.net.URI
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermission
@@ -201,5 +203,43 @@ class DesktopAuthStoreTest {
         } finally {
             tempDir.toFile().deleteRecursively()
         }
+    }
+
+    @Test
+    fun `normalizeCookieHeader extracts cookie header from DevTools Copy as cURL commands`() {
+        val curlWithHeader = """
+            curl 'https://music.youtube.com/youtubei/v1/browse' \
+              -H 'accept: */*' \
+              -H 'cookie: SID=s123; SAPISID=sapi999; __Secure-3PAPISID=sec999' \
+              -H 'user-agent: Mozilla/5.0'
+        """.trimIndent()
+        val parsed = normalizeCookieHeader(curlWithHeader)
+        assertEquals("SID=s123; SAPISID=sapi999; __Secure-3PAPISID=sec999", parsed)
+        assertTrue(hasRequiredYoutubeAuthCookies(parsed))
+
+        val curlWithB = """curl "https://music.youtube.com" -b "HSID=h1; __Secure-1PAPISID=abc_1" """
+        val parsedB = normalizeCookieHeader(curlWithB)
+        assertEquals("HSID=h1; __Secure-1PAPISID=abc_1", parsedB)
+        assertTrue(hasRequiredYoutubeAuthCookies(parsedB))
+    }
+
+    @Test
+    fun `extractCookiesFromHandler reads cookies from non-CookieManager WebKit handlers`() {
+        val webkitLikeHandler = object : CookieHandler() {
+            override fun get(uri: URI, requestHeaders: MutableMap<String, MutableList<String>>): Map<String, List<String>> {
+                return when (uri.host) {
+                    "music.youtube.com" -> mapOf("Cookie" to listOf("SID=a1; SAPISID=sapi1"))
+                    "accounts.google.com" -> mapOf("Cookie" to listOf("HSID=h1; __Secure-3PAPISID=sec3"))
+                    else -> emptyMap()
+                }
+            }
+
+            override fun put(uri: URI, responseHeaders: MutableMap<String, MutableList<String>>) = Unit
+        }
+
+        val combined = extractCookiesFromHandler(webkitLikeHandler)
+        assertTrue(hasRequiredYoutubeAuthCookies(combined))
+        assertTrue(combined.contains("SAPISID=sapi1"))
+        assertTrue(combined.contains("__Secure-3PAPISID=sec3"))
     }
 }

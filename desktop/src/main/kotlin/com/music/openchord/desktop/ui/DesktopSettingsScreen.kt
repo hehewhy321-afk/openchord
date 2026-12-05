@@ -1,5 +1,8 @@
 package com.music.openchord.desktop.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,18 +24,29 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
@@ -51,29 +65,41 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.data.appearance.LyricsWordAnimation
 import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.AutomixPerformanceMode
 import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.ui.player.LyricsWordAnimationEffects
 import com.music.bitchord.ui.player.MAX_LYRICS_OFFSET_MS
 import com.music.bitchord.ui.player.MIN_LYRICS_OFFSET_MS
 import com.music.openchord.desktop.DesktopAppInfo
@@ -84,30 +110,34 @@ import com.music.openchord.desktop.platform.DesktopBorderEffect
 import com.music.openchord.desktop.platform.DesktopDownloadQuality
 import com.music.openchord.desktop.platform.DesktopLocalMusicSort
 import com.music.openchord.desktop.platform.DesktopLyricsPreset
+import com.music.openchord.desktop.platform.DesktopReplaySnapshot
 import com.music.openchord.desktop.platform.DesktopSettingsStore
 import com.music.openchord.desktop.platform.DesktopThemeMode
 import com.music.openchord.desktop.platform.DesktopUpdateInfo
 import java.nio.file.Path
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class SettingsCategory(
     val label: String,
+    val subtitle: String,
     val icon: ImageVector,
 ) {
-    APPEARANCE("Appearance & Studio", Icons.Rounded.Palette),
-    PLAYBACK("Playback & Audio", Icons.Rounded.GraphicEq),
-    LYRICS("Lyrics & Visuals", Icons.Rounded.Lyrics),
-    DOWNLOADS("Downloads & Local", Icons.Rounded.Folder),
-    ACCOUNTS("Scrobble & Discord", Icons.Rounded.Sync),
-    CONTENT("Content, Backup & Updates", Icons.Rounded.Tune),
+    APPEARANCE("Appearance", "Themes, borders & Mochy Studio", Icons.Rounded.Palette),
+    PLAYBACK("Playback", "Quality, automix, EQ & mpv", Icons.Rounded.GraphicEq),
+    LYRICS("Lyrics", "Synced motion, glow & canvas", Icons.Rounded.Lyrics),
+    DOWNLOADS("Library & Offline", "Downloads & local folders", Icons.Rounded.Folder),
+    ACCOUNTS("Integrations", "YouTube, Discord & scrobbling", Icons.Rounded.Sync),
+    CONTENT("System & Data", "Content filters, backups & updates", Icons.Rounded.Tune),
 }
 
 /**
- * Responsive Desktop Settings screen with category rail, search bar, embedded Mochy
- * Customise Studio, and full Android-parity configuration sections.
+ * Responsive Desktop Settings screen with two-pane navigation rail, pill search bar,
+ * segmented selectors, interactive live lyrics animation preview, and Mochy Customise Studio.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -141,6 +171,10 @@ fun DesktopSettingsScreen(
     onThemeModeChange: (DesktopThemeMode) -> Unit = settings::setThemeMode,
     onMinimalPlayerModeChange: (Boolean) -> Unit = settings::setMinimalPlayerMode,
     onBorderEffectChange: (DesktopBorderEffect) -> Unit = settings::setBorderEffect,
+    accountName: String? = null,
+    onOpenSignIn: () -> Unit = {},
+    replaySnapshot: DesktopReplaySnapshot = DesktopReplaySnapshot(),
+    onOpenReplay: () -> Unit = {},
 ) {
     var selectedCategory by remember { mutableStateOf(SettingsCategory.APPEARANCE) }
     var searchQuery by remember { mutableStateOf("") }
@@ -148,132 +182,237 @@ fun DesktopSettingsScreen(
     val isSearching = normalizedQuery.isNotEmpty()
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val isWide = maxWidth >= 720.dp
+        val isWide = maxWidth >= 760.dp
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Header + Search Bar
+            // Top bar with header & pill search input
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.65f))
                     .padding(horizontal = PAGE_GUTTER, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                if (isWide) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 20.dp)) {
+                            Text(
+                                text = "Settings",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+                            Text(
+                                text = if (isSearching) {
+                                    "Showing matches for \"$searchQuery\""
+                                } else {
+                                    "${selectedCategory.label} · ${selectedCategory.subtitle}"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        SettingsPillSearchBar(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            onTextInputFocusChanged = onTextInputFocusChanged,
+                            modifier = Modifier.widthIn(min = 280.dp, max = 380.dp),
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "Settings",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground,
                         )
-                        Text(
-                            text = "Mochy Studio, playback, lyrics, downloads, scrobbling, and backups",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        SettingsPillSearchBar(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            onTextInputFocusChanged = onTextInputFocusChanged,
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                    }
-                }
-
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    singleLine = true,
-                    placeholder = { Text("Search settings (theme, crossfade, border, last.fm, mpv…)") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                        if (!isSearching) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                SettingsCategory.entries.forEach { category ->
+                                    FilterChip(
+                                        selected = selectedCategory == category,
+                                        onClick = { selectedCategory = category },
+                                        leadingIcon = {
+                                            Icon(category.icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        },
+                                        label = { Text(category.label) },
+                                    )
+                                }
                             }
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 920.dp)
-                        .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
-                )
-
-                if (!isWide && !isSearching) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        SettingsCategory.entries.forEach { category ->
-                            FilterChip(
-                                selected = selectedCategory == category,
-                                onClick = { selectedCategory = category },
-                                leadingIcon = {
-                                    Icon(category.icon, contentDescription = null, modifier = Modifier.size(16.dp))
-                                },
-                                label = { Text(category.label) },
-                            )
                         }
                     }
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
 
             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 if (isWide && !isSearching) {
                     Column(
                         modifier = Modifier
-                            .width(236.dp)
+                            .width(256.dp)
                             .fillMaxHeight()
-                            .verticalScroll(rememberScrollState())
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.20f))
                             .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        SettingsCategory.entries.forEach { category ->
-                            val selected = selectedCategory == category
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(
-                                        if (selected) {
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                                        } else {
-                                            MaterialTheme.colorScheme.surface.copy(alpha = 0f)
-                                        },
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            SettingsCategory.entries.forEach { category ->
+                                val selected = selectedCategory == category
+                                val bgColor by animateColorAsState(
+                                    targetValue = if (selected) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                    animationSpec = tween(160),
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(bgColor)
+                                        .then(
+                                            if (selected) {
+                                                Modifier.border(
+                                                    1.dp,
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                                                    RoundedCornerShape(12.dp),
+                                                )
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                        .clickable(role = Role.Tab) { selectedCategory = category }
+                                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(3.dp)
+                                            .height(22.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                            ),
                                     )
-                                    .clickable(role = Role.Tab) { selectedCategory = category }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(
+                                                if (selected) {
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                                },
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = category.icon,
+                                            contentDescription = null,
+                                            tint = if (selected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.size(17.dp),
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = category.label,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.onSurface
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = category.subtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                    RoundedCornerShape(12.dp),
+                                ),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Icon(
-                                    imageVector = category.icon,
-                                    contentDescription = null,
-                                    tint = if (selected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.size(18.dp),
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (availableUpdate != null) {
+                                                MaterialTheme.colorScheme.secondary
+                                            } else {
+                                                MaterialTheme.colorScheme.primary
+                                            },
+                                        ),
                                 )
-                                Text(
-                                    text = category.label,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.onSurface
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "OpenChord v${DesktopAppInfo.versionName()}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        text = availableUpdate?.let { "v${it.version} ready" } ?: "Desktop Edition",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }
-                    VerticalDivider(color = MaterialTheme.colorScheme.outline)
+                    VerticalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
                 }
 
                 Box(
@@ -281,14 +420,14 @@ fun DesktopSettingsScreen(
                         .weight(1f)
                         .fillMaxHeight()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = PAGE_GUTTER, vertical = 16.dp),
+                        .padding(horizontal = PAGE_GUTTER, vertical = 18.dp),
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 920.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                            .widthIn(max = 940.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
                     ) {
                         val showAppearance = shouldShowSection(
                             isSearching, normalizedQuery, selectedCategory, SettingsCategory.APPEARANCE,
@@ -300,7 +439,7 @@ fun DesktopSettingsScreen(
                         )
                         val showLyrics = shouldShowSection(
                             isSearching, normalizedQuery, selectedCategory, SettingsCategory.LYRICS,
-                            "lyrics synced syllable glow blur preset motion wave karaoke offset translation canvas spotify",
+                            "lyrics synced syllable glow blur preset motion wave karaoke offset translation canvas spotify word by word spring bump",
                         )
                         val showDownloads = shouldShowSection(
                             isSearching, normalizedQuery, selectedCategory, SettingsCategory.DOWNLOADS,
@@ -308,17 +447,21 @@ fun DesktopSettingsScreen(
                         )
                         val showAccounts = shouldShowSection(
                             isSearching, normalizedQuery, selectedCategory, SettingsCategory.ACCOUNTS,
-                            "accounts youtube discord rich presence details audio quality activity lastfm last.fm scrobble listenbrainz token",
+                            "accounts youtube login sign in discord rich presence details audio quality activity lastfm last.fm scrobble listenbrainz token",
                         )
                         val showContent = shouldShowSection(
                             isSearching, normalizedQuery, selectedCategory, SettingsCategory.CONTENT,
-                            "content prefer music only hide recents videos top picks moods square thumbnails reduce animation blur blend nerd stats best part listen together backup export import restore updates",
+                            "content prefer music only hide recents videos top picks moods square thumbnails reduce animation blur blend nerd stats best part listen together backup export import restore mobile data updates",
                         )
 
                         if (isSearching && !showAppearance && !showPlayback && !showLyrics && !showDownloads && !showAccounts && !showContent) {
-                            SettingsSectionCard(title = "No matching settings") {
+                            SettingsSectionCard(
+                                icon = Icons.Rounded.Search,
+                                title = "No matching settings",
+                                subtitle = "Try another keyword",
+                            ) {
                                 Text(
-                                    text = "No settings matched \"$searchQuery\". Try searching for theme, crossfade, border, lyrics, last.fm, or mpv.",
+                                    text = "No settings matched \"$searchQuery\". Try searching for theme, crossfade, border, lyrics, backup, login, or mpv.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -375,6 +518,8 @@ fun DesktopSettingsScreen(
                             AccountsScrobbleDiscordSection(
                                 settings = settings,
                                 signedIn = signedIn,
+                                accountName = accountName,
+                                onOpenSignIn = onOpenSignIn,
                                 onDiscordRpcEnabledChange = onDiscordRpcEnabledChange,
                                 onTextInputFocusChanged = onTextInputFocusChanged,
                             )
@@ -385,6 +530,8 @@ fun DesktopSettingsScreen(
                                 settings = settings,
                                 availableUpdate = availableUpdate,
                                 checkingForUpdates = checkingForUpdates,
+                                replaySnapshot = replaySnapshot,
+                                onOpenReplay = onOpenReplay,
                                 onExportBackup = onExportBackup,
                                 onImportBackup = onImportBackup,
                                 onShowMessage = onShowMessage,
@@ -393,8 +540,116 @@ fun DesktopSettingsScreen(
                             )
                         }
 
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(12.dp))
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsPillSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onTextInputFocusChanged: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        modifier = modifier
+            .height(42.dp)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f), RoundedCornerShape(24.dp)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = "Search settings…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
+                )
+            }
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(26.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Clear search",
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> SegmentedOptionSelector(
+    options: List<T>,
+    selected: T,
+    labelOf: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        modifier = modifier
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(12.dp)),
+    ) {
+        Row(
+            modifier = Modifier.padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            options.forEach { option ->
+                val isSelected = option == selected
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        )
+                        .clickable { onSelect(option) }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = labelOf(option),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                    )
                 }
             }
         }
@@ -428,30 +683,126 @@ private fun AppearanceAndStudioSection(
     val minimalPlayerMode by settings.minimalPlayerMode.collectAsStateWithLifecycle()
     val borderEffect by settings.borderEffect.collectAsStateWithLifecycle()
     val minimizeToTray by settings.minimizeToTray.collectAsStateWithLifecycle()
+    val deckLayout by settings.deckLayout.collectAsStateWithLifecycle()
+    var inlineStudioExpanded by remember { mutableStateOf(false) }
 
-    SettingsSectionCard(title = "Theme, Behavior & Window Effects") {
-        Text("Desktop Theme Mode", style = MaterialTheme.typography.titleSmall)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            DesktopThemeMode.entries.forEach { mode ->
-                FilterChip(
-                    selected = themeMode == mode,
-                    onClick = { onThemeModeChange(mode) },
-                    label = { Text(mode.label) },
+    // Mochy Customise Studio hero card
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), RoundedCornerShape(16.dp)),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.08f),
+                            Color.Transparent,
+                        ),
+                    ),
                 )
+                .padding(18.dp),
+        ) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.widthIn(max = 520.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = "Mochy Customise Studio",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Active deck: ${deckLayout.displayName} · 9 hardware decks, 7 modern styles, custom fonts & skins",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { inlineStudioExpanded = !inlineStudioExpanded }) {
+                        Text(if (inlineStudioExpanded) "Hide Inline" else "Customize Inline")
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            imageVector = if (inlineStudioExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Button(onClick = onOpenAppearance) {
+                        Icon(Icons.Rounded.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Open Studio")
+                    }
+                }
             }
         }
+    }
+
+    SettingsSectionCard(
+        icon = Icons.Rounded.Palette,
+        title = "Theme, Window Behavior & Border Lights",
+        subtitle = "Switch light/dark appearance, fullscreen zen mode, tray close behavior, and reactive edge lights",
+    ) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(modifier = Modifier.widthIn(max = 360.dp)) {
+                Text("Desktop Theme Mode", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = "Applies across navigation, settings, and Windows title bar",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            SegmentedOptionSelector(
+                options = DesktopThemeMode.entries,
+                selected = themeMode,
+                labelOf = { it.label },
+                onSelect = onThemeModeChange,
+            )
+        }
+
+        SettingsRowDivider()
 
         SettingsSwitchRow(
-            title = "Minimal / Zen Mode",
-            subtitle = "Streamlined distraction-free Now Playing presentation",
+            title = "Minimal / Zen Fullscreen Mode",
+            subtitle = "Hide chrome and navigation for distraction-free playback (F11 or Ctrl+Shift+M)",
             checked = minimalPlayerMode,
             onCheckedChange = onMinimalPlayerModeChange,
         )
 
-        Text("Quick Border Light Preset", style = MaterialTheme.typography.titleSmall)
+        SettingsRowDivider()
+
+        Text("Reactive Border Light Effect", style = MaterialTheme.typography.titleSmall)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -465,12 +816,12 @@ private fun AppearanceAndStudioSection(
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+        SettingsRowDivider()
 
         SettingsSwitchRow(
             title = "Minimize to System Tray on Close",
             subtitle = if (traySupported) {
-                "Keep OpenChord playing in the tray when the window is closed"
+                "Keep OpenChord running in the tray when closing the window"
             } else {
                 "System tray is unavailable in this desktop session"
             },
@@ -478,24 +829,19 @@ private fun AppearanceAndStudioSection(
             onCheckedChange = onMinimizeToTrayChange,
             enabled = traySupported,
         )
-
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            OutlinedButton(onClick = onOpenAppearance) {
-                Icon(Icons.Rounded.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Open Studio Modal")
-            }
-        }
     }
 
-    SettingsSectionCard(title = "Mochy Customise Studio") {
-        DesktopAppearanceStudioContent(
-            settings = settings,
-            onShowMessage = onShowMessage,
-        )
+    AnimatedVisibility(visible = inlineStudioExpanded) {
+        SettingsSectionCard(
+            icon = Icons.Rounded.Tune,
+            title = "Inline Customise Studio",
+            subtitle = "Fine-tune player decks, fonts, blur, corner rounding, and border lighting",
+        ) {
+            DesktopAppearanceStudioContent(
+                settings = settings,
+                onShowMessage = onShowMessage,
+            )
+        }
     }
 }
 
@@ -532,34 +878,40 @@ private fun PlaybackAndAudioSection(
     var mpvInput by remember(mpvPathOverride) { mutableStateOf(mpvPathOverride.orEmpty()) }
     val uiScope = rememberCoroutineScope()
 
-    SettingsSectionCard(title = "Streaming & Queue Behavior") {
-        Text("Streaming Quality (Unmetered / Wi-Fi)", style = MaterialTheme.typography.titleSmall)
+    SettingsSectionCard(
+        icon = Icons.Rounded.Headphones,
+        title = "Streaming & Queue Behavior",
+        subtitle = "Preferred audio ceilings and automatic queue continuation",
+    ) {
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            AudioQuality.entries.forEach { quality ->
-                FilterChip(
-                    selected = audioQualityWifi == quality,
-                    onClick = { settings.setAudioQualityWifi(quality) },
-                    label = { Text(quality.label) },
-                )
-            }
+            Text("Unmetered / Wi-Fi Quality", style = MaterialTheme.typography.titleSmall)
+            SegmentedOptionSelector(
+                options = AudioQuality.entries,
+                selected = audioQualityWifi,
+                labelOf = { it.label },
+                onSelect = settings::setAudioQualityWifi,
+            )
         }
 
-        Text("Streaming Quality (Metered)", style = MaterialTheme.typography.titleSmall)
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            AudioQuality.entries.forEach { quality ->
-                FilterChip(
-                    selected = audioQualityCellular == quality,
-                    onClick = { settings.setAudioQualityCellular(quality) },
-                    label = { Text(quality.label) },
-                )
-            }
+            Text("Metered Network Quality", style = MaterialTheme.typography.titleSmall)
+            SegmentedOptionSelector(
+                options = AudioQuality.entries,
+                selected = audioQualityCellular,
+                labelOf = { it.label },
+                onSelect = settings::setAudioQualityCellular,
+            )
         }
+
+        SettingsRowDivider()
 
         SettingsSwitchRow(
             title = "YouTube Premium Audio",
@@ -587,7 +939,11 @@ private fun PlaybackAndAudioSection(
         )
     }
 
-    SettingsSectionCard(title = "Transitions, Normalization & Audio Effects") {
+    SettingsSectionCard(
+        icon = Icons.Rounded.Speed,
+        title = "Transitions, Normalization & Effects",
+        subtitle = "Crossfade curves, Smart Fade automix, loudness leveling, and version alignment",
+    ) {
         SettingsSliderRow(
             label = "Crossfade Duration",
             valueText = if (crossfadeSeconds < 0.5f) "Off" else "${crossfadeSeconds.toInt()} s",
@@ -603,19 +959,21 @@ private fun PlaybackAndAudioSection(
             onCheckedChange = settings::setSmartFadeEnabled,
         )
 
-        Text("Automix Analysis Budget", style = MaterialTheme.typography.titleSmall)
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            AutomixPerformanceMode.entries.forEach { mode ->
-                FilterChip(
-                    selected = automixPerformanceMode == mode,
-                    onClick = { settings.setAutomixPerformanceMode(mode) },
-                    label = { Text(formatEnumLabel(mode.name)) },
-                )
-            }
+            Text("Automix Analysis Budget", style = MaterialTheme.typography.titleSmall)
+            SegmentedOptionSelector(
+                options = AutomixPerformanceMode.entries,
+                selected = automixPerformanceMode,
+                labelOf = { formatEnumLabel(it.name) },
+                onSelect = settings::setAutomixPerformanceMode,
+            )
         }
+
+        SettingsRowDivider()
 
         SettingsSwitchRow(
             title = "Skip Silence",
@@ -655,20 +1013,11 @@ private fun PlaybackAndAudioSection(
         )
     }
 
-    SettingsSectionCard(title = "7-Band Equalizer") {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Column(modifier = Modifier.widthIn(max = 520.dp)) {
-                Text("Equalizer (${formatEnumLabel(equalizerPreset.name)})", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    text = "Drives mpv lavfi 7-band equalizer (${EqLayout.MANUAL_BANDS_HZ.joinToString(" / ") { formatHz(it) }})",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+    SettingsSectionCard(
+        icon = Icons.Rounded.GraphicEq,
+        title = "7-Band Equalizer",
+        subtitle = "Drives mpv lavfi parametric filters (${EqLayout.MANUAL_BANDS_HZ.joinToString(" / ") { formatHz(it) }})",
+        trailing = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -686,8 +1035,8 @@ private fun PlaybackAndAudioSection(
                     onCheckedChange = onEqualizerEnabledChange,
                 )
             }
-        }
-
+        },
+    ) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -733,18 +1082,17 @@ private fun PlaybackAndAudioSection(
         }
     }
 
-    SettingsSectionCard(title = "Audio Engine (mpv)") {
-        Text(
-            text = "Optional path override to an mpv executable. Leave blank to auto-detect from PATH or app/bin.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    SettingsSectionCard(
+        icon = Icons.Rounded.Tune,
+        title = "Audio & Video Engine (mpv)",
+        subtitle = "Optional path override to an external mpv executable (leave blank to use bundled mpv)",
+    ) {
         OutlinedTextField(
             value = mpvInput,
             onValueChange = { mpvInput = it },
             singleLine = true,
             label = { Text("mpv executable path") },
-            placeholder = { Text("Auto-detect") },
+            placeholder = { Text("Auto-detect (bundled / PATH)") },
             modifier = Modifier
                 .fillMaxWidth()
                 .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
@@ -812,19 +1160,32 @@ private fun LyricsAndVisualsSection(
 
     var langInput by remember(translationLanguage) { mutableStateOf(translationLanguage) }
 
-    SettingsSectionCard(title = "Synced Lyrics & Motion") {
+    SettingsSectionCard(
+        icon = Icons.Rounded.Lyrics,
+        title = "Synced Lyrics & Word Motion",
+        subtitle = "Word-by-word karaoke physics, optical glow, timing offset, and live motion preview",
+    ) {
+        LiveLyricsMotionPreview(
+            preset = desktopLyricsPreset,
+            glow = lyricsGlow,
+            blurInactive = lyricsBlur,
+            tinted = lyricsTinted,
+        )
+
         SettingsSwitchRow(
             title = "Time-Synced Lyrics",
-            subtitle = "Fetch karaoke and line-synced lyrics from configured providers",
+            subtitle = "Fetch word- and line-synced lyrics across configured providers",
             checked = syncedLyrics,
             onCheckedChange = settings::setSyncedLyrics,
         )
         SettingsSwitchRow(
             title = "Prioritize Syllable Sync",
-            subtitle = "Keep checking providers for word-by-word timing when only line sync arrived",
+            subtitle = "Prefer word-by-word timing providers whenever available",
             checked = prioritizeSyllableSync,
             onCheckedChange = settings::setPrioritizeSyllableSync,
         )
+
+        SettingsRowDivider()
 
         Text("Lyrics Animation Preset", style = MaterialTheme.typography.titleSmall)
         FlowRow(
@@ -839,6 +1200,13 @@ private fun LyricsAndVisualsSection(
                 )
             }
         }
+        Text(
+            text = desktopLyricsPreset.subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        SettingsRowDivider()
 
         SettingsSwitchRow(
             title = "Optical Glow",
@@ -882,7 +1250,11 @@ private fun LyricsAndVisualsSection(
         )
     }
 
-    SettingsSectionCard(title = "Animated Canvas & Artwork") {
+    SettingsSectionCard(
+        icon = Icons.Rounded.AutoAwesome,
+        title = "Animated Canvas & Artwork",
+        subtitle = "Motion artwork behavior during full-screen Now Playing",
+    ) {
         SettingsSwitchRow(
             title = "Animated Canvas Artwork",
             subtitle = "Show looping motion artwork when available",
@@ -895,6 +1267,115 @@ private fun LyricsAndVisualsSection(
             checked = spotifyCanvasAutoHide,
             onCheckedChange = settings::setSpotifyCanvasAutoHide,
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LiveLyricsMotionPreview(
+    preset: DesktopLyricsPreset,
+    glow: Boolean,
+    blurInactive: Boolean,
+    tinted: Boolean,
+) {
+    val words = remember { listOf("Feel", "the", "rhythm", "glow", "alive", "tonight") }
+    var elapsedMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(preset) {
+        val start = System.nanoTime()
+        while (isActive) {
+            elapsedMs = ((System.nanoTime() - start) / 1_000_000L) % 3_200L
+            delay(32L)
+        }
+    }
+
+    val wordAnim = remember(preset) { mapDesktopLyricsPresetToWordAnimation(preset) }
+    val lineScale = remember(wordAnim) {
+        LyricsWordAnimationEffects.lineScale(
+            mode = wordAnim,
+            isActive = true,
+            pressed = false,
+            pressedScale = 0.98f,
+            inactiveScale = 0.94f,
+            reducedMotion = false,
+        )
+    }
+    val inactiveBlur = if (blurInactive) {
+        LyricsWordAnimationEffects.inactiveBlurDp(wordAnim, 1.5.dp, reducedMotion = false)
+    } else {
+        0.dp
+    }
+    val activeAccent = if (tinted) MaterialTheme.colorScheme.primary else Color.White
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFF0E1017),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "LIVE PREVIEW · ${preset.displayName.uppercase(Locale.ROOT)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.55f),
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.graphicsLayer {
+                    scaleX = lineScale
+                    scaleY = lineScale
+                },
+            ) {
+                words.forEachIndexed { idx, word ->
+                    val wordStart = idx * 460L
+                    val wordDuration = 420L
+                    val progress = ((elapsedMs - wordStart).toFloat() / wordDuration).coerceIn(0f, 1f)
+                    val lift = if (elapsedMs in wordStart..(wordStart + wordDuration)) {
+                        kotlin.math.sin(progress * kotlin.math.PI.toFloat())
+                    } else {
+                        0f
+                    }
+                    val scale = LyricsWordAnimationEffects.wordScale(
+                        mode = wordAnim,
+                        wordLift = lift,
+                        wordIndex = idx,
+                        positionMs = elapsedMs,
+                        reducedMotion = false,
+                    )
+                    val isLit = elapsedMs >= wordStart
+                    Text(
+                        text = word,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = when {
+                            glow && lift > 0.2f -> activeAccent
+                            isLit -> Color.White
+                            else -> Color.White.copy(alpha = 0.42f)
+                        },
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationY = -lift * 3.5f * LyricsWordAnimationEffects.wordLiftMultiplier(
+                                mode = wordAnim,
+                                wordIndex = idx,
+                                positionMs = elapsedMs,
+                                reducedMotion = false,
+                            )
+                        },
+                    )
+                }
+            }
+            Text(
+                text = "Waiting for the next chorus to drop",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.48f),
+                modifier = if (inactiveBlur > 0.dp) Modifier.blur(inactiveBlur) else Modifier.alpha(0.75f),
+            )
+        }
     }
 }
 
@@ -921,24 +1402,37 @@ private fun DownloadsAndLocalSection(
     val localMusicSort by settings.localMusicSort.collectAsStateWithLifecycle()
     val uiScope = rememberCoroutineScope()
 
-    SettingsSectionCard(title = "Downloads & Storage") {
-        Text("Download Quality", style = MaterialTheme.typography.titleSmall)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            DesktopDownloadQuality.entries.forEach { quality ->
-                FilterChip(
-                    selected = downloadQuality == quality,
-                    onClick = { settings.setDownloadQuality(quality) },
-                    label = { Text(quality.label) },
-                )
+    SettingsSectionCard(
+        icon = Icons.Rounded.Download,
+        title = "Downloads & Storage",
+        subtitle = "$downloadedCount offline track(s) · $pendingLikesCount pending sync",
+        trailing = {
+            OutlinedButton(onClick = onOpenDownloads) {
+                Icon(BitChordIcons.Download, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Open Downloads")
             }
+        },
+    ) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Download Quality", style = MaterialTheme.typography.titleSmall)
+            SegmentedOptionSelector(
+                options = DesktopDownloadQuality.entries,
+                selected = downloadQuality,
+                labelOf = { it.label },
+                onSelect = settings::setDownloadQuality,
+            )
         }
+
+        SettingsRowDivider()
 
         SettingsSwitchRow(
             title = "Download Liked Songs",
-            subtitle = "$downloadedCount offline track(s) · $pendingLikesCount pending sync",
+            subtitle = "Keep liked tracks cached offline for instant playback",
             checked = downloadLikedSongs,
             onCheckedChange = onToggleDownloadLikedSongs,
         )
@@ -960,59 +1454,51 @@ private fun DownloadsAndLocalSection(
             },
         )
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OutlinedButton(onClick = onOpenDownloads) {
-                Icon(BitChordIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+        if (pendingLikesCount > 0 && signedIn) {
+            OutlinedButton(onClick = onRetryPendingSync) {
+                Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Open Downloads")
-            }
-            if (pendingLikesCount > 0 && signedIn) {
-                OutlinedButton(onClick = onRetryPendingSync) {
-                    Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Retry Pending Likes")
-                }
+                Text("Retry Pending Likes")
             }
         }
     }
 
-    SettingsSectionCard(title = "Local Music Library") {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Button(
-                onClick = {
-                    uiScope.launch {
-                        val picked = withContext(Dispatchers.IO) {
-                            DesktopFilePicker.pickDirectory("Choose Local Music Folder")
+    SettingsSectionCard(
+        icon = Icons.Rounded.Folder,
+        title = "Local Music Library",
+        subtitle = "Scan MP3, FLAC, Opus, M4A, WAV & ALAC directories with embedded cover art",
+        trailing = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        uiScope.launch {
+                            val picked = withContext(Dispatchers.IO) {
+                                DesktopFilePicker.pickDirectory("Choose Local Music Folder")
+                            }
+                            if (picked != null) {
+                                onAddLocalFolder(picked.toAbsolutePath().toString())
+                            }
                         }
-                        if (picked != null) {
-                            onAddLocalFolder(picked.toAbsolutePath().toString())
-                        }
-                    }
-                },
-            ) {
-                Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Add Folder…")
+                    },
+                ) {
+                    Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add Folder…")
+                }
+                OutlinedButton(
+                    onClick = onRescanLocalLibrary,
+                    enabled = localFolders.isNotEmpty(),
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Rescan")
+                }
             }
-            OutlinedButton(
-                onClick = onRescanLocalLibrary,
-                enabled = localFolders.isNotEmpty(),
-            ) {
-                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Rescan")
-            }
-        }
-
+        },
+    ) {
         if (localFolders.isEmpty()) {
             Text(
-                text = "No local folders configured.",
+                text = "No local folders configured yet.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1046,6 +1532,8 @@ private fun DownloadsAndLocalSection(
             }
         }
 
+        SettingsRowDivider()
+
         SettingsSwitchRow(
             title = "Filter Non-Music Audio",
             subtitle = "Hide short clips, voice recordings, and notification sounds",
@@ -1053,18 +1541,18 @@ private fun DownloadsAndLocalSection(
             onCheckedChange = settings::setFilterNonMusicAudio,
         )
 
-        Text("Local Music Sort", style = MaterialTheme.typography.titleSmall)
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            DesktopLocalMusicSort.entries.forEach { sort ->
-                FilterChip(
-                    selected = localMusicSort == sort,
-                    onClick = { settings.setLocalMusicSort(sort) },
-                    label = { Text(sort.label) },
-                )
-            }
+            Text("Local Music Sort", style = MaterialTheme.typography.titleSmall)
+            SegmentedOptionSelector(
+                options = DesktopLocalMusicSort.entries,
+                selected = localMusicSort,
+                labelOf = { it.label },
+                onSelect = settings::setLocalMusicSort,
+            )
         }
     }
 }
@@ -1073,6 +1561,8 @@ private fun DownloadsAndLocalSection(
 private fun AccountsScrobbleDiscordSection(
     settings: DesktopSettingsStore,
     signedIn: Boolean,
+    accountName: String?,
+    onOpenSignIn: () -> Unit,
     onDiscordRpcEnabledChange: (Boolean) -> Unit,
     onTextInputFocusChanged: (Boolean) -> Unit,
 ) {
@@ -1095,25 +1585,42 @@ private fun AccountsScrobbleDiscordSection(
     var discordNameInput by remember(discordActivityName) { mutableStateOf(discordActivityName) }
     var lbTokenInput by remember(listenBrainzToken) { mutableStateOf(listenBrainzToken) }
 
-    SettingsSectionCard(title = "YouTube Music Account") {
+    SettingsSectionCard(
+        icon = Icons.Rounded.AccountCircle,
+        title = "YouTube Music Account",
+        subtitle = if (signedIn) {
+            "Signed in as ${accountName ?: "YouTube Music"} — personalized feeds, playlists, and likes active"
+        } else {
+            "Sign in with browser or DevTools cookie/cURL to sync your library, playlists, and liked songs"
+        },
+        trailing = {
+            Button(onClick = onOpenSignIn) {
+                Text(if (signedIn) "Add / Switch Account" else "Sign In")
+            }
+        },
+    ) {
         Text(
             text = if (signedIn) {
-                "Signed in to YouTube Music. Manage accounts from the Account button in the navigation rail."
+                "Your active session is persisted locally and applied automatically to home shelves, library playlists, mixes, and likes."
             } else {
-                "Not signed in. Sign in from the Account button in the navigation rail to sync library and likes."
+                "If embedded Google login prompts for passkeys, use the 'Paste Cookie / cURL' tab inside the sign-in dialog."
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 
-    SettingsSectionCard(title = "Discord Rich Presence") {
-        SettingsSwitchRow(
-            title = "Enable Discord Rich Presence",
-            subtitle = "Share the currently playing track on your local Discord client",
-            checked = discordRpcEnabled,
-            onCheckedChange = onDiscordRpcEnabledChange,
-        )
+    SettingsSectionCard(
+        icon = Icons.Rounded.Sync,
+        title = "Discord Rich Presence",
+        subtitle = "Broadcast your live track on the local Discord desktop client",
+        trailing = {
+            Switch(
+                checked = discordRpcEnabled,
+                onCheckedChange = onDiscordRpcEnabledChange,
+            )
+        },
+    ) {
         SettingsSwitchRow(
             title = "Show Track Title on Top Line",
             subtitle = "Display song title instead of artist on the bold status line",
@@ -1141,13 +1648,17 @@ private fun AccountsScrobbleDiscordSection(
         )
     }
 
-    SettingsSectionCard(title = "Last.fm Scrobbling") {
-        SettingsSwitchRow(
-            title = "Enable Last.fm",
-            subtitle = "Connect scrobbling rules for Last.fm",
-            checked = lastfmEnabled,
-            onCheckedChange = settings::setLastfmEnabled,
-        )
+    SettingsSectionCard(
+        icon = Icons.Rounded.Sync,
+        title = "Last.fm Scrobbling",
+        subtitle = "Track scrobble rules and Now Playing updates",
+        trailing = {
+            Switch(
+                checked = lastfmEnabled,
+                onCheckedChange = settings::setLastfmEnabled,
+            )
+        },
+    ) {
         SettingsSwitchRow(
             title = "Submit Scrobbles",
             subtitle = "Record completed plays to Last.fm",
@@ -1182,13 +1693,17 @@ private fun AccountsScrobbleDiscordSection(
         )
     }
 
-    SettingsSectionCard(title = "ListenBrainz") {
-        SettingsSwitchRow(
-            title = "Enable ListenBrainz",
-            subtitle = "Submit listens to ListenBrainz using your user token",
-            checked = listenBrainzEnabled,
-            onCheckedChange = settings::setListenBrainzEnabled,
-        )
+    SettingsSectionCard(
+        icon = Icons.Rounded.Sync,
+        title = "ListenBrainz",
+        subtitle = "Open listening history scrobbling via user token",
+        trailing = {
+            Switch(
+                checked = listenBrainzEnabled,
+                onCheckedChange = settings::setListenBrainzEnabled,
+            )
+        },
+    ) {
         SettingsSwitchRow(
             title = "Primary Artist Only",
             subtitle = "Send only the lead artist credit to ListenBrainz",
@@ -1217,6 +1732,8 @@ private fun ContentBackupUpdatesSection(
     settings: DesktopSettingsStore,
     availableUpdate: DesktopUpdateInfo?,
     checkingForUpdates: Boolean,
+    replaySnapshot: DesktopReplaySnapshot,
+    onOpenReplay: () -> Unit,
     onExportBackup: (Path) -> Result<Int>,
     onImportBackup: (Path) -> Result<DesktopBackupSummary>,
     onShowMessage: (String) -> Unit,
@@ -1239,7 +1756,98 @@ private fun ContentBackupUpdatesSection(
 
     val uiScope = rememberCoroutineScope()
 
-    SettingsSectionCard(title = "Content Preferences") {
+    SettingsSectionCard(
+        icon = Icons.Rounded.Backup,
+        title = "Backup & Mobile Data Restore",
+        subtitle = if (replaySnapshot.uniqueTrackCount > 0) {
+            "${replaySnapshot.uniqueTrackCount} tracks · ${replaySnapshot.topArtists.size} artists · ${replaySnapshot.monthCount} month(s) stored"
+        } else {
+            "Import Android ${DesktopBackup.suggestedName()} snapshots to restore tracks, stats, and preferences"
+        },
+        trailing = if (replaySnapshot.uniqueTrackCount > 0) {
+            {
+                OutlinedButton(onClick = onOpenReplay) {
+                    Icon(Icons.Rounded.BarChart, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("View History")
+                }
+            }
+        } else {
+            null
+        },
+    ) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                onClick = {
+                    uiScope.launch {
+                        val source = withContext(Dispatchers.IO) {
+                            DesktopFilePicker.pickOpenFile(
+                                title = "Import OpenChord Backup",
+                                extensions = listOf("json"),
+                            )
+                        }
+                        if (source != null) {
+                            withContext(Dispatchers.IO) { onImportBackup(source) }.fold(
+                                onSuccess = { summary ->
+                                    onShowMessage(
+                                        "Imported ${summary.tracks} tracks, ${summary.settings} setting(s), and ${summary.months} month(s)",
+                                    )
+                                },
+                                onFailure = { err ->
+                                    onShowMessage(err.message ?: "Backup import failed")
+                                },
+                            )
+                        }
+                    }
+                },
+            ) {
+                Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Import Mobile Backup…")
+            }
+            OutlinedButton(
+                onClick = {
+                    uiScope.launch {
+                        val target = withContext(Dispatchers.IO) {
+                            DesktopFilePicker.pickSaveFile(
+                                title = "Export OpenChord Backup",
+                                defaultName = DesktopBackup.suggestedName(),
+                                extensions = listOf("json"),
+                            )
+                        }
+                        if (target != null) {
+                            val normalized = if (target.fileName.toString().endsWith(".json", ignoreCase = true)) {
+                                target
+                            } else {
+                                target.resolveSibling("${target.fileName}.json")
+                            }
+                            withContext(Dispatchers.IO) { onExportBackup(normalized) }.fold(
+                                onSuccess = { months ->
+                                    onShowMessage("Exported backup ($months month(s)) to ${normalized.fileName}")
+                                },
+                                onFailure = { err ->
+                                    onShowMessage(err.message ?: "Backup export failed")
+                                },
+                            )
+                        }
+                    }
+                },
+            ) {
+                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Export Backup…")
+            }
+        }
+    }
+
+    SettingsSectionCard(
+        icon = Icons.Rounded.Tune,
+        title = "Home & Content Filters",
+        subtitle = "Customize which shelves appear on Home and how tracks/artwork display",
+    ) {
         SettingsSwitchRow(
             title = "Prefer Music-Only Audio",
             subtitle = "Automatically resolve music videos to their catalogue audio track",
@@ -1278,7 +1886,11 @@ private fun ContentBackupUpdatesSection(
         )
     }
 
-    SettingsSectionCard(title = "Player Diagnostics & Performance") {
+    SettingsSectionCard(
+        icon = Icons.Rounded.Speed,
+        title = "Player Diagnostics & Performance",
+        subtitle = "GPU blur/animation controls and telemetry pills",
+    ) {
         SettingsSwitchRow(
             title = "Reduce Animation",
             subtitle = "Freeze drifting player mesh gradients for lower GPU usage",
@@ -1317,102 +1929,15 @@ private fun ContentBackupUpdatesSection(
         )
     }
 
-    SettingsSectionCard(title = "Backup & Restore") {
-        Text(
-            text = "Export or import Android-compatible ${DesktopBackup.suggestedName()} files including settings and monthly listening history.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Button(
-                onClick = {
-                    uiScope.launch {
-                        val target = withContext(Dispatchers.IO) {
-                            DesktopFilePicker.pickSaveFile(
-                                title = "Export OpenChord Backup",
-                                defaultName = DesktopBackup.suggestedName(),
-                                extensions = listOf("json"),
-                            )
-                        }
-                        if (target != null) {
-                            val normalized = if (target.fileName.toString().endsWith(".json", ignoreCase = true)) {
-                                target
-                            } else {
-                                target.resolveSibling("${target.fileName}.json")
-                            }
-                            withContext(Dispatchers.IO) { onExportBackup(normalized) }.fold(
-                                onSuccess = { months ->
-                                    onShowMessage("Exported backup ($months month(s)) to ${normalized.fileName}")
-                                },
-                                onFailure = { err ->
-                                    onShowMessage(err.message ?: "Backup export failed")
-                                },
-                            )
-                        }
-                    }
-                },
-            ) {
-                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Export Backup…")
-            }
-            OutlinedButton(
-                onClick = {
-                    uiScope.launch {
-                        val source = withContext(Dispatchers.IO) {
-                            DesktopFilePicker.pickOpenFile(
-                                title = "Import OpenChord Backup",
-                                extensions = listOf("json"),
-                            )
-                        }
-                        if (source != null) {
-                            withContext(Dispatchers.IO) { onImportBackup(source) }.fold(
-                                onSuccess = { summary ->
-                                    onShowMessage("Imported ${summary.settings} setting(s) and ${summary.months} month(s) of stats")
-                                },
-                                onFailure = { err ->
-                                    onShowMessage(err.message ?: "Backup import failed")
-                                },
-                            )
-                        }
-                    }
-                },
-            ) {
-                Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Import Backup…")
-            }
-        }
-    }
-
-    SettingsSectionCard(title = "Application Updates") {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Column(modifier = Modifier.widthIn(max = 520.dp)) {
-                Text(
-                    text = "OpenChord Desktop v${DesktopAppInfo.versionName()}",
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Text(
-                    text = if (availableUpdate != null) {
-                        "Update v${availableUpdate.version} available${availableUpdate.assetName?.let { " · $it" }.orEmpty()}"
-                    } else {
-                        "Check GitHub Releases for newer desktop installers"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (availableUpdate != null) {
-                        MaterialTheme.colorScheme.secondary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
+    SettingsSectionCard(
+        icon = Icons.Rounded.SystemUpdate,
+        title = "Application Updates",
+        subtitle = if (availableUpdate != null) {
+            "OpenChord v${availableUpdate.version} is available${availableUpdate.assetName?.let { " · $it" }.orEmpty()}"
+        } else {
+            "Current version: OpenChord Desktop v${DesktopAppInfo.versionName()}"
+        },
+        trailing = {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1435,35 +1960,79 @@ private fun ContentBackupUpdatesSection(
                     Text(if (checkingForUpdates) "Checking…" else "Check for Updates")
                 }
             }
+        },
+    ) {}
+}
+
+@Composable
+private fun SettingsSectionCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f), RoundedCornerShape(16.dp)),
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f).padding(end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (!subtitle.isNullOrBlank()) {
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                trailing?.invoke()
+            }
+            content()
         }
     }
 }
 
 @Composable
-private fun SettingsSectionCard(
-    title: String,
-    content: @Composable () -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f), RoundedCornerShape(14.dp)),
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            content()
-        }
-    }
+private fun SettingsRowDivider() {
+    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
 }
 
 @Composable
@@ -1475,12 +2044,20 @@ private fun SettingsSwitchRow(
     enabled: Boolean = true,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled, role = Role.Switch) { onCheckedChange(!checked) }
+            .padding(horizontal = 6.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
@@ -1510,11 +2087,17 @@ private fun SettingsSliderRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(label, style = MaterialTheme.typography.titleSmall)
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+            ) {
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
         }
         Slider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),

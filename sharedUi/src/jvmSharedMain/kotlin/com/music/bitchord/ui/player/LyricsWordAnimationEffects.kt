@@ -11,7 +11,7 @@ import kotlin.math.sin
  * Pure-Kotlin animation curve helpers for [LyricsWordAnimation] presets.
  * Used by both [LyricsPanel]/[SweptLyricLine] and modern lyric stage styles.
  */
-internal object LyricsWordAnimationEffects {
+object LyricsWordAnimationEffects {
 
     /**
      * Per-word scale factor driven by [wordLift] (0..1) and [positionMs].
@@ -30,16 +30,16 @@ internal object LyricsWordAnimationEffects {
         return when (mode) {
             LyricsWordAnimation.DEFAULT -> 1f
             // Bouncy spring-like overshoot that peaks mid-syllable and settles smoothly.
-            LyricsWordAnimation.SPRING_BUMP -> 1f + 0.14f * lift + 0.06f * sin(lift * PI.toFloat())
+            LyricsWordAnimation.SPRING_BUMP -> 1f + 0.16f * lift + 0.07f * sin(lift * PI.toFloat())
             // Sinusoidal staggered ripple across words.
             LyricsWordAnimation.KINETIC_WAVE -> {
-                val wave = 0.65f + 0.35f * sin(positionMs / 180f + wordIndex * 0.85f)
-                1f + 0.08f * lift * wave
+                val wave = 0.60f + 0.40f * sin(positionMs / 170f + wordIndex * 0.85f)
+                1f + 0.10f * lift * wave
             }
             // Fast-attack ease-out pop for crisp karaoke emphasis.
-            LyricsWordAnimation.KARAOKE_POP -> 1f + 0.12f * (lift * (2f - lift))
+            LyricsWordAnimation.KARAOKE_POP -> 1f + 0.14f * (lift * (2f - lift))
             // Gentle, airy scale swell.
-            LyricsWordAnimation.GLASS_FLOAT -> 1f + 0.05f * lift
+            LyricsWordAnimation.GLASS_FLOAT -> 1f + 0.06f * lift
         }
     }
 

@@ -23,6 +23,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.nio.file.Path
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
@@ -64,6 +65,7 @@ class MpvVideoController(
     private val resolveVideoStream: suspend (String) -> DesktopVideoStream? = ::defaultVideoStreamResolver,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     externalScope: CoroutineScope? = null,
+    private val sessionFactoryOverride: (suspend (Long) -> MpvIpcSession)? = null,
 ) {
     private val ownedScope = if (externalScope == null) CoroutineScope(SupervisorJob() + ioDispatcher) else null
     private val scope: CoroutineScope = externalScope ?: ownedScope!!
@@ -128,6 +130,15 @@ class MpvVideoController(
         stopPlaybackAsync()
     }
 
+    /** Forces a fresh stream resolution and reload for the active video track. */
+    fun retryCurrentVideo() {
+        if (isShutdown.get() || !enabled) return
+        val song = targetSong ?: return
+        val wid = _attachedWid.value?.takeIf { it > 0L } ?: return
+        lastLoadedKey = null
+        ensureVideoLoadedAsync(song, wid)
+    }
+
     fun shutdown() {
         if (!isShutdown.compareAndSet(false, true)) return
         resolveJob?.cancel()
@@ -184,35 +195,32 @@ class MpvVideoController(
                     val audioSnap = audioEngine.state.value
                     val headers = resolved.headers.ifEmpty { StreamResolver.mediaHeadersFor(resolved.url) }
                     val headerEntries = formatHeaders(headers)
-                    session.sendCommand(
-                        JsonPrimitive("set_property"),
-                        JsonPrimitive("http-header-fields"),
-                        JsonArray(headersJson(headerEntries)),
-                    )
+                    runCatching {
+                        session.sendCommand(
+                            JsonPrimitive("set_property"),
+                            JsonPrimitive("http-header-fields"),
+                            JsonArray(headersJson(headerEntries)),
+                        )
+                    }
+                    // mpv 0.38+ requires every value in the loadfile options map to be a string.
+                    val startPositionMs = audioSnap.positionMs.coerceAtLeast(0L)
                     val options = JsonObject(
                         buildMap {
                             put("pause", JsonPrimitive(if (audioSnap.isPlaying) "no" else "yes"))
-                            if (audioSnap.positionMs > 0L) {
-                                put("start", JsonPrimitive(audioSnap.positionMs / 1000.0))
+                            if (startPositionMs > 0L) {
+                                put(
+                                    "start",
+                                    JsonPrimitive(String.format(Locale.ROOT, "%.3f", startPositionMs / 1000.0)),
+                                )
                             }
                         },
                     )
-                    runCatching {
-                        session.sendCommand(
-                            JsonPrimitive("loadfile"),
-                            JsonPrimitive(resolved.url),
-                            JsonPrimitive("replace"),
-                            JsonPrimitive(-1),
-                            options,
-                        )
-                    }.getOrElse {
-                        session.sendCommand(
-                            JsonPrimitive("loadfile"),
-                            JsonPrimitive(resolved.url),
-                            JsonPrimitive("replace"),
-                            options,
-                        )
-                    }
+                    loadVideoFile(
+                        session = session,
+                        url = resolved.url,
+                        options = options,
+                        startPositionMs = startPositionMs,
+                    )
                     session.sendCommand(
                         JsonPrimitive("set_property"),
                         JsonPrimitive("speed"),
@@ -261,6 +269,13 @@ class MpvVideoController(
 
     private suspend fun ensureSessionLocked(wid: Long): MpvIpcSession {
         val existing = activeSession
+        val overrideFactory = sessionFactoryOverride
+        if (overrideFactory != null) {
+            if (existing != null) return existing
+            val connected = overrideFactory(wid)
+            activeSession = connected
+            return connected
+        }
         if (existing != null && supervisor.isAlive() && supervisor.currentVideoWid() == wid) {
             return existing
         }
@@ -328,6 +343,49 @@ class MpvVideoController(
                     }
                 }
                 delay(SYNC_INTERVAL_MS)
+            }
+        }
+    }
+
+    private suspend fun loadVideoFile(
+        session: MpvIpcSession,
+        url: String,
+        options: JsonObject,
+        startPositionMs: Long,
+    ) {
+        val loadedWithIndex = runCatching {
+            session.sendCommand(
+                JsonPrimitive("loadfile"),
+                JsonPrimitive(url),
+                JsonPrimitive("replace"),
+                JsonPrimitive(-1),
+                options,
+            )
+        }.isSuccess
+        if (loadedWithIndex) return
+
+        val loadedLegacy = runCatching {
+            session.sendCommand(
+                JsonPrimitive("loadfile"),
+                JsonPrimitive(url),
+                JsonPrimitive("replace"),
+                options,
+            )
+        }.isSuccess
+        if (loadedLegacy) return
+
+        session.sendCommand(
+            JsonPrimitive("loadfile"),
+            JsonPrimitive(url),
+            JsonPrimitive("replace"),
+        )
+        if (startPositionMs > 0L) {
+            runCatching {
+                session.sendCommand(
+                    JsonPrimitive("seek"),
+                    JsonPrimitive(startPositionMs / 1000.0),
+                    JsonPrimitive("absolute"),
+                )
             }
         }
     }

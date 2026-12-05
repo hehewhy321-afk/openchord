@@ -14,20 +14,59 @@ import kotlinx.serialization.json.Json
 
 private val API_SID_COOKIE_NAMES = setOf("SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID")
 private val LEADING_COOKIE_PREFIX = Regex("""^\s*cookie\s*:\s*""", RegexOption.IGNORE_CASE)
+private val CURL_COOKIE_HEADER_REGEX = Regex(
+    """(?:^|\s)(?:-H|--header)\s+(['"])\s*cookie\s*:\s*([\s\S]*?)\1""",
+    setOf(RegexOption.IGNORE_CASE),
+)
+private val CURL_COOKIE_FLAG_REGEX = Regex(
+    """(?:^|\s)(?:-b|--cookie)\s+(['"])([\s\S]*?)\1""",
+)
+private val MULTILINE_COOKIE_HEADER_REGEX = Regex(
+    """(?im)^\s*cookie\s*:\s*(.+)$""",
+)
+private val HTTP_HEADER_LINE_REGEX = Regex(
+    """^\s*[A-Za-z0-9-]{2,}\s*:\s*\S""",
+)
 private val OWNER_ONLY_PERMS = setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE)
 
 /**
- * Normalizes a raw `Cookie` header string (e.g. pasted from browser DevTools) by stripping any
- * leading `Cookie:` header name, collapsing line breaks, and trimming individual cookie pairs.
+ * Normalizes a raw `Cookie` header string, multi-line HTTP headers, or a browser DevTools
+ * "Copy as cURL" snippet (`-H 'cookie: ...'` or `-b '...'`) by extracting the cookie payload,
+ * stripping any leading `Cookie:` prefix, collapsing line breaks, and trimming cookie pairs.
  */
 fun normalizeCookieHeader(raw: String): String {
-    val collapsed = raw.replace('\r', ' ').replace('\n', ' ').trim()
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    val extracted = extractCookiePayload(trimmed)
+    val collapsed = extracted.replace('\r', ' ').replace('\n', ' ').trim()
     if (collapsed.isEmpty()) return ""
     val withoutPrefix = collapsed.replaceFirst(LEADING_COOKIE_PREFIX, "").trim()
     return withoutPrefix.split(';')
         .map { it.trim() }
         .filter { it.isNotEmpty() }
         .joinToString("; ")
+}
+
+private fun extractCookiePayload(raw: String): String {
+    if (raw.startsWith("curl ", ignoreCase = true) || raw.contains(" -H ", ignoreCase = true) || raw.contains("--header", ignoreCase = true)) {
+        CURL_COOKIE_HEADER_REGEX.find(raw)?.let { return it.groupValues[2] }
+        CURL_COOKIE_FLAG_REGEX.find(raw)?.let { return it.groupValues[2] }
+    }
+    if (raw.contains('\n') || raw.contains('\r')) {
+        val headerMatches = MULTILINE_COOKIE_HEADER_REGEX.findAll(raw).toList()
+        if (headerMatches.isNotEmpty()) {
+            val hasOtherHttpHeaders = raw.lineSequence().any { line ->
+                val trimmedLine = line.trimStart()
+                trimmedLine.isNotEmpty() &&
+                    !LEADING_COOKIE_PREFIX.containsMatchIn(trimmedLine) &&
+                    HTTP_HEADER_LINE_REGEX.containsMatchIn(trimmedLine)
+            }
+            if (hasOtherHttpHeaders) {
+                return headerMatches.joinToString("; ") { it.groupValues[1].trim() }
+            }
+        }
+    }
+    return raw
 }
 
 /**
@@ -194,19 +233,6 @@ class DesktopAuthStore(private val file: Path) {
 
     private fun writeRestrictedAtomically(target: Path, content: String) {
         val supportsPosix = FileSystems.getDefault().supportedFileAttributeViews().contains("posix")
-        if (supportsPosix) {
-            val parent = target.parent
-            if (parent != null) Files.createDirectories(parent)
-            val tmp = target.resolveSibling("${target.fileName}.tmp")
-            if (!Files.exists(tmp)) {
-                Files.createFile(
-                    tmp,
-                    java.nio.file.attribute.PosixFilePermissions.asFileAttribute(OWNER_ONLY_PERMS),
-                )
-            } else {
-                runCatching { Files.setPosixFilePermissions(tmp, OWNER_ONLY_PERMS) }
-            }
-        }
         writeTextAtomically(target, content)
         if (supportsPosix && Files.exists(target)) {
             runCatching { Files.setPosixFilePermissions(target, OWNER_ONLY_PERMS) }

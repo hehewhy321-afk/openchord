@@ -128,7 +128,7 @@ object DesktopUpdater {
             .orEmpty()
 
         val preferredSuffixes = when {
-            osName.contains("windows", ignoreCase = true) -> listOf(".msi", ".zip")
+            osName.contains("windows", ignoreCase = true) -> listOf(".exe", ".msi", ".zip")
             osName.contains("linux", ignoreCase = true) -> listOf(".appimage", ".deb", ".rpm", ".tar.gz")
             osName.contains("mac", ignoreCase = true) -> listOf(".dmg", ".pkg", ".zip")
             else -> listOf(".tar.gz", ".zip")

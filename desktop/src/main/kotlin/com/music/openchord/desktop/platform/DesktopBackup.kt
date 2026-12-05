@@ -9,6 +9,9 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -63,6 +66,53 @@ private data class DesktopStoredBucket(
     val albumDays: Map<String, DesktopDayStats>? = null,
 )
 
+/** Aggregated track statistics across all imported and locally recorded Replay buckets. */
+data class DesktopReplayTrack(
+    val videoId: String,
+    val title: String,
+    val artist: String,
+    val albumName: String? = null,
+    val albumId: String? = null,
+    val artistId: String? = null,
+    val thumbnailUrl: String? = null,
+    val totalMs: Long = 0L,
+    val plays: Int = 0,
+    val lastPlayedMs: Long = 0L,
+) {
+    fun toSong(): Song = Song(
+        videoId = videoId,
+        title = title.ifBlank { videoId },
+        artist = artist,
+        thumbnailUrl = thumbnailUrl,
+        artistId = artistId,
+        albumId = albumId,
+        albumName = albumName,
+        fromAutoplay = false,
+    )
+}
+
+/** Aggregated artist or album entity statistics across Replay buckets. */
+data class DesktopReplayEntity(
+    val name: String,
+    val subtitle: String? = null,
+    val id: String? = null,
+    val thumbnailUrl: String? = null,
+    val totalMs: Long = 0L,
+    val plays: Int = 0,
+)
+
+/** Live summary of imported mobile and desktop listening history ready for Desktop UI. */
+data class DesktopReplaySnapshot(
+    val monthCount: Int = 0,
+    val totalMs: Long = 0L,
+    val totalPlays: Int = 0,
+    val uniqueTrackCount: Int = 0,
+    val topTracks: List<DesktopReplayTrack> = emptyList(),
+    val recentTracks: List<DesktopReplayTrack> = emptyList(),
+    val topArtists: List<DesktopReplayEntity> = emptyList(),
+    val topAlbums: List<DesktopReplayEntity> = emptyList(),
+)
+
 /**
  * File-backed monthly listening stats store compatible with Android's `ListeningStats`
  * `StoredBucket` JSON schema (`YYYY-MM.json`), supporting lossless raw JSON import/export.
@@ -73,6 +123,13 @@ class DesktopListeningStats(private val dir: Path) {
         ignoreUnknownKeys = true
         encodeDefaults = true
         prettyPrint = true
+    }
+
+    private val _snapshot = MutableStateFlow(DesktopReplaySnapshot())
+    val snapshot: StateFlow<DesktopReplaySnapshot> = _snapshot.asStateFlow()
+
+    init {
+        reloadSnapshot()
     }
 
     fun months(): List<YearMonth> = synchronized(lock) { monthsLocked() }
@@ -197,6 +254,7 @@ class DesktopListeningStats(private val dir: Path) {
                 updatedObj
             }
             writeTextAtomically(file, json.encodeToString(JsonObject.serializer(), mergedObj))
+            _snapshot.value = buildSnapshotLocked()
         }
     }
 
@@ -228,7 +286,134 @@ class DesktopListeningStats(private val dir: Path) {
             for ((monthKey, element) in validBuckets) {
                 writeTextAtomically(dir.resolve("$monthKey.json"), json.encodeToString(JsonElement.serializer(), element))
             }
+            _snapshot.value = buildSnapshotLocked()
         }
+    }
+
+    /** Re-reads all monthly bucket files on disk and updates [snapshot]. */
+    fun reloadSnapshot(): DesktopReplaySnapshot = synchronized(lock) {
+        buildSnapshotLocked().also { _snapshot.value = it }
+    }
+
+    private fun buildSnapshotLocked(): DesktopReplaySnapshot {
+        val months = monthsLocked()
+        if (months.isEmpty()) return DesktopReplaySnapshot()
+
+        val trackMap = LinkedHashMap<String, DesktopTrackEntry>()
+        val artistMap = LinkedHashMap<String, DesktopNameEntry>()
+        val albumMap = LinkedHashMap<String, DesktopNameEntry>()
+
+        for (month in months) {
+            val raw = readRawElementLocked(dir.resolve("$month.json")) ?: continue
+            val bucket = runCatching { json.decodeFromJsonElement(DesktopStoredBucket.serializer(), raw) }.getOrNull()
+                ?: continue
+
+            for (entry in bucket.tracks) {
+                if (entry.id.isBlank()) continue
+                val existing = trackMap[entry.id]
+                if (existing == null) {
+                    trackMap[entry.id] = entry.copy()
+                } else {
+                    existing.ms += entry.ms
+                    existing.plays += entry.plays
+                    existing.last = maxOf(existing.last, entry.last)
+                    if (existing.album == null) existing.album = entry.album
+                    if (existing.albumId == null) existing.albumId = entry.albumId
+                    if (existing.artistId == null) existing.artistId = entry.artistId
+                    if (existing.art == null) existing.art = entry.art
+                }
+            }
+
+            for (entry in bucket.artists) {
+                if (entry.name.isBlank()) continue
+                val key = (entry.key ?: primaryArtist(entry.name) ?: entry.name).lowercase(Locale.ROOT)
+                val existing = artistMap[key]
+                if (existing == null) {
+                    artistMap[key] = entry.copy()
+                } else {
+                    existing.ms += entry.ms
+                    existing.plays += entry.plays
+                    if (existing.art == null) existing.art = entry.art
+                    if (existing.id == null) existing.id = entry.id
+                }
+            }
+
+            for (entry in bucket.albums) {
+                if (entry.name.isBlank()) continue
+                val key = entry.key ?: albumKey(entry.id, entry.name, entry.sub.orEmpty())
+                val existing = albumMap[key]
+                if (existing == null) {
+                    albumMap[key] = entry.copy()
+                } else {
+                    existing.ms += entry.ms
+                    existing.plays += entry.plays
+                    if (existing.art == null) existing.art = entry.art
+                    if (existing.id == null) existing.id = entry.id
+                }
+            }
+        }
+
+        // Backfill artist/album aggregations if an imported bucket omitted them.
+        if (artistMap.isEmpty() && trackMap.isNotEmpty()) {
+            for (t in trackMap.values) {
+                val lead = primaryArtist(t.artist) ?: continue
+                val key = lead.lowercase(Locale.ROOT)
+                val cur = artistMap.getOrPut(key) {
+                    DesktopNameEntry(name = lead, art = t.art, id = t.artistId, key = key)
+                }
+                cur.ms += t.ms
+                cur.plays += t.plays
+                if (cur.art == null) cur.art = t.art
+                if (cur.id == null) cur.id = t.artistId
+            }
+        }
+        if (albumMap.isEmpty() && trackMap.isNotEmpty()) {
+            for (t in trackMap.values) {
+                val albumTitle = t.album?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                val key = albumKey(t.albumId, albumTitle, t.artist)
+                val cur = albumMap.getOrPut(key) {
+                    DesktopNameEntry(name = albumTitle, sub = t.artist, art = t.art, id = t.albumId, key = key)
+                }
+                cur.ms += t.ms
+                cur.plays += t.plays
+                if (cur.art == null) cur.art = t.art
+                if (cur.id == null) cur.id = t.albumId
+            }
+        }
+
+        val allTracks = trackMap.values.map { t ->
+            DesktopReplayTrack(
+                videoId = t.id,
+                title = t.title.ifBlank { t.id },
+                artist = t.artist,
+                albumName = t.album,
+                albumId = t.albumId,
+                artistId = t.artistId,
+                thumbnailUrl = t.art,
+                totalMs = t.ms,
+                plays = t.plays,
+                lastPlayedMs = t.last,
+            )
+        }
+        val topTracks = allTracks.sortedWith(compareByDescending<DesktopReplayTrack> { it.totalMs }.thenByDescending { it.plays })
+        val recentTracks = allTracks.sortedWith(compareByDescending<DesktopReplayTrack> { it.lastPlayedMs }.thenByDescending { it.plays })
+        val topArtists = artistMap.values
+            .sortedWith(compareByDescending<DesktopNameEntry> { it.ms }.thenByDescending { it.plays })
+            .map { DesktopReplayEntity(name = it.name, subtitle = it.sub, id = it.id, thumbnailUrl = it.art, totalMs = it.ms, plays = it.plays) }
+        val topAlbums = albumMap.values
+            .sortedWith(compareByDescending<DesktopNameEntry> { it.ms }.thenByDescending { it.plays })
+            .map { DesktopReplayEntity(name = it.name, subtitle = it.sub, id = it.id, thumbnailUrl = it.art, totalMs = it.ms, plays = it.plays) }
+
+        return DesktopReplaySnapshot(
+            monthCount = months.size,
+            totalMs = allTracks.sumOf { it.totalMs },
+            totalPlays = allTracks.sumOf { it.plays },
+            uniqueTrackCount = allTracks.size,
+            topTracks = topTracks,
+            recentTracks = recentTracks,
+            topArtists = topArtists,
+            topAlbums = topAlbums,
+        )
     }
 
     private fun monthsLocked(): List<YearMonth> {
@@ -276,6 +461,9 @@ data class DesktopBackupSummary(
     val settings: Int,
     val from: String,
     val at: String,
+    val tracks: Int = 0,
+    val artists: Int = 0,
+    val albums: Int = 0,
 )
 
 @Serializable
@@ -341,11 +529,15 @@ object DesktopBackup {
 
         stats.importAllRaw(backup.listening)
         settings.importPrefs(backup.settings)
+        val replay = stats.snapshot.value
         return DesktopBackupSummary(
             months = backup.listening.size,
             settings = backup.settings.size,
             from = backup.versionName,
             at = backup.exportedAt,
+            tracks = replay.uniqueTrackCount,
+            artists = replay.topArtists.size,
+            albums = replay.topAlbums.size,
         )
     }
 }

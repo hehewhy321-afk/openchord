@@ -1,14 +1,19 @@
 package com.music.openchord.desktop.os
 
+import com.music.openchord.desktop.platform.writeTextAtomically
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.freedesktop.dbus.DBusPath
 import org.freedesktop.dbus.messages.ExportedObject
 import org.freedesktop.dbus.types.Variant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.nio.file.Path
 
 class DesktopOsIntegrationTest {
 
@@ -200,5 +205,42 @@ class DesktopOsIntegrationTest {
                 isHeadless = { true },
             ),
         )
+    }
+
+    @Test
+    fun `DesktopInstanceLock enforces single primary instance, signals SHOW, and cleanly releases on close`() {
+        val dir = Files.createTempDirectory("openchord-lock-test")
+        try {
+            val wakeLatch = CountDownLatch(1)
+            val primary = DesktopInstanceLock.tryAcquire(dir) { wakeLatch.countDown() }
+            assertNotNull(primary)
+
+            val secondary = DesktopInstanceLock.tryAcquire(dir)
+            assertNull(secondary)
+            assertTrue("Expected secondary launch to wake primary instance", wakeLatch.await(2, TimeUnit.SECONDS))
+
+            primary!!.close()
+            val restarted = DesktopInstanceLock.tryAcquire(dir)
+            assertNotNull("Expected new instance after clean close to re-acquire lock", restarted)
+            restarted!!.close()
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `writeTextAtomically handles repeated rapid overwrites cleanly without leaving tmp files`() {
+        val dir = Files.createTempDirectory("openchord-atomic-test")
+        val target = dir.resolve("state.json")
+        try {
+            repeat(25) { i ->
+                writeTextAtomically(target, """{"iteration":$i}""")
+            }
+            assertEquals("""{"iteration":24}""", Files.readString(target))
+            val leftovers = Files.list(dir).use { s -> s.filter { it.fileName.toString().endsWith(".tmp") }.count() }
+            assertEquals(0L, leftovers)
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
     }
 }

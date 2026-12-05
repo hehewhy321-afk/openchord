@@ -447,7 +447,7 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     private val _lyricsSources = MutableStateFlow(LyricsSource.offered.toSet())
     val lyricsSources: StateFlow<Set<LyricsSource>> = _lyricsSources.asStateFlow()
 
-    private val _prioritizeSyllableSync = MutableStateFlow(false)
+    private val _prioritizeSyllableSync = MutableStateFlow(true)
     val prioritizeSyllableSync: StateFlow<Boolean> = _prioritizeSyllableSync.asStateFlow()
 
     private val _searchHistory = MutableStateFlow<List<SearchHistoryEntity>>(emptyList())
@@ -1247,7 +1247,7 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
             .coerceIn(MIN_LYRICS_OFFSET_MS, MAX_LYRICS_OFFSET_MS)
         _lyricsSources.value = readLyricsSources()
         _lyricsSourceOrder.value = readLyricsSourceOrder()
-        _prioritizeSyllableSync.value = readBool(KEY_PRIORITIZE_SYLLABLE_SYNC, false)
+        _prioritizeSyllableSync.value = readBool(KEY_PRIORITIZE_SYLLABLE_SYNC, true)
         _syncedLyrics.value = readBool(KEY_SYNCED_LYRICS, true)
         _translationLanguage.value = readString(KEY_TRANSLATION_LANGUAGE).orEmpty()
         _posterVisualizer.value = readBool(KEY_POSTER_VISUALIZER, true)

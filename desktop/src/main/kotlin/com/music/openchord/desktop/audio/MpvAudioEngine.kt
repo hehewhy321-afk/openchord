@@ -1,6 +1,7 @@
 package com.music.openchord.desktop.audio
 
 import java.nio.file.Path
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
@@ -348,11 +349,12 @@ class MpvAudioEngine(
             buildMap {
                 put("pause", JsonPrimitive(if (startPlaying) "no" else "yes"))
                 if (startPositionMs > 0L) {
-                    put("start", JsonPrimitive(startPositionMs / 1000.0))
+                    // mpv 0.38+ requires every value in the loadfile options map to be a string.
+                    put("start", JsonPrimitive(String.format(Locale.ROOT, "%.3f", startPositionMs / 1000.0)))
                 }
             },
         )
-        loadfileWithFallback(session, url, "replace", loadOptions)
+        loadfileWithFallback(session, url, "replace", loadOptions, startPositionMs)
 
         session.sendCommand(
             JsonPrimitive("set_property"),
@@ -693,6 +695,7 @@ class MpvAudioEngine(
         url: String,
         mode: String,
         options: JsonObject,
+        startPositionMs: Long = 0L,
     ) {
         try {
             session.sendCommand(
@@ -701,7 +704,11 @@ class MpvAudioEngine(
                 JsonPrimitive(mode),
                 options,
             )
+            return
         } catch (_: MpvIpcException) {
+            // Fall through to mpv 0.38+ explicit insert-at-index signature.
+        }
+        try {
             // mpv 0.38.0 requires explicit integer insert-at-index before options map.
             session.sendCommand(
                 JsonPrimitive("loadfile"),
@@ -710,6 +717,23 @@ class MpvAudioEngine(
                 JsonPrimitive(-1),
                 options,
             )
+            return
+        } catch (_: MpvIpcException) {
+            // Final fallback: load without per-file options and seek explicitly if needed.
+        }
+        session.sendCommand(
+            JsonPrimitive("loadfile"),
+            JsonPrimitive(url),
+            JsonPrimitive(mode),
+        )
+        if (startPositionMs > 0L && mode == "replace") {
+            runCatching {
+                session.sendCommand(
+                    JsonPrimitive("seek"),
+                    JsonPrimitive(startPositionMs / 1000.0),
+                    JsonPrimitive("absolute"),
+                )
+            }
         }
     }
 

@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +33,9 @@ import androidx.compose.ui.awt.SwingPanel
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import java.awt.Desktop
+import java.awt.Toolkit
+import java.awt.datatransfer.DataFlavor
 import java.net.CookieHandler
 import java.net.CookieManager
 import java.net.CookiePolicy
@@ -42,10 +46,79 @@ import javafx.embed.swing.JFXPanel
 import javafx.scene.Scene
 import javafx.scene.web.WebView
 import javax.swing.SwingUtilities
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 private const val GOOGLE_LOGIN_URL =
-    "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com"
+    "https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube&prompt=select_account&continue=https%3A%2F%2Fmusic.youtube.com%2F"
 private const val MUSIC_YOUTUBE_ORIGIN = "https://music.youtube.com"
+private val YOUTUBE_COOKIE_URIS = listOf(
+    URI("https://music.youtube.com/"),
+    URI("https://www.youtube.com/"),
+    URI("https://accounts.google.com/"),
+)
+
+private fun desktopSignInUserAgent(): String {
+    val os = System.getProperty("os.name").orEmpty().lowercase()
+    return if (os.contains("linux")) {
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    } else {
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    }
+}
+
+private fun openSignInExternalBrowser(url: String) {
+    runCatching {
+        if (Desktop.isDesktopSupported()) {
+            Desktop.getDesktop().browse(URI(url))
+        }
+    }
+}
+
+/**
+ * Extracts a merged, deduplicated `Cookie` header from any JVM [CookieHandler] (including
+ * JavaFX WebKit's `com.sun.webkit.network.CookieManager`, which does not extend [CookieManager]).
+ */
+internal fun extractCookiesFromHandler(
+    handler: CookieHandler?,
+    uris: List<URI> = YOUTUBE_COOKIE_URIS,
+    supplementalDocumentCookie: String = "",
+): String {
+    if (handler == null && supplementalDocumentCookie.isBlank()) return ""
+    val pairs = LinkedHashMap<String, String>()
+
+    fun absorbHeader(rawHeader: String?) {
+        val normalized = normalizeCookieHeader(rawHeader.orEmpty())
+        if (normalized.isEmpty()) return
+        for (entry in normalized.split(';')) {
+            val name = entry.substringBefore('=').trim()
+            val value = entry.substringAfter('=', "").trim()
+            if (name.isNotEmpty()) {
+                pairs[name] = value
+            }
+        }
+    }
+
+    if (handler != null) {
+        for (uri in uris) {
+            val map = runCatching { handler.get(uri, emptyMap()) }.getOrNull().orEmpty()
+            for ((headerName, values) in map) {
+                if (headerName.equals("Cookie", ignoreCase = true) || headerName.equals("Cookie2", ignoreCase = true)) {
+                    values.forEach(::absorbHeader)
+                }
+            }
+        }
+        if (handler is CookieManager) {
+            for (uri in uris) {
+                absorbHeader(extractCookiesForUrl(handler, uri))
+            }
+        }
+    }
+
+    absorbHeader(supplementalDocumentCookie)
+    if (pairs.isEmpty()) return ""
+    return pairs.entries.joinToString("; ") { "${it.key}=${it.value}" }
+}
 
 /**
  * Extracts a `Cookie` header string for [uri] from [cookieManager], falling back to matching
@@ -79,16 +152,24 @@ internal fun extractCookiesForUrl(
 fun DesktopSignInDialog(
     onCookieCaptured: (cookie: String) -> Unit,
     onDismiss: () -> Unit,
+    onSessionCaptured: ((cookie: String, pageId: String?, dataSyncId: String?, authUser: String?) -> Unit)? = null,
 ) {
     val fxSupported = remember { JavaFxRuntime.isSupported() }
     var selectedTab by remember { mutableIntStateOf(if (fxSupported) 0 else 1) }
+    val handleCaptured: (String, String?, String?, String?) -> Unit = { cookie, pageId, dataSyncId, authUser ->
+        if (onSessionCaptured != null) {
+            onSessionCaptured(cookie, pageId, dataSyncId, authUser)
+        } else {
+            onCookieCaptured(cookie)
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
-            modifier = Modifier.width(760.dp).height(640.dp),
+            modifier = Modifier.width(780.dp).height(660.dp),
             shape = MaterialTheme.shapes.large,
             tonalElevation = 6.dp,
         ) {
@@ -117,7 +198,7 @@ fun DesktopSignInDialog(
                     Tab(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        text = { Text("Paste Cookie") },
+                        text = { Text("Paste Cookie / cURL") },
                     )
                 }
 
@@ -125,13 +206,14 @@ fun DesktopSignInDialog(
 
                 if (selectedTab == 0 && fxSupported) {
                     BrowserSignInTab(
-                        onCookieCaptured = onCookieCaptured,
+                        onSessionCaptured = handleCaptured,
+                        onSwitchToPasteTab = { selectedTab = 1 },
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     )
                 } else {
                     CookiePasteTab(
                         fxUnavailable = !fxSupported,
-                        onCookieCaptured = onCookieCaptured,
+                        onCookieCaptured = { cookie -> handleCaptured(cookie, null, null, null) },
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     )
                 }
@@ -140,27 +222,102 @@ fun DesktopSignInDialog(
     }
 }
 
+private data class CapturedYtCfg(
+    val pageId: String? = null,
+    val dataSyncId: String? = null,
+    val authUser: String? = null,
+)
+
 @Composable
 private fun BrowserSignInTab(
-    onCookieCaptured: (cookie: String) -> Unit,
+    onSessionCaptured: (cookie: String, pageId: String?, dataSyncId: String?, authUser: String?) -> Unit,
+    onSwitchToPasteTab: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val cookieManager = remember {
-        (CookieHandler.getDefault() as? CookieManager)
-            ?: CookieManager(null, CookiePolicy.ACCEPT_ALL).also { CookieHandler.setDefault(it) }
-    }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var currentLocation by remember { mutableStateOf(GOOGLE_LOGIN_URL) }
     var capturedCookie by remember { mutableStateOf<String?>(null) }
-    var statusText by remember { mutableStateOf("Sign in with your Google account, then confirm below.") }
+    var capturedCfg by remember { mutableStateOf(CapturedYtCfg()) }
+    var statusText by remember {
+        mutableStateOf("Sign in with Google below. If Google blocks the embedded view, use 'Paste Cookie / cURL'.")
+    }
 
-    val refreshCookies = {
-        val extracted = extractCookiesForUrl(cookieManager)
+    val refreshFromView: (supplementalDocCookie: String, cfg: CapturedYtCfg?) -> Unit = { docCookie, cfg ->
+        val extracted = extractCookiesFromHandler(
+            handler = CookieHandler.getDefault(),
+            supplementalDocumentCookie = docCookie,
+        )
+        if (cfg != null) {
+            capturedCfg = cfg
+        }
         if (hasRequiredYoutubeAuthCookies(extracted)) {
             capturedCookie = extracted
-            statusText = "YouTube Music session ready. Click 'Complete Sign-In' to save."
+            statusText = if (currentLocation.startsWith(MUSIC_YOUTUBE_ORIGIN)) {
+                "YouTube Music session ready. Click 'Complete Sign-In' to save."
+            } else {
+                "Google auth cookies detected — finish choosing a channel if asked, or click 'Complete Sign-In'."
+            }
         } else {
             capturedCookie = null
+        }
+    }
+
+    val probeWebViewSession = {
+        val view = webViewRef
+        if (view != null) {
+            Platform.runLater {
+                val loc = runCatching { view.engine.location.orEmpty() }.getOrDefault("")
+                val docCookie = if (loc.contains("youtube.com", ignoreCase = true)) {
+                    runCatching { view.engine.executeScript("document.cookie")?.toString().orEmpty() }.getOrDefault("")
+                } else {
+                    ""
+                }
+                val cfgRaw = if (loc.startsWith(MUSIC_YOUTUBE_ORIGIN)) {
+                    runCatching {
+                        view.engine.executeScript(
+                            """
+                            (function(){
+                              try {
+                                var cfg = window.ytcfg;
+                                if (!cfg || typeof cfg.get !== 'function') return '';
+                                return [
+                                  cfg.get('DELEGATED_SESSION_ID') || '',
+                                  cfg.get('DATASYNC_ID') || '',
+                                  cfg.get('SESSION_INDEX') !== undefined ? String(cfg.get('SESSION_INDEX')) : ''
+                                ].join('\n');
+                              } catch (e) { return ''; }
+                            })()
+                            """.trimIndent(),
+                        )?.toString().orEmpty()
+                    }.getOrDefault("")
+                } else {
+                    ""
+                }
+                val cfgParts = cfgRaw.split('\n')
+                val cfg = if (cfgRaw.isNotBlank()) {
+                    CapturedYtCfg(
+                        pageId = cfgParts.getOrNull(0)?.trim()?.takeIf { it.isNotEmpty() },
+                        dataSyncId = cfgParts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+                            ?.substringBefore("||")?.trim()?.takeIf { it.isNotEmpty() },
+                        authUser = cfgParts.getOrNull(2)?.trim()?.takeIf { it.isNotEmpty() },
+                    )
+                } else {
+                    null
+                }
+                SwingUtilities.invokeLater {
+                    if (loc.isNotBlank()) currentLocation = loc
+                    refreshFromView(docCookie, cfg)
+                }
+            }
+        } else {
+            refreshFromView("", null)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            delay(1_000L)
+            probeWebViewSession()
         }
     }
 
@@ -178,7 +335,11 @@ private fun BrowserSignInTab(
         Text(
             text = statusText,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (capturedCookie != null) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
         )
         Spacer(modifier = Modifier.height(8.dp))
 
@@ -186,22 +347,26 @@ private fun BrowserSignInTab(
             SwingPanel(
                 modifier = Modifier.fillMaxSize(),
                 factory = {
+                    if (CookieHandler.getDefault() == null) {
+                        CookieHandler.setDefault(CookieManager(null, CookiePolicy.ACCEPT_ALL))
+                    }
                     val jfxPanel = JFXPanel()
                     Platform.runLater {
                         val webView = WebView()
                         webViewRef = webView
                         val engine = webView.engine
                         engine.isJavaScriptEnabled = true
+                        engine.userAgent = desktopSignInUserAgent()
                         engine.locationProperty().addListener { _, _, loc ->
                             SwingUtilities.invokeLater {
                                 currentLocation = loc.orEmpty()
-                                refreshCookies()
+                                probeWebViewSession()
                             }
                         }
                         engine.loadWorker.stateProperty().addListener { _, _, state ->
                             if (state == Worker.State.SUCCEEDED) {
                                 SwingUtilities.invokeLater {
-                                    refreshCookies()
+                                    probeWebViewSession()
                                 }
                             }
                         }
@@ -222,21 +387,33 @@ private fun BrowserSignInTab(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = {
-                        cookieManager.cookieStore.removeAll()
+                        (CookieHandler.getDefault() as? CookieManager)?.cookieStore?.removeAll()
                         capturedCookie = null
+                        capturedCfg = CapturedYtCfg()
                         Platform.runLater { webViewRef?.engine?.load(GOOGLE_LOGIN_URL) }
                     },
                 ) {
                     Text("Reset Session")
                 }
-                OutlinedButton(onClick = refreshCookies) {
+                OutlinedButton(onClick = probeWebViewSession) {
                     Text("Check Session")
+                }
+                OutlinedButton(onClick = onSwitchToPasteTab) {
+                    Text("Use Browser Cookie")
                 }
             }
 
             Button(
-                enabled = capturedCookie != null && currentLocation.startsWith(MUSIC_YOUTUBE_ORIGIN),
-                onClick = { capturedCookie?.let(onCookieCaptured) },
+                enabled = capturedCookie != null,
+                onClick = {
+                    val cookie = capturedCookie ?: return@Button
+                    onSessionCaptured(
+                        cookie,
+                        capturedCfg.pageId,
+                        capturedCfg.dataSyncId ?: capturedCfg.pageId,
+                        capturedCfg.authUser,
+                    )
+                },
             ) {
                 Text("Complete Sign-In")
             }
@@ -259,23 +436,46 @@ private fun CookiePasteTab(
     ) {
         if (fxUnavailable) {
             Text(
-                text = "Embedded browser sign-in is unavailable in this environment. Paste a YouTube Music Cookie header instead.",
+                text = "Embedded browser sign-in is unavailable in this environment. Paste a YouTube Music Cookie header or DevTools cURL command instead.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Text(
-            text = "Open music.youtube.com in your browser, open DevTools -> Network -> select any request to music.youtube.com -> copy the Cookie request header.",
+            text = "1. Click 'Open YouTube Music' and sign in with your normal browser (Chrome, Edge, Firefox).\n2. Open DevTools (F12) -> Network -> right-click any request to music.youtube.com -> Copy as cURL (or copy the Cookie request header) and paste below.",
             style = MaterialTheme.typography.bodyMedium,
         )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { openSignInExternalBrowser(MUSIC_YOUTUBE_ORIGIN) }) {
+                Text("Open YouTube Music")
+            }
+            OutlinedButton(
+                onClick = {
+                    val pasted = runCatching {
+                        val cb = Toolkit.getDefaultToolkit().systemClipboard
+                        if (cb.isDataFlavorAvailable(DataFlavor.stringFlavor)) {
+                            cb.getData(DataFlavor.stringFlavor) as? String
+                        } else {
+                            null
+                        }
+                    }.getOrNull().orEmpty()
+                    if (pasted.isNotBlank()) {
+                        cookieInput = pasted
+                        errorText = null
+                    }
+                },
+            ) {
+                Text("Paste from Clipboard")
+            }
+        }
         OutlinedTextField(
             value = cookieInput,
             onValueChange = {
                 cookieInput = it
                 errorText = null
             },
-            label = { Text("Cookie header") },
-            placeholder = { Text("SID=...; HSID=...; SAPISID=...; ...") },
+            label = { Text("Cookie header or Copy as cURL") },
+            placeholder = { Text("SID=...; HSID=...; SAPISID=...; (or full curl 'https://music.youtube.com/...')") },
             modifier = Modifier.weight(1f).fillMaxWidth(),
             isError = errorText != null,
         )
