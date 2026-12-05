@@ -84,10 +84,12 @@ compose.desktop {
             windows {
                 menuGroup = "OpenChord"
                 upgradeUuid = "b8c4e7a2-5c31-4f9e-8b1a-7d3e9f2a1c40"
+                iconFile.set(file("packaging/windows/openchord.ico"))
             }
 
             linux {
                 packageName = "openchord"
+                iconFile.set(file("packaging/linux/openchord.png"))
             }
         }
     }

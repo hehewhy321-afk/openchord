@@ -21,7 +21,8 @@ object MpvBinaryResolver {
         appDir: Path?,
         pathEnv: String,
         isWindows: Boolean,
-    ): Path? = candidatePaths(overridePath, appDir, pathEnv, isWindows)
+        resourcesDir: Path? = defaultResourcesDir(),
+    ): Path? = candidatePaths(overridePath, appDir, pathEnv, isWindows, resourcesDir)
         .firstOrNull { isValidBinary(it, isWindows) }
 
     /** Lists all candidate paths inspected by [findBinary], in resolution order. */
@@ -30,29 +31,50 @@ object MpvBinaryResolver {
         appDir: Path?,
         pathEnv: String,
         isWindows: Boolean,
-    ): List<String> = candidatePaths(overridePath, appDir, pathEnv, isWindows)
+        resourcesDir: Path? = defaultResourcesDir(),
+    ): List<String> = candidatePaths(overridePath, appDir, pathEnv, isWindows, resourcesDir)
         .map { it.toString() }
 
     /** Best-effort discovery of the packaged desktop application directory, if running from one. */
-    fun defaultAppDir(): Path? {
-        val resourcesDir = System.getProperty("compose.application.resources.dir")
-            ?.takeIf { it.isNotBlank() }
-            ?.let { runCatching { Path.of(it) }.getOrNull() }
-        if (resourcesDir != null) return resourcesDir
+    fun defaultAppDir(): Path? = resolveAppDir()
 
-        val jpackageApp = System.getProperty("jpackage.app-path")
-            ?.takeIf { it.isNotBlank() }
+    /** Resolves the desktop app root from `jpackage.app-path` or `compose.application.resources.dir`. */
+    fun resolveAppDir(
+        jpackageAppPath: String? = System.getProperty("jpackage.app-path"),
+        resourcesDir: String? = System.getProperty("compose.application.resources.dir"),
+    ): Path? {
+        val jpackageParent = jpackageAppPath
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
             ?.let { runCatching { Path.of(it).parent }.getOrNull() }
-        return jpackageApp
+        if (jpackageParent != null) {
+            return if (jpackageParent.fileName?.toString() == "bin" && jpackageParent.parent != null) {
+                jpackageParent.parent
+            } else {
+                jpackageParent
+            }
+        }
+
+        return resourcesDir
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { runCatching { Path.of(it) }.getOrNull() }
     }
+
+    internal fun defaultResourcesDir(): Path? =
+        System.getProperty("compose.application.resources.dir")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { runCatching { Path.of(it) }.getOrNull() }
 
     private fun candidatePaths(
         overridePath: String?,
         appDir: Path?,
         pathEnv: String,
         isWindows: Boolean,
+        resourcesDir: Path?,
     ): List<Path> {
-        val candidates = mutableListOf<Path>()
+        val candidates = LinkedHashSet<Path>()
         val exeName = if (isWindows) "mpv.exe" else "mpv"
 
         overridePath?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
@@ -62,6 +84,27 @@ object MpvBinaryResolver {
         if (appDir != null) {
             candidates.add(appDir.resolve("bin").resolve(exeName))
             candidates.add(appDir.resolve(exeName))
+            candidates.add(appDir.resolve("usr").resolve("bin").resolve(exeName))
+            appDir.parent?.let { parent ->
+                candidates.add(parent.resolve("usr").resolve("bin").resolve(exeName))
+                parent.parent?.let { grandParent ->
+                    candidates.add(grandParent.resolve("usr").resolve("bin").resolve(exeName))
+                    grandParent.parent?.let { greatGrandParent ->
+                        candidates.add(greatGrandParent.resolve("usr").resolve("bin").resolve(exeName))
+                    }
+                }
+            }
+        }
+
+        if (resourcesDir != null) {
+            candidates.add(resourcesDir.resolve("bin").resolve(exeName))
+            candidates.add(resourcesDir.resolve(exeName))
+            resourcesDir.parent?.let { parent ->
+                candidates.add(parent.resolve("bin").resolve(exeName))
+                parent.parent?.let { grandParent ->
+                    candidates.add(grandParent.resolve("bin").resolve(exeName))
+                }
+            }
         }
 
         val separator = if (isWindows) ';' else ':'
@@ -71,7 +114,7 @@ object MpvBinaryResolver {
             runCatching { Path.of(dir).resolve(exeName) }.getOrNull()?.let { candidates.add(it) }
         }
 
-        return candidates
+        return candidates.toList()
     }
 
     private fun isValidBinary(path: Path, isWindows: Boolean): Boolean =

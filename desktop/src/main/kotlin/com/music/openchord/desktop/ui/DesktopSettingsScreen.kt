@@ -24,8 +24,10 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -56,10 +58,12 @@ import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.openchord.desktop.DesktopAppInfo
 import com.music.openchord.desktop.os.DesktopFilePicker
 import com.music.openchord.desktop.platform.DesktopBackup
 import com.music.openchord.desktop.platform.DesktopBackupSummary
 import com.music.openchord.desktop.platform.DesktopSettingsStore
+import com.music.openchord.desktop.platform.DesktopUpdateInfo
 import java.nio.file.Path
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -94,6 +98,11 @@ fun DesktopSettingsScreen(
     onImportBackup: (Path) -> Result<DesktopBackupSummary>,
     onShowMessage: (String) -> Unit,
     onTextInputFocusChanged: (Boolean) -> Unit,
+    availableUpdate: DesktopUpdateInfo? = null,
+    checkingForUpdates: Boolean = false,
+    onDiscordRpcEnabledChange: (Boolean) -> Unit = settings::setDiscordRpcEnabled,
+    onCheckForUpdates: () -> Unit = {},
+    onOpenUpdateUrl: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val playerTheme by settings.playerTheme.collectAsStateWithLifecycle()
@@ -104,6 +113,7 @@ fun DesktopSettingsScreen(
     val equalizerPreset by settings.equalizerPreset.collectAsStateWithLifecycle()
     val downloadLikedSongs by settings.downloadLikedSongs.collectAsStateWithLifecycle()
     val minimizeToTray by settings.minimizeToTray.collectAsStateWithLifecycle()
+    val discordRpcEnabled by settings.discordRpcEnabled.collectAsStateWithLifecycle()
     val localFolders by settings.localFolders.collectAsStateWithLifecycle()
     val mpvPathOverride by settings.mpvPathOverride.collectAsStateWithLifecycle()
 
@@ -189,6 +199,27 @@ fun DesktopSettingsScreen(
                     checked = minimizeToTray,
                     onCheckedChange = onMinimizeToTrayChange,
                     enabled = traySupported,
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Discord Rich Presence", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "Share the currently playing track on your local Discord client",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = discordRpcEnabled,
+                    onCheckedChange = onDiscordRpcEnabledChange,
                 )
             }
         }
@@ -525,7 +556,7 @@ fun DesktopSettingsScreen(
                 ) {
                     Text("Save")
                 }
-                if (mpvPathOverride != null) {
+                    if (mpvPathOverride != null) {
                     OutlinedButton(
                         onClick = {
                             mpvInput = ""
@@ -534,6 +565,57 @@ fun DesktopSettingsScreen(
                         },
                     ) {
                         Text("Clear")
+                    }
+                }
+            }
+        }
+
+        // ── Updates ─────────────────────────────────────────────────────────
+        SettingsSectionCard(title = "Application Updates") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "OpenChord Desktop v${DesktopAppInfo.versionName()}",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        text = if (availableUpdate != null) {
+                            "Update v${availableUpdate.version} available${availableUpdate.assetName?.let { " · $it" }.orEmpty()}"
+                        } else {
+                            "Check GitHub Releases for newer desktop installers"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (availableUpdate != null) {
+                            MaterialTheme.colorScheme.secondary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (availableUpdate != null) {
+                        Button(onClick = { onOpenUpdateUrl(availableUpdate.assetUrl ?: availableUpdate.releaseUrl) }) {
+                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Download v${availableUpdate.version}")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onCheckForUpdates,
+                        enabled = !checkingForUpdates,
+                    ) {
+                        if (checkingForUpdates) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(if (checkingForUpdates) "Checking…" else "Check for Updates")
                     }
                 }
             }

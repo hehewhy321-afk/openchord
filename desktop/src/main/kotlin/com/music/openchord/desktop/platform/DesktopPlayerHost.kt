@@ -48,6 +48,7 @@ class DesktopPlayerHost(
     private val engine: MpvAudioEngine,
     private val onBannerMessage: (String) -> Unit = {},
     externalScope: CoroutineScope? = null,
+    override val party: StateFlow<PartyUi> = MutableStateFlow(PartyUi()).asStateFlow(),
 ) : PlayerHost {
 
     private val scope: CoroutineScope = externalScope ?: CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -70,8 +71,6 @@ class DesktopPlayerHost(
                 started = SharingStarted.Eagerly,
                 initialValue = formatOutputUi(engine.activeSampleRateHz.value),
             )
-
-    override val party: StateFlow<PartyUi> = MutableStateFlow(PartyUi()).asStateFlow()
 
     override val musicVideoSupported: Boolean get() = false
 

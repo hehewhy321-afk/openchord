@@ -375,6 +375,36 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     private val _minimizeToTray = MutableStateFlow(false)
     val minimizeToTray: StateFlow<Boolean> = _minimizeToTray.asStateFlow()
 
+    private val _discordRpcEnabled = MutableStateFlow(true)
+    val discordRpcEnabled: StateFlow<Boolean> = _discordRpcEnabled.asStateFlow()
+
+    private val _listenTogetherServerUrl = MutableStateFlow(DesktopListenTogetherClient.DEFAULT_SERVER_URL)
+    val listenTogetherServerUrl: StateFlow<String> = _listenTogetherServerUrl.asStateFlow()
+
+    private val _webdavUrl = MutableStateFlow("")
+    val webdavUrl: StateFlow<String> = _webdavUrl.asStateFlow()
+
+    private val _webdavUsername = MutableStateFlow("")
+    val webdavUsername: StateFlow<String> = _webdavUsername.asStateFlow()
+
+    private val _webdavPassword = MutableStateFlow("")
+    val webdavPassword: StateFlow<String> = _webdavPassword.asStateFlow()
+
+    private val _smbHost = MutableStateFlow("")
+    val smbHost: StateFlow<String> = _smbHost.asStateFlow()
+
+    private val _smbShare = MutableStateFlow("")
+    val smbShare: StateFlow<String> = _smbShare.asStateFlow()
+
+    private val _smbBasePath = MutableStateFlow("")
+    val smbBasePath: StateFlow<String> = _smbBasePath.asStateFlow()
+
+    private val _smbUsername = MutableStateFlow("")
+    val smbUsername: StateFlow<String> = _smbUsername.asStateFlow()
+
+    private val _smbPassword = MutableStateFlow("")
+    val smbPassword: StateFlow<String> = _smbPassword.asStateFlow()
+
     /** Effective stream quality ceiling for the current connection and override. */
     val effectiveAudioQuality: AudioQuality
         get() = ceilingFor(
@@ -546,6 +576,51 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     fun setDownloadLikedSongs(value: Boolean) = updateBoolean(KEY_DOWNLOAD_LIKED_SONGS, value, _downloadLikedSongs)
 
     fun setMinimizeToTray(value: Boolean) = updateBoolean(KEY_MINIMIZE_TO_TRAY, value, _minimizeToTray)
+
+    fun setDiscordRpcEnabled(value: Boolean) = updateBoolean(KEY_DISCORD_RPC_ENABLED, value, _discordRpcEnabled)
+
+    fun setListenTogetherServerUrl(value: String) {
+        val cleaned = value.trim().trimEnd('/').ifBlank { DesktopListenTogetherClient.DEFAULT_SERVER_URL }
+        updateString(KEY_LISTEN_TOGETHER_SERVER_URL, cleaned, _listenTogetherServerUrl, cleaned)
+    }
+
+    fun setWebdavUrl(value: String) {
+        val cleaned = value.trim().trimEnd('/')
+        updateString(KEY_WEBDAV_URL, cleaned, _webdavUrl, cleaned)
+    }
+
+    fun setWebdavUsername(value: String) {
+        val cleaned = value.trim()
+        updateString(KEY_WEBDAV_USERNAME, cleaned, _webdavUsername, cleaned)
+    }
+
+    fun setWebdavPassword(value: String) {
+        updateString(KEY_WEBDAV_PASSWORD, value, _webdavPassword, value)
+    }
+
+    fun setSmbHost(value: String) {
+        val cleaned = value.trim()
+        updateString(KEY_SMB_HOST, cleaned, _smbHost, cleaned)
+    }
+
+    fun setSmbShare(value: String) {
+        val cleaned = value.trim().trim('/')
+        updateString(KEY_SMB_SHARE, cleaned, _smbShare, cleaned)
+    }
+
+    fun setSmbBasePath(value: String) {
+        val cleaned = value.trim().trim('/', '\\').replace('\\', '/')
+        updateString(KEY_SMB_BASE_PATH, cleaned, _smbBasePath, cleaned)
+    }
+
+    fun setSmbUsername(value: String) {
+        val cleaned = value.trim()
+        updateString(KEY_SMB_USERNAME, cleaned, _smbUsername, cleaned)
+    }
+
+    fun setSmbPassword(value: String) {
+        updateString(KEY_SMB_PASSWORD, value, _smbPassword, value)
+    }
 
     fun setAnimatedCanvas(value: Boolean) = updateBoolean(KEY_ANIMATED_CANVAS, value, _animatedCanvas)
     fun setCanvasOverCellular(value: Boolean) = updateBoolean(KEY_CANVAS_OVER_CELLULAR, value, _canvasOverCellular)
@@ -838,6 +913,20 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         _equalizerPreset.value = EqualizerPreset.matching(_equalizerBands.value)
         _downloadLikedSongs.value = readBool(KEY_DOWNLOAD_LIKED_SONGS, false)
         _minimizeToTray.value = readBool(KEY_MINIMIZE_TO_TRAY, false)
+        _discordRpcEnabled.value = readBool(KEY_DISCORD_RPC_ENABLED, true)
+        _listenTogetherServerUrl.value = readString(KEY_LISTEN_TOGETHER_SERVER_URL)
+            ?.trim()
+            ?.trimEnd('/')
+            ?.takeIf { it.isNotEmpty() }
+            ?: DesktopListenTogetherClient.DEFAULT_SERVER_URL
+        _webdavUrl.value = readString(KEY_WEBDAV_URL).orEmpty().trim().trimEnd('/')
+        _webdavUsername.value = readString(KEY_WEBDAV_USERNAME).orEmpty().trim()
+        _webdavPassword.value = readString(KEY_WEBDAV_PASSWORD).orEmpty()
+        _smbHost.value = readString(KEY_SMB_HOST).orEmpty().trim()
+        _smbShare.value = readString(KEY_SMB_SHARE).orEmpty().trim().trim('/')
+        _smbBasePath.value = readString(KEY_SMB_BASE_PATH).orEmpty().trim().trim('/', '\\').replace('\\', '/')
+        _smbUsername.value = readString(KEY_SMB_USERNAME).orEmpty().trim()
+        _smbPassword.value = readString(KEY_SMB_PASSWORD).orEmpty()
     }
 
     private fun migrateLegacyQualityLocked() {
@@ -1028,6 +1117,15 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         const val KEY_DOWNLOAD_LIKED_SONGS = "download_liked_songs"
         const val KEY_EQ_ENABLED = "equalizer_enabled"
         const val KEY_EQ_BANDS = "equalizer_bands"
+        const val KEY_DISCORD_RPC_ENABLED = "discord_rpc_enabled"
+        const val KEY_WEBDAV_URL = "webdav_url"
+        const val KEY_WEBDAV_USERNAME = "webdav_username"
+        const val KEY_WEBDAV_PASSWORD = "webdav_password"
+        const val KEY_SMB_HOST = "smb_host"
+        const val KEY_SMB_SHARE = "smb_share"
+        const val KEY_SMB_BASE_PATH = "smb_base_path"
+        const val KEY_SMB_USERNAME = "smb_username"
+        const val KEY_SMB_PASSWORD = "smb_password"
 
         // Desktop-specific keys:
         const val KEY_DESKTOP_VOLUME = "desktop_volume"
@@ -1035,10 +1133,13 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         const val KEY_APP_LANGUAGE = "app_language"
         const val KEY_LOCAL_FOLDERS = "desktop_local_folders"
         const val KEY_MINIMIZE_TO_TRAY = "desktop_minimize_to_tray"
+        const val KEY_LISTEN_TOGETHER_SERVER_URL = "listen_together_server_url"
 
         private val DEVICE_LOCAL = setOf(
             KEY_MPV_PATH_OVERRIDE,
             KEY_LOCAL_FOLDERS,
+            KEY_WEBDAV_PASSWORD,
+            KEY_SMB_PASSWORD,
         )
 
         private val LEGACY_SOURCES = setOf(

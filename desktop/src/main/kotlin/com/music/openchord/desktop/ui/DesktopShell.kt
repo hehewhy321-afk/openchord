@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MoreVert
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -121,6 +123,9 @@ import com.music.openchord.desktop.auth.DesktopAccountSession
 import com.music.openchord.desktop.auth.DesktopSignInDialog
 import com.music.openchord.desktop.os.DesktopFilePicker
 import com.music.openchord.desktop.os.TrayController
+import com.music.openchord.desktop.platform.DesktopUpdateInfo
+import java.awt.Desktop
+import java.net.URI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -179,6 +184,34 @@ fun DesktopShell(
     val localFolders by viewModel.localFolders.collectAsStateWithLifecycle()
     val localSongs by viewModel.localSongs.collectAsStateWithLifecycle()
     val localScanning by viewModel.localScanning.collectAsStateWithLifecycle()
+
+    val webdavUrl by viewModel.settings.webdavUrl.collectAsStateWithLifecycle()
+    val webdavUsername by viewModel.settings.webdavUsername.collectAsStateWithLifecycle()
+    val webdavPassword by viewModel.settings.webdavPassword.collectAsStateWithLifecycle()
+    val webdavSongs by viewModel.webdavSongs.collectAsStateWithLifecycle()
+    val webdavLoading by viewModel.webdavLoading.collectAsStateWithLifecycle()
+    val webdavError by viewModel.webdavError.collectAsStateWithLifecycle()
+
+    val smbHost by viewModel.settings.smbHost.collectAsStateWithLifecycle()
+    val smbShare by viewModel.settings.smbShare.collectAsStateWithLifecycle()
+    val smbBasePath by viewModel.settings.smbBasePath.collectAsStateWithLifecycle()
+    val smbUsername by viewModel.settings.smbUsername.collectAsStateWithLifecycle()
+    val smbPassword by viewModel.settings.smbPassword.collectAsStateWithLifecycle()
+    val smbSongs by viewModel.smbSongs.collectAsStateWithLifecycle()
+    val smbLoading by viewModel.smbLoading.collectAsStateWithLifecycle()
+    val smbError by viewModel.smbError.collectAsStateWithLifecycle()
+
+    val party by viewModel.party.collectAsStateWithLifecycle()
+    val partyConnectionState by viewModel.partyConnectionState.collectAsStateWithLifecycle()
+    val partyServerUrl by viewModel.partyServerUrl.collectAsStateWithLifecycle()
+    val partyLastError by viewModel.partyLastError.collectAsStateWithLifecycle()
+    val partyClockSynced by viewModel.partyClockSynced.collectAsStateWithLifecycle()
+    val partyRoundTripMs by viewModel.partyRoundTripMs.collectAsStateWithLifecycle()
+    val listenTogetherDialogOpen by viewModel.listenTogetherDialogOpen.collectAsStateWithLifecycle()
+
+    val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
+    val checkingForUpdates by viewModel.checkingForUpdates.collectAsStateWithLifecycle()
+    val updateBannerDismissed by viewModel.updateBannerDismissed.collectAsStateWithLifecycle()
 
     val downloadedSongs by viewModel.downloadedSongs.collectAsStateWithLifecycle()
     val downloadedIds by viewModel.downloadedIds.collectAsStateWithLifecycle()
@@ -286,6 +319,12 @@ fun DesktopShell(
                                 isError = false,
                                 onDismiss = viewModel::dismissError,
                             )
+                        } else if (availableUpdate != null && !updateBannerDismissed) {
+                            UpdateAvailableBanner(
+                                update = availableUpdate!!,
+                                onDownload = { openDesktopBrowserUrl(availableUpdate!!.assetUrl ?: availableUpdate!!.releaseUrl) },
+                                onDismiss = viewModel::dismissUpdateBanner,
+                            )
                         }
 
                         Row(
@@ -313,6 +352,7 @@ fun DesktopShell(
                                     Triple(DesktopTab.DOWNLOADS, "Downloads", BitChordIcons.Download),
                                     Triple(DesktopTab.SEARCH, "Search", BitChordIcons.TabSearch),
                                     Triple(DesktopTab.LOCAL, "Local", Icons.Rounded.Folder),
+                                    Triple(DesktopTab.SOURCES, "Sources", Icons.Rounded.Cloud),
                                 )
                                 navItems.forEach { (tab, label, icon) ->
                                     NavigationRailItem(
@@ -538,6 +578,18 @@ fun DesktopShell(
                                                             icon = Icons.Rounded.Folder,
                                                         ),
                                                     )
+                                                    add(
+                                                        LibraryLink(
+                                                            item = ShelfItem(
+                                                                title = "Network & Party",
+                                                                subtitle = "",
+                                                                thumbnailUrl = null,
+                                                                videoId = null,
+                                                                browseId = SOURCES_LINK_BROWSE_ID,
+                                                            ),
+                                                            icon = Icons.Rounded.Cloud,
+                                                        ),
+                                                    )
                                                 }
                                             }
                                             LibraryScreen(
@@ -548,6 +600,7 @@ fun DesktopShell(
                                                     when (item.browseId) {
                                                         LOCAL_LINK_BROWSE_ID -> viewModel.selectTab(DesktopTab.LOCAL)
                                                         DOWNLOADS_LINK_BROWSE_ID -> viewModel.selectTab(DesktopTab.DOWNLOADS)
+                                                        SOURCES_LINK_BROWSE_ID -> viewModel.selectTab(DesktopTab.SOURCES)
                                                         else -> viewModel.openShelfItem(item)
                                                     }
                                                 },
@@ -710,6 +763,53 @@ fun DesktopShell(
                                             )
                                         }
 
+                                        DesktopTab.SOURCES -> {
+                                            DesktopSourcesScreen(
+                                                webdavUrl = webdavUrl,
+                                                webdavUsername = webdavUsername,
+                                                webdavPassword = webdavPassword,
+                                                webdavSongs = webdavSongs,
+                                                webdavLoading = webdavLoading,
+                                                webdavError = webdavError,
+                                                smbHost = smbHost,
+                                                smbShare = smbShare,
+                                                smbBasePath = smbBasePath,
+                                                smbUsername = smbUsername,
+                                                smbPassword = smbPassword,
+                                                smbSongs = smbSongs,
+                                                smbLoading = smbLoading,
+                                                smbError = smbError,
+                                                party = party,
+                                                partyConnectionState = partyConnectionState,
+                                                partyServerUrl = partyServerUrl,
+                                                partyLastError = partyLastError,
+                                                partyClockSynced = partyClockSynced,
+                                                partyRoundTripMs = partyRoundTripMs,
+                                                currentSong = currentSong,
+                                                isPlaying = playbackState.isPlaying,
+                                                likedOverrides = likedOverrides,
+                                                onSaveWebDav = viewModel::saveWebDavConfig,
+                                                onTestWebDav = viewModel::testWebDavConnection,
+                                                onRefreshWebDav = viewModel::refreshWebDavSources,
+                                                onSaveSmb = viewModel::saveSmbConfig,
+                                                onTestSmb = viewModel::testSmbConnection,
+                                                onRefreshSmb = viewModel::refreshSmbSources,
+                                                onSavePartyServerUrl = viewModel::setListenTogetherServerUrl,
+                                                onCreateParty = viewModel::createListenTogetherRoom,
+                                                onJoinParty = viewModel::joinListenTogetherRoom,
+                                                onLeaveParty = viewModel::leaveListenTogetherRoom,
+                                                onPlayAll = { list -> viewModel.playQueue(list, 0) },
+                                                onShuffleAll = { list ->
+                                                    if (list.isNotEmpty()) viewModel.playQueue(list.shuffled(), 0)
+                                                },
+                                                onPlayAt = { list, idx -> viewModel.playQueue(list, idx) },
+                                                onPlayNext = viewModel::enqueueNext,
+                                                onAddToQueue = viewModel::addToQueue,
+                                                onToggleLike = viewModel::toggleLike,
+                                                onTextInputFocusChanged = onTextInputFocusChanged,
+                                            )
+                                        }
+
                                         DesktopTab.SETTINGS -> {
                                             DesktopSettingsScreen(
                                                 settings = viewModel.settings,
@@ -732,6 +832,11 @@ fun DesktopShell(
                                                 onImportBackup = viewModel::importBackup,
                                                 onShowMessage = viewModel::showMessage,
                                                 onTextInputFocusChanged = onTextInputFocusChanged,
+                                                availableUpdate = availableUpdate,
+                                                checkingForUpdates = checkingForUpdates,
+                                                onDiscordRpcEnabledChange = viewModel::setDiscordRpcEnabled,
+                                                onCheckForUpdates = { viewModel.checkForUpdates(userInitiated = true) },
+                                                onOpenUpdateUrl = ::openDesktopBrowserUrl,
                                             )
                                         }
                                     }
@@ -828,9 +933,7 @@ fun DesktopShell(
                                     )
                                 }
                             },
-                            onListenTogether = {
-                                viewModel.showMessage("Listen Together is not available on desktop")
-                            },
+                            onListenTogether = viewModel::openListenTogether,
                             lyrics = lyrics,
                             lyricsSource = lyricsSource,
                             lyricsProviderStates = lyricsProviderStates,
@@ -931,6 +1034,23 @@ fun DesktopShell(
                             viewModel.signOut()
                         },
                         onDismiss = { accountDialogOpen = false },
+                    )
+                }
+
+                if (listenTogetherDialogOpen) {
+                    DesktopListenTogetherDialog(
+                        party = party,
+                        connectionState = partyConnectionState,
+                        serverUrl = partyServerUrl,
+                        lastError = partyLastError,
+                        clockSynced = partyClockSynced,
+                        roundTripMs = partyRoundTripMs,
+                        onSaveServerUrl = viewModel::setListenTogetherServerUrl,
+                        onCreateRoom = viewModel::createListenTogetherRoom,
+                        onJoinRoom = viewModel::joinListenTogetherRoom,
+                        onLeaveRoom = viewModel::leaveListenTogetherRoom,
+                        onTextInputFocusChanged = onTextInputFocusChanged,
+                        onDismiss = viewModel::closeListenTogether,
                     )
                 }
             }
@@ -1461,5 +1581,59 @@ private fun StatusBanner(
     }
 }
 
+private fun openDesktopBrowserUrl(rawUrl: String) {
+    val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return
+    runCatching {
+        if (Desktop.isDesktopSupported()) {
+            Desktop.getDesktop().browse(uri)
+        }
+    }
+}
+
+@Composable
+private fun UpdateAvailableBanner(
+    update: DesktopUpdateInfo,
+    onDownload: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SystemUpdate,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = "OpenChord v${update.version} is available${update.assetName?.let { " ($it)" }.orEmpty()}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onDownload) {
+                Text("Download", color = MaterialTheme.colorScheme.secondary)
+            }
+            IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Dismiss update banner",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+
 private const val LOCAL_LINK_BROWSE_ID = "desktop:local"
 private const val DOWNLOADS_LINK_BROWSE_ID = "desktop:downloads"
+private const val SOURCES_LINK_BROWSE_ID = "desktop:sources"

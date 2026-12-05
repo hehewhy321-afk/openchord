@@ -31,6 +31,7 @@ import com.music.bitchord.playback.EqualizerPreset
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.playback.QueueWindow
 import com.music.bitchord.ui.LyricsProviderState
+import com.music.bitchord.ui.player.PartyUi
 import com.music.bitchord.ui.player.RepeatModes
 import com.music.openchord.desktop.audio.MpvAudioEngine
 import com.music.openchord.desktop.audio.PlaybackStateSnapshot
@@ -39,16 +40,25 @@ import com.music.openchord.desktop.auth.DesktopAuthStore
 import com.music.openchord.desktop.auth.hasRequiredYoutubeAuthCookies
 import com.music.openchord.desktop.auth.normalizeCookieHeader
 import com.music.openchord.desktop.media.DesktopLyricsController
+import com.music.openchord.desktop.media.DesktopSmbClient
+import com.music.openchord.desktop.media.DesktopWebDavClient
 import com.music.openchord.desktop.media.LocalAudioScanner
+import com.music.openchord.desktop.media.SmbStreamProxy
+import com.music.openchord.desktop.os.DiscordRpcClient
 import com.music.openchord.desktop.os.MediaKeysBridge
 import com.music.openchord.desktop.os.MediaTransportCallbacks
 import com.music.openchord.desktop.platform.DesktopBackup
 import com.music.openchord.desktop.platform.DesktopBackupSummary
 import com.music.openchord.desktop.platform.DesktopDownloadsManager
 import com.music.openchord.desktop.platform.DesktopLikesStore
+import com.music.openchord.desktop.platform.DesktopListenTogetherClient
 import com.music.openchord.desktop.platform.DesktopListeningStats
 import com.music.openchord.desktop.platform.DesktopSettingsStore
+import com.music.openchord.desktop.platform.DesktopUpdateInfo
+import com.music.openchord.desktop.platform.DesktopUpdater
 import com.music.openchord.desktop.platform.DownloadedTrackEntry
+import com.music.openchord.desktop.platform.ListenTogetherConnectionState
+import java.io.Closeable
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
@@ -60,6 +70,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -86,6 +97,7 @@ enum class DesktopTab {
     DOWNLOADS,
     SEARCH,
     LOCAL,
+    SOURCES,
     SETTINGS,
 }
 
@@ -175,7 +187,61 @@ class DesktopViewModel(
         YtMusicRepository.rate(id, status)
     },
     private val clockMs: () -> Long = System::currentTimeMillis,
+    private val discordPresence: DiscordPresenceBridge? = DefaultDiscordPresenceBridge(),
+    val smbProxy: SmbStreamProxy = SmbStreamProxy(),
+    private val webDavLister: suspend (String, String, String) -> Result<List<Song>> = { url, user, pass ->
+        DesktopWebDavClient.listAudioTracks(url = url, username = user, password = pass)
+    },
+    private val webDavTester: suspend (String, String, String) -> Result<Unit> = { url, user, pass ->
+        DesktopWebDavClient.testConnection(url = url, username = user, password = pass)
+    },
+    private val smbLister: suspend (String, String, String, String, String, SmbStreamProxy) -> Result<List<Song>> =
+        { host, share, basePath, user, pass, proxy ->
+            DesktopSmbClient.listAudioTracks(
+                host = host,
+                share = share,
+                basePath = basePath,
+                username = user,
+                password = pass,
+                proxy = proxy,
+            )
+        },
+    private val smbTester: suspend (String, String, String, String, String) -> Result<Unit> =
+        { host, share, basePath, user, pass ->
+            DesktopSmbClient.testConnection(
+                host = host,
+                share = share,
+                basePath = basePath,
+                username = user,
+                password = pass,
+            )
+        },
+    val listenTogetherClient: DesktopListenTogetherClient = DesktopListenTogetherClient(
+        initialServerUrl = settings.listenTogetherServerUrl.value,
+    ),
+    private val checkUpdate: suspend () -> DesktopUpdateInfo? = { DesktopUpdater.checkLatest() },
+    checkUpdatesOnStartup: Boolean = autoLoadHome,
 ) {
+    interface DiscordPresenceBridge : Closeable {
+        fun updatePresence(song: Song?, isPlaying: Boolean, positionMs: Long, durationMs: Long)
+        fun clearPresence()
+    }
+
+    private class DefaultDiscordPresenceBridge(
+        private val client: DiscordRpcClient = DiscordRpcClient(),
+    ) : DiscordPresenceBridge {
+        override fun updatePresence(song: Song?, isPlaying: Boolean, positionMs: Long, durationMs: Long) {
+            client.updatePresence(song, isPlaying, positionMs, durationMs)
+        }
+
+        override fun clearPresence() {
+            client.clearPresence()
+        }
+
+        override fun close() {
+            client.close()
+        }
+    }
     private val ownedScope: CoroutineScope? =
         if (externalScope == null) CoroutineScope(SupervisorJob() + Dispatchers.Default) else null
     private val scope: CoroutineScope = externalScope ?: ownedScope!!
@@ -261,6 +327,64 @@ class DesktopViewModel(
     private var localScanJob: Job? = null
     private var localAttempted = false
 
+    // ── Network Sources (WebDAV & SMB) ───────────────────────────────────────
+
+    private val _webdavSongs = MutableStateFlow<List<Song>>(emptyList())
+    val webdavSongs: StateFlow<List<Song>> = _webdavSongs.asStateFlow()
+
+    private val _webdavLoading = MutableStateFlow(false)
+    val webdavLoading: StateFlow<Boolean> = _webdavLoading.asStateFlow()
+
+    private val _webdavError = MutableStateFlow<String?>(null)
+    val webdavError: StateFlow<String?> = _webdavError.asStateFlow()
+
+    private var webdavLoadJob: Job? = null
+    private var webdavAttempted = false
+
+    private val _smbSongs = MutableStateFlow<List<Song>>(emptyList())
+    val smbSongs: StateFlow<List<Song>> = _smbSongs.asStateFlow()
+
+    private val _smbLoading = MutableStateFlow(false)
+    val smbLoading: StateFlow<Boolean> = _smbLoading.asStateFlow()
+
+    private val _smbError = MutableStateFlow<String?>(null)
+    val smbError: StateFlow<String?> = _smbError.asStateFlow()
+
+    private var smbLoadJob: Job? = null
+    private var smbAttempted = false
+
+    // ── Listen Together Party ────────────────────────────────────────────────
+
+    val party: StateFlow<PartyUi> = listenTogetherClient.party
+    val partyRoomCode: StateFlow<String?> = listenTogetherClient.roomCode
+    val partyConnectionState: StateFlow<ListenTogetherConnectionState> = listenTogetherClient.connectionState
+    val partyServerUrl: StateFlow<String> = listenTogetherClient.serverUrl
+    val partyLastError: StateFlow<String?> = listenTogetherClient.lastError
+    val partyClockSynced: StateFlow<Boolean> = listenTogetherClient.clockSynced
+    val partyRoundTripMs: StateFlow<Long> = listenTogetherClient.roundTripMs
+
+    private val _listenTogetherDialogOpen = MutableStateFlow(false)
+    val listenTogetherDialogOpen: StateFlow<Boolean> = _listenTogetherDialogOpen.asStateFlow()
+
+    @Volatile
+    private var lastAppliedPartySeq: Long = -1L
+
+    @Volatile
+    private var suppressPartyPublish: Boolean = false
+
+    // ── Updates ──────────────────────────────────────────────────────────────
+
+    private val _availableUpdate = MutableStateFlow<DesktopUpdateInfo?>(null)
+    val availableUpdate: StateFlow<DesktopUpdateInfo?> = _availableUpdate.asStateFlow()
+
+    private val _checkingForUpdates = MutableStateFlow(false)
+    val checkingForUpdates: StateFlow<Boolean> = _checkingForUpdates.asStateFlow()
+
+    private val _updateBannerDismissed = MutableStateFlow(false)
+    val updateBannerDismissed: StateFlow<Boolean> = _updateBannerDismissed.asStateFlow()
+
+    private var updateCheckJob: Job? = null
+
     // ── Detail Stack ─────────────────────────────────────────────────────────
 
     private val _detailStack = MutableStateFlow<List<DesktopDetailPage>>(emptyList())
@@ -315,9 +439,8 @@ class DesktopViewModel(
     val playbackState: StateFlow<PlaybackStateSnapshot> = engine.state
     val playbackPosition: PlaybackPosition = PlaybackPosition()
 
-    val mpvMissing: StateFlow<Boolean> = engine.state
-        .map { it.mpvMissing }
-        .stateIn(scope, SharingStarted.Eagerly, engine.state.value.mpvMissing)
+    private val _mpvMissing = MutableStateFlow(engine.state.value.mpvMissing)
+    val mpvMissing: StateFlow<Boolean> = _mpvMissing.asStateFlow()
 
     val likedOverrides: StateFlow<Map<String, LikeStatus>> = LikeState.overrides
 
@@ -377,6 +500,21 @@ class DesktopViewModel(
     private var lastMediaPlaying: Boolean? = null
     private var lastMediaDurationMs: Long = -1L
 
+    private var lastDiscordSongId: String? = null
+    private var lastDiscordPlaying: Boolean? = null
+    private var lastDiscordDurationMs: Long = -1L
+    private var forceDiscordSync: Boolean = false
+    private val discordActions = Channel<() -> Unit>(Channel.UNLIMITED)
+    private val discordWorkerJob: Job? = if (discordPresence != null) {
+        scope.launch(ioDispatcher) {
+            for (action in discordActions) {
+                runCatching { action() }
+            }
+        }
+    } else {
+        null
+    }
+
     init {
         engine.setVolume(settings.desktopVolume.value)
         engine.setSpeed(settings.playbackSpeed.value)
@@ -419,6 +557,29 @@ class DesktopViewModel(
         scope.launch {
             _currentSong.collect { song ->
                 publishMediaKeysMetadata(song, engine.state.value)
+                publishDiscordPresence(song, engine.state.value)
+            }
+        }
+
+        scope.launch {
+            settings.discordRpcEnabled.drop(1).collect { enabled ->
+                if (!enabled) {
+                    lastDiscordSongId = null
+                    lastDiscordPlaying = null
+                    lastDiscordDurationMs = -1L
+                    discordPresence?.let { bridge ->
+                        discordActions.trySend { bridge.clearPresence() }
+                    }
+                } else {
+                    forceDiscordSync = true
+                    publishDiscordPresence(_currentSong.value, engine.state.value)
+                }
+            }
+        }
+
+        scope.launch {
+            listenTogetherClient.playback.collect { pb ->
+                applyRemotePartyPlayback(pb)
             }
         }
 
@@ -432,10 +593,6 @@ class DesktopViewModel(
 
         scope.launch {
             engine.state.collect { snap ->
-                playbackPosition.report(snap.positionMs, isPlaying = snap.isPlaying)
-                updateListeningStats(isPlaying = snap.isPlaying)
-                publishMediaKeysMetadata(_currentSong.value, snap)
-                mediaKeysBridge?.updatePosition(snap.positionMs.coerceAtLeast(0L) * 1_000L)
                 val err = snap.error
                 if (err != null && err != lastSeenEngineError) {
                     lastSeenEngineError = err
@@ -443,6 +600,12 @@ class DesktopViewModel(
                 } else if (err == null) {
                     lastSeenEngineError = null
                 }
+                _mpvMissing.value = snap.mpvMissing
+                playbackPosition.report(snap.positionMs, isPlaying = snap.isPlaying)
+                updateListeningStats(isPlaying = snap.isPlaying)
+                publishMediaKeysMetadata(_currentSong.value, snap)
+                publishDiscordPresence(_currentSong.value, snap)
+                mediaKeysBridge?.updatePosition(snap.positionMs.coerceAtLeast(0L) * 1_000L)
             }
         }
 
@@ -465,6 +628,10 @@ class DesktopViewModel(
                 scanLocalLibrary()
             }
         }
+
+        if (checkUpdatesOnStartup) {
+            checkForUpdates(userInitiated = false)
+        }
     }
 
     // ── Navigation & Dialog Controls ─────────────────────────────────────────
@@ -479,6 +646,14 @@ class DesktopViewModel(
                 loadLibraryPlaylists()
             }
             DesktopTab.LOCAL -> if (!localAttempted) scanLocalLibrary()
+            DesktopTab.SOURCES -> {
+                if (!webdavAttempted && DesktopWebDavClient.isConfigured(settings.webdavUrl.value)) {
+                    refreshWebDavSources()
+                }
+                if (!smbAttempted && settings.smbHost.value.isNotBlank() && settings.smbShare.value.isNotBlank()) {
+                    refreshSmbSources()
+                }
+            }
             DesktopTab.HOME,
             DesktopTab.DOWNLOADS,
             DesktopTab.SEARCH,
@@ -511,6 +686,40 @@ class DesktopViewModel(
 
     fun closeAppearance() {
         _appearanceOpen.value = false
+    }
+
+    fun openListenTogether() {
+        _listenTogetherDialogOpen.value = true
+    }
+
+    fun closeListenTogether() {
+        _listenTogetherDialogOpen.value = false
+    }
+
+    fun dismissUpdateBanner() {
+        _updateBannerDismissed.value = true
+    }
+
+    fun checkForUpdates(userInitiated: Boolean = true) {
+        updateCheckJob?.cancel()
+        _checkingForUpdates.value = true
+        updateCheckJob = scope.launch {
+            try {
+                val update = runCatching { checkUpdate() }.getOrNull()
+                if (update != null) {
+                    _availableUpdate.value = update
+                    _updateBannerDismissed.value = false
+                } else if (userInitiated) {
+                    showMessage("You're up to date (v${DesktopAppInfo.versionName()})")
+                }
+            } finally {
+                _checkingForUpdates.value = false
+            }
+        }
+    }
+
+    fun setDiscordRpcEnabled(enabled: Boolean) {
+        settings.setDiscordRpcEnabled(enabled)
     }
 
     fun showMessage(message: String) {
@@ -833,6 +1042,183 @@ class DesktopViewModel(
             } finally {
                 _localScanning.value = false
             }
+        }
+    }
+
+    // ── Network Sources (WebDAV & SMB) ───────────────────────────────────────
+
+    fun saveWebDavConfig(url: String, username: String, password: String) {
+        settings.setWebdavUrl(url)
+        settings.setWebdavUsername(username)
+        settings.setWebdavPassword(password)
+        _webdavError.value = null
+    }
+
+    fun testWebDavConnection(url: String, username: String, password: String) {
+        scope.launch {
+            val result = webDavTester(url, username, password)
+            result.fold(
+                onSuccess = {
+                    _webdavError.value = null
+                    showMessage("WebDAV connection succeeded")
+                },
+                onFailure = { err ->
+                    val msg = err.message ?: "WebDAV connection failed"
+                    _webdavError.value = msg
+                    showMessage(msg)
+                },
+            )
+        }
+    }
+
+    fun refreshWebDavSources() {
+        webdavAttempted = true
+        val url = settings.webdavUrl.value
+        if (!DesktopWebDavClient.isConfigured(url)) {
+            _webdavSongs.value = emptyList()
+            _webdavError.value = "Enter a valid WebDAV server URL first"
+            return
+        }
+        webdavLoadJob?.cancel()
+        _webdavLoading.value = true
+        _webdavError.value = null
+        val username = settings.webdavUsername.value
+        val password = settings.webdavPassword.value
+        webdavLoadJob = scope.launch {
+            try {
+                webDavLister(url, username, password).fold(
+                    onSuccess = { songs ->
+                        _webdavSongs.value = songs
+                        _webdavError.value = null
+                    },
+                    onFailure = { err ->
+                        _webdavError.value = err.message ?: "Failed to list WebDAV tracks"
+                    },
+                )
+            } finally {
+                _webdavLoading.value = false
+            }
+        }
+    }
+
+    fun saveSmbConfig(
+        host: String,
+        share: String,
+        basePath: String,
+        username: String,
+        password: String,
+    ) {
+        settings.setSmbHost(host)
+        settings.setSmbShare(share)
+        settings.setSmbBasePath(basePath)
+        settings.setSmbUsername(username)
+        settings.setSmbPassword(password)
+        _smbError.value = null
+    }
+
+    fun testSmbConnection(
+        host: String,
+        share: String,
+        basePath: String,
+        username: String,
+        password: String,
+    ) {
+        scope.launch {
+            val result = smbTester(host, share, basePath, username, password)
+            result.fold(
+                onSuccess = {
+                    _smbError.value = null
+                    showMessage("SMB connection succeeded")
+                },
+                onFailure = { err ->
+                    val msg = err.message ?: "SMB connection failed"
+                    _smbError.value = msg
+                    showMessage(msg)
+                },
+            )
+        }
+    }
+
+    fun refreshSmbSources() {
+        smbAttempted = true
+        val host = settings.smbHost.value
+        val share = settings.smbShare.value
+        if (host.isBlank() || share.isBlank()) {
+            _smbSongs.value = emptyList()
+            _smbError.value = "Enter an SMB host and share name first"
+            return
+        }
+        smbLoadJob?.cancel()
+        _smbLoading.value = true
+        _smbError.value = null
+        val basePath = settings.smbBasePath.value
+        val username = settings.smbUsername.value
+        val password = settings.smbPassword.value
+        smbLoadJob = scope.launch {
+            try {
+                smbLister(host, share, basePath, username, password, smbProxy).fold(
+                    onSuccess = { songs ->
+                        _smbSongs.value = songs
+                        _smbError.value = null
+                    },
+                    onFailure = { err ->
+                        _smbError.value = err.message ?: "Failed to list SMB tracks"
+                    },
+                )
+            } finally {
+                _smbLoading.value = false
+            }
+        }
+    }
+
+    // ── Listen Together Party ────────────────────────────────────────────────
+
+    fun setListenTogetherServerUrl(url: String) {
+        settings.setListenTogetherServerUrl(url)
+        listenTogetherClient.setServerUrl(settings.listenTogetherServerUrl.value)
+    }
+
+    fun createListenTogetherRoom(displayName: String = "") {
+        scope.launch {
+            val cleanName = displayName.trim().ifBlank { defaultPartyDisplayName() }
+            listenTogetherClient.createRoom(displayName = cleanName).fold(
+                onSuccess = { code ->
+                    showMessage("Created Listen Together room $code")
+                    val current = _currentSong.value
+                    if (current != null) {
+                        listenTogetherClient.publishTrackState(
+                            song = current,
+                            positionMs = engine.state.value.positionMs.coerceAtLeast(0L),
+                            isPlaying = engine.state.value.isPlaying,
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    showMessage(err.message ?: "Could not create room")
+                },
+            )
+        }
+    }
+
+    fun joinListenTogetherRoom(code: String, displayName: String = "") {
+        scope.launch {
+            val cleanName = displayName.trim().ifBlank { defaultPartyDisplayName() }
+            listenTogetherClient.joinRoom(code = code, displayName = cleanName).fold(
+                onSuccess = { joined ->
+                    showMessage("Joined Listen Together room $joined")
+                },
+                onFailure = { err ->
+                    showMessage(err.message ?: "Could not join room")
+                },
+            )
+        }
+    }
+
+    fun leaveListenTogetherRoom() {
+        scope.launch {
+            listenTogetherClient.leaveRoom()
+            lastAppliedPartySeq = -1L
+            showMessage("Left Listen Together room")
         }
     }
 
@@ -1500,6 +1886,12 @@ class DesktopViewModel(
         _playerExpanded.value = false
         engine.setPlaying(false)
         lyricsController.clear()
+        lastDiscordSongId = null
+        lastDiscordPlaying = null
+        lastDiscordDurationMs = -1L
+        discordPresence?.let { bridge ->
+            discordActions.trySend { bridge.clearPresence() }
+        }
     }
 
     fun next() {
@@ -1536,12 +1928,25 @@ class DesktopViewModel(
     }
 
     fun togglePlayPause() {
+        val nextPlaying = !engine.state.value.isPlaying
         engine.togglePlayPause()
+        if (!suppressPartyPublish && party.value.inParty && !party.value.controlsLocked) {
+            val pos = engine.state.value.positionMs.coerceAtLeast(0L)
+            scope.launch {
+                if (nextPlaying) listenTogetherClient.play(pos) else listenTogetherClient.pause(pos)
+            }
+        }
     }
 
     fun seekToMs(ms: Long) {
         playbackPosition.seeks += 1
+        forceDiscordSync = true
         engine.seekMs(ms)
+        if (!suppressPartyPublish && party.value.inParty && !party.value.controlsLocked) {
+            scope.launch {
+                listenTogetherClient.seek(ms.coerceAtLeast(0L))
+            }
+        }
     }
 
     fun seekFraction(fraction: Float) {
@@ -1769,7 +2174,7 @@ class DesktopViewModel(
                 val resolved = if (offlineUri != null) {
                     ResolvedStream(url = offlineUri)
                 } else {
-                    resolveStream(song)
+                    resolvePlaybackStream(song)
                 }
                 if (generation != loadGeneration.get()) return@launch
                 engine.loadTrack(
@@ -1778,6 +2183,15 @@ class DesktopViewModel(
                     headers = resolved.headers,
                     startPlaying = true,
                 )
+                if (!suppressPartyPublish && party.value.inParty && !party.value.controlsLocked) {
+                    scope.launch {
+                        listenTogetherClient.publishTrackState(
+                            song = song,
+                            positionMs = 0L,
+                            isPlaying = true,
+                        )
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (t: Throwable) {
@@ -1873,6 +2287,118 @@ class DesktopViewModel(
         )
     }
 
+    private fun publishDiscordPresence(song: Song?, snap: PlaybackStateSnapshot) {
+        val bridge = discordPresence ?: return
+        if (!settings.discordRpcEnabled.value) return
+        if (song == null) {
+            if (lastDiscordSongId != null) {
+                lastDiscordSongId = null
+                lastDiscordPlaying = null
+                lastDiscordDurationMs = -1L
+                discordActions.trySend { bridge.clearPresence() }
+            }
+            return
+        }
+        val durationMs = snap.durationMs.coerceAtLeast(0L)
+        val shouldPublish = forceDiscordSync ||
+            lastDiscordSongId != song.videoId ||
+            lastDiscordPlaying != snap.isPlaying ||
+            lastDiscordDurationMs != durationMs
+        if (!shouldPublish) return
+        forceDiscordSync = false
+        lastDiscordSongId = song.videoId
+        lastDiscordPlaying = snap.isPlaying
+        lastDiscordDurationMs = durationMs
+        val posMs = snap.positionMs.coerceAtLeast(0L)
+        val playing = snap.isPlaying
+        discordActions.trySend {
+            bridge.updatePresence(
+                song = song,
+                isPlaying = playing,
+                positionMs = posMs,
+                durationMs = durationMs,
+            )
+        }
+    }
+
+    private suspend fun resolvePlaybackStream(song: Song): ResolvedStream {
+        if (song.videoId.startsWith("webdav:") || song.playbackSourceId == DesktopWebDavClient.BROWSE_ID) {
+            val targetUrl = song.localUri ?: song.localPath
+            if (!targetUrl.isNullOrBlank()) {
+                val auth = DesktopWebDavClient.basicAuthHeader(
+                    username = settings.webdavUsername.value,
+                    password = settings.webdavPassword.value,
+                )
+                val headers = if (auth.isNotBlank()) mapOf("Authorization" to auth) else emptyMap()
+                return ResolvedStream(url = targetUrl, headers = headers)
+            }
+        }
+        val rawLocal = song.localPath ?: song.localUri
+        if (rawLocal != null && rawLocal.startsWith("smb://", ignoreCase = true)) {
+            val host = settings.smbHost.value
+            val share = settings.smbShare.value
+            if (host.isNotBlank() && share.isNotBlank()) {
+                val (_, port) = DesktopSmbClient.splitHostPort(host)
+                val prefix = "smb://${host.substringBefore('/')}/${share.trim('/')}/"
+                val relPath = rawLocal.removePrefix(prefix).substringAfter("$share/", rawLocal.substringAfterLast('/'))
+                val proxiedUrl = smbProxy.registerTarget(
+                    host = host,
+                    port = port,
+                    share = share,
+                    path = relPath,
+                    username = settings.smbUsername.value,
+                    password = settings.smbPassword.value,
+                )
+                return ResolvedStream(url = proxiedUrl)
+            }
+        }
+        return resolveStream(song)
+    }
+
+    private fun applyRemotePartyPlayback(pb: com.music.bitchord.data.listentogether.PartyPlayback) {
+        if (!party.value.inParty) return
+        val remoteTrack = pb.track ?: return
+        if (pb.seq <= lastAppliedPartySeq) return
+        lastAppliedPartySeq = pb.seq
+        val current = _currentSong.value
+        val targetPos = listenTogetherClient.partyPositionMs() ?: pb.positionMs
+        suppressPartyPublish = true
+        try {
+            if (current?.videoId != remoteTrack.videoId) {
+                val song = Song(
+                    videoId = remoteTrack.videoId,
+                    title = remoteTrack.title.ifBlank { "Party Track" },
+                    artist = remoteTrack.artist,
+                    thumbnailUrl = remoteTrack.thumbnailUrl,
+                    playbackSource = "Listen Together",
+                )
+                playSong(song)
+                if (!pb.isPlaying) {
+                    engine.setPlaying(false)
+                }
+                if (targetPos > 1_500L) {
+                    engine.seekMs(targetPos)
+                }
+            } else {
+                if (pb.isPlaying != engine.state.value.isPlaying) {
+                    engine.setPlaying(pb.isPlaying)
+                }
+                val drift = kotlin.math.abs(engine.state.value.positionMs - targetPos)
+                if (drift > PARTY_SEEK_DRIFT_MS) {
+                    engine.seekMs(targetPos)
+                }
+            }
+        } finally {
+            suppressPartyPublish = false
+        }
+    }
+
+    private fun defaultPartyDisplayName(): String =
+        account.value?.name?.takeIf { it.isNotBlank() }
+            ?: activeSession.value?.name?.takeIf { it.isNotBlank() }
+            ?: System.getProperty("user.name")?.trim()?.takeIf { it.isNotBlank() }
+            ?: "Desktop Listener"
+
     fun close() {
         flushListeningSegment(forceCountPlay = false, resetTrack = true)
         trackLoadJob?.cancel()
@@ -1881,12 +2407,21 @@ class DesktopViewModel(
         mixesLoadJob?.cancel()
         libraryLoadJob?.cancel()
         localScanJob?.cancel()
+        webdavLoadJob?.cancel()
+        smbLoadJob?.cancel()
+        updateCheckJob?.cancel()
         detailLoadJobs.values.forEach { it.cancel() }
         detailLoadJobs.clear()
         suggestJob?.cancel()
         searchJob?.cancel()
         lyricsController.close()
+        discordActions.close()
+        discordWorkerJob?.cancel()
         runCatching { mediaKeysBridge?.close() }
+        runCatching { discordPresence?.clearPresence() }
+        runCatching { discordPresence?.close() }
+        runCatching { smbProxy.close() }
+        runCatching { listenTogetherClient.close() }
         ownedScope?.cancel()
     }
 
@@ -1911,6 +2446,7 @@ class DesktopViewModel(
         const val PLAY_COUNT_THRESHOLD_MS = 30_000L
         const val MIN_EOF_PLAY_MS = 5_000L
         const val MAX_SEGMENT_MS = 3_600_000L
+        const val PARTY_SEEK_DRIFT_MS = 2_500L
 
         suspend fun defaultStreamResolver(song: Song): ResolvedStream {
             val local = song.localPath ?: song.localUri

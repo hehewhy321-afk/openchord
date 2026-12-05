@@ -81,6 +81,7 @@ fun main() {
             settings = settings,
             engine = engine,
             onBannerMessage = viewModel::showMessage,
+            party = viewModel.party,
         ),
     )
 
@@ -140,6 +141,10 @@ fun main() {
                         event.key == Key.Escape -> {
                             when {
                                 PlayerBack.dispatch() -> true
+                                viewModel.listenTogetherDialogOpen.value -> {
+                                    viewModel.closeListenTogether()
+                                    true
+                                }
                                 viewModel.appearanceOpen.value -> {
                                     viewModel.closeAppearance()
                                     true
