@@ -55,12 +55,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
-          java-version: '21'
+          java-version: '17'
           distribution: 'temurin'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Write local.properties
+        run: |
+          echo "LASTFM_API_KEY=${{ secrets.LASTFM_API_KEY }}" > local.properties
+          echo "LASTFM_SECRET=${{ secrets.LASTFM_SECRET }}" >> local.properties
+          echo "LISTEN_TOGETHER_SERVER=${{ secrets.LISTEN_TOGETHER_SERVER }}" >> local.properties
+          echo "ADDON_AUTH_SERVER=${{ secrets.ADDON_AUTH_SERVER }}" >> local.properties
       - run: chmod +x gradlew
       - name: Run unit tests across all modules
-        run: ./gradlew :shared:jvmTest :sharedUi:jvmTest :desktop:test :app:testDevDebugUnitTest :tv:testDevDebugUnitTest --build-cache --parallel --no-daemon
+        run: ./gradlew :shared:jvmTest :sharedUi:jvmTest :app:testDevDebugUnitTest :tv:testDevDebugUnitTest --build-cache --parallel --no-daemon
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -279,7 +285,7 @@ jobs:
 
       - name: Build Windows distributable, MSI, and EXE installers
         shell: bash
-        run: ./gradlew :desktop:createReleaseDistributable :desktop:packageReleaseMsi :desktop:packageReleaseExe --build-cache --parallel --no-daemon
+        run: ./gradlew :desktop:test :desktop:createReleaseDistributable :desktop:packageReleaseMsi :desktop:packageReleaseExe --build-cache --parallel --no-daemon
 
       - name: Package Windows EXE, MSI & portable zip
         shell: pwsh
@@ -356,7 +362,7 @@ jobs:
           test -x squashfs-root/AppRun
 
       - name: Build Linux distributable
-        run: ./gradlew :desktop:createReleaseDistributable --build-cache --parallel --no-daemon
+        run: ./gradlew :desktop:test :desktop:createReleaseDistributable --build-cache --parallel --no-daemon
 
       - name: Package AppImage, deb, rpm, and tar.gz
         env:

@@ -91,6 +91,12 @@ compose.desktop {
     application {
         mainClass = "com.music.openchord.desktop.MainKt"
 
+        buildTypes.release.proguard {
+            // ProGuard chokes on OpenJFX modular jars, JNA, Rhino, smbj, and dbus-java reflection;
+            // jpackage already trims the bundled JRE runtime via jlink.
+            isEnabled.set(false)
+        }
+
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm)
             appResourcesRootDir.set(layout.buildDirectory.dir("app-resources"))
