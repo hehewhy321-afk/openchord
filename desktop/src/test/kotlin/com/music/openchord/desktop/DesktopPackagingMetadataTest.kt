@@ -171,4 +171,12 @@ class DesktopPackagingMetadataTest {
         assertTrue(content.contains("generate_release_notes: false"))
         assertTrue(content.contains("RELEASE_NOTES.md"))
     }
+
+    @Test
+    fun `desktop nativeDistributions bundles jdk jsobject and required runtime modules for WebView`() {
+        val content = readRepoFile("desktop/build.gradle.kts")
+        assertTrue("nativeDistributions must declare modules(...)", content.contains("modules("))
+        assertTrue("JavaFX WebView requires jdk.jsobject to avoid JNI FindClass crash", content.contains("\"jdk.jsobject\""))
+        assertTrue("Desktop JS/network stack requires java.scripting and java.net.http", content.contains("\"java.scripting\"") && content.contains("\"java.net.http\""))
+    }
 }

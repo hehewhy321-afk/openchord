@@ -108,6 +108,23 @@ compose.desktop {
             packageVersion = appVersionName
             description = "OpenChord Desktop Music Player"
             vendor = "OpenChord"
+            modules(
+                "java.instrument",
+                "java.management",
+                "java.naming",
+                "java.net.http",
+                "java.scripting",
+                "java.security.jgss",
+                "java.sql",
+                "jdk.dynalink",
+                "jdk.httpserver",
+                "jdk.jfr",
+                "jdk.jsobject",
+                "jdk.security.auth",
+                "jdk.unsupported",
+                "jdk.unsupported.desktop",
+                "jdk.xml.dom",
+            )
 
             windows {
                 menuGroup = "OpenChord"
