@@ -56,6 +56,20 @@ import java.util.Locale
  */
 internal object QuickJsExecutor {
 
+    init {
+        AndroidJsExecutorBridge.delegate = object : PlatformJsDelegate {
+            override suspend fun loadModule(moduleId: String, jsCode: String, fetchBase: String) =
+                QuickJsExecutor.loadModule(moduleId, jsCode, fetchBase)
+
+            override suspend fun callExport(moduleId: String, functionName: String, args: List<String>) =
+                QuickJsExecutor.callExport(moduleId, functionName, args)
+
+            override fun isLoaded(moduleId: String) = QuickJsExecutor.isLoaded(moduleId)
+            override fun unload(moduleId: String) = QuickJsExecutor.unload(moduleId)
+            override fun unloadAll() = QuickJsExecutor.unloadAll()
+        }
+    }
+
     private const val TAG = "BitChord"
 
     /**

@@ -142,6 +142,8 @@ fun SourcesScreen(
     /** Last known reachability per source, filled in as the probes come back. */
     val health = remember { mutableStateMapOf<String, SourceHealth>() }
     val losslessOutput by LosslessOutput.state.collectAsStateWithLifecycle()
+    var inspectingSourceId by remember { mutableStateOf<String?>(null) }
+    var showFindModules by remember { mutableStateOf(false) }
 
     // Every source that has a server to reach is probed, so an addon gets a
     // reachability line — which is the only feedback that a URL just pasted in
@@ -222,36 +224,20 @@ fun SourcesScreen(
             // an addon would be offering a choice the resolver does not
             // actually honour.
             //
-            // They are still one continuously numbered list. The numbers say
-            // what order the sources are tried in, and restarting the count
-            // under a second heading would break the one thing this screen is
-            // for.
-            val addons = configs.filter { it.kind.isUserAdded }
-            val fixed = configs.filterNot { it.kind.isUserAdded }
-                .sortedBy { it.kind.rank }
-
+            // Unified drag-to-reorder priority list across built-in sources
+            // (Monochrome, Apple Music, JioSaavn, YouTube) and user-added Addons / JS Modules.
             val row: @Composable (Int, SourceConfig, (@Composable () -> Unit)?) -> Unit =
                 { position, config, handle ->
                     SourceRow(
                         position = position,
                         config = config,
                         health = health[config.id],
-                        // Switched on, but not reached on this connection. Said
-                        // on the row rather than by moving the switch, so the
-                        // switch keeps meaning "I want this source" and the
-                        // connection keeps meaning "…and here is what it costs
-                        // today".
                         skippedByQuality = config.enabled && !ceiling.permits(config.kind),
                         awaitingOutput = if (config.enabled && config.awaitsLosslessOutput) losslessOutput else null,
                         onMetered = metered == true,
                         ceiling = ceiling,
-                        // Anything the user configured is theirs to edit or
-                        // delete. JioSaavn and YouTube have no address to
-                        // change, so a tap on them would open an empty editor.
-                        onClick = if (config.kind.needsServer) ({ onEditSource(config) }) else null,
+                        onClick = { inspectingSourceId = config.id },
                         onChooseQuality = { onChooseSourceQuality(config) },
-                        // YouTube gets no switch at all — see
-                        // [SourceRegistry.setEnabled] for why one would be a lie.
                         onToggle = if (config.kind == SourceKind.YOUTUBE) {
                             null
                         } else {
@@ -268,18 +254,10 @@ fun SourcesScreen(
                 }
 
             ReorderableAddons(
-                addons = addons,
-                onReorder = { SourceRegistry.reorderAddons(it.map(SourceConfig::id)) },
+                addons = configs,
+                onReorder = { SourceRegistry.reorderAll(it.map(SourceConfig::id)) },
                 row = row,
             )
-
-            // No leading divider when addons came first: each of those wrappers
-            // ends with one, which is what makes them all the same height for
-            // the drag to measure against.
-            fixed.forEachIndexed { index, config ->
-                if (index > 0) RowDivider()
-                row(addons.size + index + 1, config, null)
-            }
 
             // The one shut-out an addon can't tell apart from "not lossless":
             // headphones on LDAC, LHDC or SSC UHQ whose codec Android won't name without
@@ -291,9 +269,29 @@ fun SourcesScreen(
                 BluetoothCodecPermissionRow()
             }
 
-            RowDivider()
             AddSourceRow(
-                onClick = { onEditSource(SourceConfig(kind = SourceKind.ADDON)) },
+                onClick = { showFindModules = true },
+            )
+        }
+
+        inspectingSourceId?.let { id ->
+            val current = configs.firstOrNull { it.id == id }
+            if (current != null) {
+                ModuleDetailSheet(
+                    config = current,
+                    onDismiss = { inspectingSourceId = null },
+                    onEditExternal = onEditSource,
+                    onConfirmJioSaavn = onConfirmJioSaavn,
+                )
+            } else {
+                inspectingSourceId = null
+            }
+        }
+
+        if (showFindModules) {
+            FindModulesSheet(
+                onDismiss = { showFindModules = false },
+                onOpenClassicAddonEditor = { onEditSource(SourceConfig(kind = SourceKind.ADDON)) },
             )
         }
 
@@ -802,19 +800,10 @@ private fun SourceRow(
                 .alpha(if (dimmed) 0.4f else 1f),
         )
         Spacer(Modifier.width(6.dp))
-        Icon(
-            imageVector = when (config.kind) {
-                SourceKind.ADDON -> SfIcons.Extension
-                SourceKind.CUSTOM_MODULE -> SfIcons.Extension
-                SourceKind.MODULE -> SfIcons.Extension
-                SourceKind.JIOSAAVN -> SfIcons.GraphicEq // or some other icon
-                SourceKind.YOUTUBE -> SfIcons.PlayCircle
-            },
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier
-                .size(ICON_SIZE)
-                .alpha(if (dimmed) 0.4f else 1f),
+        ModuleBadgeIcon(
+            kind = config.kind,
+            size = 34.dp,
+            dimmed = dimmed,
         )
         Spacer(Modifier.width(ICON_GAP))
         Column(
@@ -822,13 +811,24 @@ private fun SourceRow(
                 .weight(1f)
                 .alpha(if (dimmed) 0.4f else 1f),
         ) {
-            Text(
-                text = config.displayName,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = config.displayName,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(Modifier.width(6.dp))
+                val (_, needsAttention) = moduleStatusSummary(config)
+                ModuleStatusDot(
+                    active = config.enabled,
+                    needsAttention = needsAttention || awaitingOutput != null || health is SourceHealth.Rejected,
+                )
+            }
             // Read off the stored manifest, so it can still be set while the
             // addon is down or waiting on a lossless output. One line whatever
             // the label's length, so it adds the same height to every addon;
@@ -976,7 +976,8 @@ private fun AudioQuality.localizedLabel(): String = stringResource(
 @Composable
 private fun SourceConfig.statusLine(health: SourceHealth?): String = when {
     !isComplete -> stringResource(R.string.source_setup_required)
-    kind == SourceKind.JIOSAAVN -> stringResource(R.string.jiosaavn_mismatch_warning)
+    kind == SourceKind.MONOCHROME || kind == SourceKind.APPLE_MUSIC || kind == SourceKind.JIOSAAVN ->
+        moduleStatusSummary(this).first
     // Downloads are a line of their own under this one — see [SourceRow].
     health is SourceHealth.Ok -> listOfNotNull(
         health.detail,

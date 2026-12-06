@@ -4,6 +4,9 @@ import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.jiosaavn.JioSaavnService
 import com.music.bitchord.data.jiosaavn.prioritizeExplicit
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.sources.builtin.JioSaavnClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val TAG = "BitChord"
 
@@ -67,32 +70,37 @@ class JioSaavnSource(
     }
 
     override suspend fun stream(trackId: String, request: StreamRequest): SourceStream? {
-        TrackLog.d(TAG, "▶ JioSaavn getStreamUrl() trackId=$trackId request=$request")
-        val stream = JioSaavnService.getStreamUrl(trackId)
-        if (stream == null || stream.url.isBlank()) {
-            TrackLog.w(TAG, "  ✗ JioSaavn had no stream URL for $trackId")
-            return null
+        TrackLog.d(TAG, "▶ JioSaavn getStreamUrl() trackId=$trackId request=$request pick=${config.pickedQuality}")
+        val qualityPick = config.pickedQuality ?: JioSaavnClient.OPTION_320
+        val sharedStream = withContext(Dispatchers.IO) {
+            AndroidBuiltInClients.jioSaavn.streamForTrackId(trackId, qualityPick)
         }
-        // A rendition this thin is worse than the YouTube stream it would be
-        // replacing — see [SourceKind.YOUTUBE], which lands around 160kbps
-        // Opus. Refused here rather than handed up and left to
-        // [SourceResolver.worthSwapping], because a miss lets the resolver step
-        // over this source to the next one, whereas a stream returned and then
-        // rejected is simply the track not being upgraded at all.
-        if (stream.kbps != null && stream.kbps <= MIN_USABLE_KBPS) {
+        val url: String
+        val kbps: Int?
+        if (sharedStream != null && sharedStream.url.isNotBlank()) {
+            url = sharedStream.url
+            kbps = sharedStream.kbps
+        } else {
+            val legacy = JioSaavnService.getStreamUrl(trackId)
+            if (legacy == null || legacy.url.isBlank()) {
+                TrackLog.w(TAG, "  ✗ JioSaavn had no stream URL for $trackId")
+                return null
+            }
+            url = legacy.url
+            kbps = legacy.kbps
+        }
+        // Only reject 96 kbps automatically when the user didn't explicitly choose 96 kbps.
+        if (qualityPick != JioSaavnClient.OPTION_96 && kbps != null && kbps <= MIN_USABLE_KBPS) {
             TrackLog.w(
                 TAG,
-                "  ✗ JioSaavn only offered ${stream.kbps}kbps for $trackId; not worth playing",
+                "  ✗ JioSaavn only offered ${kbps}kbps for $trackId; not worth playing",
             )
             return null
         }
-        TrackLog.d(TAG, "  ✓ JioSaavn ${stream.kbps ?: "?"}kbps ${stream.url.take(96)}")
+        TrackLog.d(TAG, "  ✓ JioSaavn ${kbps ?: "?"}kbps ${url.take(96)}")
         return SourceStream(
-            url = stream.url,
-            // The rate the URL will really serve, not a flat 320 — see
-            // [JioSaavnService.bestStream]. `mp4` is the container; the codec
-            // inside is AAC, which the decoder reports for itself.
-            format = StreamFormat(codec = "mp4", kbps = stream.kbps),
+            url = url,
+            format = StreamFormat(codec = "mp4", kbps = kbps),
         )
     }
 

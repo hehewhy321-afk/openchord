@@ -1599,6 +1599,7 @@ class PlaybackService : MediaLibraryService() {
                     NerdStats.recordSource(fullMediaId, sourceName)
                 }
                 NerdStats.recordSource(trackParam, sourceName)
+                WidevineDrmBridge.register(fullMediaId ?: trackParam, stream.widevine)
                 return@Resolver dataSpec.buildUpon()
                     .setUri(Uri.parse(stream.url))
                     .setHttpRequestHeaders(
@@ -1839,6 +1840,7 @@ class PlaybackService : MediaLibraryService() {
                         ?: "Module"
                     NerdStats.onSourceStream(videoId, won.stream.format, sourceName)
                     NerdStats.recordSource(videoId, sourceName)
+                    WidevineDrmBridge.register(videoId, won.stream.widevine)
                     StreamChoice.remember(videoId, won.stream, substituted = true)
                     dataSpec.buildUpon()
                         .setUri(Uri.parse(won.stream.url))
@@ -1907,6 +1909,7 @@ class PlaybackService : MediaLibraryService() {
             MusicOnlyPlayback.holdingFactory(AudioCache.playbackFactory(defaultDataSourceFactory)),
             DsdExtractorsFactory(),
         )
+            .setDrmSessionManagerProvider(WidevineDrmBridge.provider())
             .setLoadErrorHandlingPolicy(PermanentAwareLoadErrorPolicy())
         // The watch, when it is the speaker, reads tracks through this same chain.
         WearBridge.attachStreams(AudioCache.playbackFactory(defaultDataSourceFactory))

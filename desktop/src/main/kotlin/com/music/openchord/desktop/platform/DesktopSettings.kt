@@ -1605,6 +1605,21 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
 
     private fun readString(key: String): String? = rawPrefs[key]?.value
 
+    /** Reads a raw preference string (used by shared source modules & server lists). */
+    fun getRawString(key: String): String? = synchronized(lock) { rawPrefs[key]?.value }
+
+    /** Persists or removes a raw preference string (used by shared source modules & server lists). */
+    fun setRawString(key: String, value: String?) {
+        synchronized(lock) {
+            if (value == null) {
+                rawPrefs.remove(key)
+            } else {
+                rawPrefs[key] = StoredPrefValue(StoredPrefValue.STRING, value)
+            }
+            persistLocked()
+        }
+    }
+
     private fun readBool(key: String, default: Boolean): Boolean =
         rawPrefs[key]?.value?.toBooleanStrictOrNull() ?: default
 
@@ -1862,6 +1877,7 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         const val KEY_FLOATING_LYRICS_SHOW_CONTROLS = "floating_lyrics_show_controls"
         const val KEY_FLOATING_LYRICS_X = "floating_lyrics_x"
         const val KEY_FLOATING_LYRICS_Y = "floating_lyrics_y"
+        const val KEY_SOURCE_MODULES = "source_modules_json"
 
         private val DEVICE_LOCAL = setOf(
             KEY_MPV_PATH_OVERRIDE,

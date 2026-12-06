@@ -23,6 +23,10 @@ kotlin {
     // common.
     applyDefaultHierarchyTemplate()
 
+    compilerOptions {
+        freeCompilerArgs.add("-Xexpect-actual-classes")
+    }
+
     sourceSets {
         val jvmSharedMain by creating {
             dependsOn(commonMain.get())
@@ -49,6 +53,12 @@ kotlin {
         }
         androidMain.get().dependsOn(jvmSharedMain)
         jvmMain.get().dependsOn(jvmSharedMain)
+
+        jvmMain.dependencies {
+            implementation("io.github.dokar3:quickjs-kt-jvm:1.0.14")
+            implementation("org.mozilla:rhino:1.8.1")
+            implementation("org.mozilla:rhino-engine:1.8.1")
+        }
 
         commonMain.dependencies {
             // Models in this module intentionally have no Android or Compose dependency.

@@ -5,7 +5,10 @@ import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.innertube.InnerTubeXResolver
 import com.music.bitchord.data.innertube.Innertube
 import com.music.bitchord.data.innertube.InnertubeParser
+import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.innertube.StreamResolver
+import com.music.bitchord.data.sources.builtin.SharedSourceManager
+import com.music.openchord.desktop.platform.DesktopSourceRuntime
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.model.Account
@@ -162,6 +165,7 @@ class DesktopViewModel(
     externalScope: CoroutineScope? = null,
     autoLoadHome: Boolean = true,
     val authStore: DesktopAuthStore? = null,
+    val sourceManager: SharedSourceManager = DesktopSourceRuntime.attach(settings),
     val lyricsController: DesktopLyricsController = DesktopLyricsController(settings = settings),
     private val fetchExplore: suspend () -> Result<List<MoodGenreSection>> = { YtMusicRepository.moodAndGenres() },
     private val fetchMoodGenreShelves: suspend (String, String?) -> Result<List<HomeShelf>> = { browseId, params ->
@@ -2748,6 +2752,19 @@ class DesktopViewModel(
             val local = song.localPath ?: song.localUri
             if (!local.isNullOrBlank()) {
                 return ResolvedStream(url = local)
+            }
+            DesktopSourceRuntime.resolveForSong(
+                song = song,
+                maxKbps = StreamResolver.maxKbps(),
+            )?.let { resolved ->
+                TrackLog.i(
+                    "DesktopSources",
+                    "Resolved '${song.title}' via ${resolved.sourceName} (${resolved.stream.qualityLabel})",
+                )
+                return ResolvedStream(
+                    url = resolved.stream.url,
+                    headers = resolved.stream.headers,
+                )
             }
             val url = StreamResolver.resolve(song.videoId)
             return ResolvedStream(url = url, headers = StreamResolver.mediaHeadersFor(url))

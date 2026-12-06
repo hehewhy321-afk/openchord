@@ -117,6 +117,26 @@ enum class SourceKind(
      * so the enum a stored config names still exists — see the decode there,
      * which loses an entry whose kind it cannot resolve.
      */
+    MONOCHROME(
+        label = "Monochrome",
+        detail = "Lossless and Hi-Res FLAC streams from Monochrome instances. Supports custom servers and automatic discovery.",
+        labels = listOf("FLAC", "Lossless", "Hi-Res"),
+        needsServer = false,
+        canServeLossless = true,
+        worthPrefetching = true,
+        rank = 1,
+    ),
+
+    APPLE_MUSIC(
+        label = "Apple Music",
+        detail = "AAC 256 and HE-AAC 64 streams from your Apple Music account with storefront region selection.",
+        labels = listOf("AAC 256", "HE-AAC 64", "Region"),
+        needsServer = false,
+        canServeLossless = false,
+        worthPrefetching = false,
+        rank = 2,
+    ),
+
     MODULE(
         label = "Module source",
         detail = "A URL to a compatible module index. Modules are JS plugins that " +
@@ -124,17 +144,17 @@ enum class SourceKind(
         labels = listOf("FLAC", "Lossless", "Hi-Res", "Plugins"),
         needsServer = true,
         canServeLossless = true,
-        rank = 1,
+        rank = 3,
     ),
 
     JIOSAAVN(
         label = "JioSaavn",
-        detail = "Optional JioSaavn streams up to 320kbps AAC/MP4. Catalogue matching can select the wrong song.",
-        labels = listOf("High Quality", "320kbps"),
+        detail = "Optional JioSaavn streams at 320, 160, or 96 kbps AAC/MP4. Catalogue matching can select the wrong song.",
+        labels = listOf("320 kbps", "160 kbps", "96 kbps"),
         needsServer = false,
         canServeLossless = false,
         worthPrefetching = true,
-        rank = 2,
+        rank = 4,
     ),
 
     /**
@@ -150,7 +170,7 @@ enum class SourceKind(
         labels = listOf("Lossy", "Full catalogue", "Radio"),
         needsServer = false,
         canServeLossless = false,
-        rank = 3,
+        rank = 5,
     ),
     ;
 

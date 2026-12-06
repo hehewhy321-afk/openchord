@@ -11,20 +11,12 @@ import java.net.UnknownHostException
  * Network and resource policy for untrusted module JavaScript.
  *
  * A module is remote code. Its `fetch` bridge must not become an SSRF pivot
- * into the phone's LAN or cloud metadata endpoints, and a remote module must
+ * into the device's LAN or cloud metadata endpoints, and a remote module must
  * not be able to use plain HTTP. A module served from a local/LAN index keeps
  * local-network access, because that is the only way a self-hosted module can
  * reach its own backend.
- *
- * Two layers, because a host *name* says nothing about where it points:
- *  - [allowsDestination] judges the URL as written — scheme, and hosts that
- *    are IP literals or `localhost`.
- *  - [SandboxDns] judges every address a name resolves to, at connect time.
- *    OkHttp connects only to the addresses a [Dns] returns, so a name that
- *    resolves (or re-resolves) to a private address, a decimal IP like
- *    `2130706433`, or an IPv4-mapped IPv6 literal cannot slip past.
  */
-internal object ModuleSandboxPolicy {
+object ModuleSandboxPolicy {
 
     const val MAX_RESPONSE_BYTES = 8L * 1024 * 1024
     const val MAX_MODULE_BYTES = 2L * 1024 * 1024
@@ -108,7 +100,6 @@ internal object ModuleSandboxPolicy {
     /**
      * Whether a module served from [fetchBase] may reach private addresses:
      * only when that base is written as a private literal or `localhost`.
-     * See [SandboxDns] for why this is never decided by DNS.
      */
     fun baseAllowsPrivate(fetchBase: String): Boolean =
         fetchBase.toHttpUrlOrNull()?.host?.let(::isLocalOrPrivateHost) == true
@@ -125,16 +116,8 @@ internal object ModuleSandboxPolicy {
 /**
  * The resolver a module's requests go through: the address-level half of
  * [ModuleSandboxPolicy].
- *
- * Link-local addresses are refused outright. Private and loopback addresses
- * are allowed only for a module whose base is local *as written* — a private
- * IP literal or `localhost` ([allowPrivate]). That is deliberately not decided
- * by DNS: a module served from a public name controls that name's answers, and
- * could make it (or itself) re-resolve to the LAN between fetches. Any private
- * address among a name's answers counts — one public and one private answer is
- * how rebinding is done.
  */
-internal class SandboxDns(
+class SandboxDns(
     private val allowPrivate: Boolean,
     private val system: Dns = Dns.SYSTEM,
 ) : Dns {

@@ -15,8 +15,17 @@ import com.music.bitchord.data.sources.addon.AddonQualityOption
 import com.music.bitchord.data.sources.addon.DetectedFormat
 import com.music.bitchord.data.sources.addon.SourceFormats
 import com.music.bitchord.data.settings.AudioQuality
+import com.music.bitchord.data.sources.builtin.AppleMusicClient
+import com.music.bitchord.data.sources.builtin.BuiltInCatalogTrack
+import com.music.bitchord.data.sources.builtin.BuiltInResolveResult
+import com.music.bitchord.data.sources.builtin.BuiltInStream
+import com.music.bitchord.data.sources.builtin.BuiltInTrackQuery
+import com.music.bitchord.data.sources.builtin.JioSaavnClient
+import com.music.bitchord.data.sources.builtin.ModuleDiagnosticStep
 import com.music.bitchord.playback.audio.LosslessOutput
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -38,8 +47,8 @@ data class SourceConfig(
     /** What the user called it. Blank falls back to the server's host, or the kind's own label. */
     val label: String = "",
     val baseUrl: String = "",
-    /** JioSaavn is opt-in because catalogue matches can select the wrong recording. */
-    val enabled: Boolean = kind != SourceKind.JIOSAAVN,
+    /** JioSaavn and Apple Music are opt-in until configured/enabled. */
+    val enabled: Boolean = kind != SourceKind.JIOSAAVN && kind != SourceKind.APPLE_MUSIC,
     /**
      * The addon's `allowDownloads`, as its manifest last said. Stored rather
      * than asked each time so the answer is there without a request — see
@@ -61,6 +70,8 @@ data class SourceConfig(
     val qualityOptions: List<AddonQualityOption> = emptyList(),
     /** Which of [qualityOptions] the user chose, or null for the first one listed. */
     val pickedQuality: String? = null,
+    /** Storefront region pick (for Apple Music: `"auto"` or two-letter storefront code). */
+    val pickedRegion: String? = null,
     /**
      * Whether the addon's manifest declares `bitchordAuth`, as it last said;
      * null until it has been read. Addons that don't are out of date. They are
@@ -131,6 +142,10 @@ object SourceRegistry {
     /** Every configured source, enabled or not. */
     val configs = MutableStateFlow<List<SourceConfig>>(emptyList())
 
+    /** True once the user explicitly dragged/reordered the unified priority list. */
+    @Volatile
+    private var customPriorityOrder: Boolean = false
+
     /**
      * Built instances, keyed by config id, rebuilt whenever [configs] changes.
      *
@@ -143,6 +158,8 @@ object SourceRegistry {
     fun init(context: Context) {
         // Same repair and degradation as AuthStore; see EncryptedPrefs.
         prefs = EncryptedPrefs.open(context, "bitchord_sources", "bitchord_sources_plain")
+        AndroidBuiltInClients.attachPrefs(prefs)
+        customPriorityOrder = prefs.getBoolean(KEY_CUSTOM_ORDER, false)
 
         val stored = prefs.getString(KEY_SOURCES, null)?.let(::decodeStored) ?: emptyList()
         val jioOptInMigrationDone = prefs.getBoolean(KEY_JIOSAAVN_OPT_IN_V1, false)
@@ -221,17 +238,11 @@ object SourceRegistry {
      */
     fun active(): List<MusicSource> {
         val unverified = AddonAuth.standingRefusal() != null
-        return enabledConfigs(configs.value)
-            // Not in the walk at all while it would be refused anyway: an addon
-            // that asked for a lossless output costs nothing — not even a timed
-            // out search — while there isn't one. See [SourceConfig.checkValidLossless].
+        val eligible = enabledConfigs(configs.value)
             .filterNot { it.awaitsLosslessOutput }
-            // Nor, for an addon that asks for auth, while this device was just
-            // refused verification: back in the walk once the backoff lapses,
-            // when the next resolve asks the auth service again.
             .filterNot { unverified && it.kind == SourceKind.ADDON && it.bitchordAuth == true }
-            .sortedBy { it.kind.rank }
-            .mapNotNull { instances[it.id] }
+        val ordered = if (customPriorityOrder) eligible else eligible.sortedBy { it.kind.rank }
+        return ordered.mapNotNull { instances[it.id] }
     }
 
     /**
@@ -456,6 +467,153 @@ object SourceRegistry {
         publish(reordered + configs.value.filterNot { it.kind.isUserAdded })
     }
 
+    /**
+     * Reorders the unified priority list across ALL sources (Monochrome, Apple Music,
+     * JioSaavn, YouTube, Addons, and JS modules) so playback tries them in exact user order.
+     */
+    fun reorderAll(orderedIds: List<String>) {
+        val current = configs.value
+        if (current.size < 2) return
+        val byId = current.associateBy { it.id }
+        val moved = orderedIds.mapNotNull(byId::get)
+        val missed = current.filterNot { cfg -> moved.any { it.id == cfg.id } }
+        val next = moved + missed
+        if (next.map { it.id } == current.map { it.id } && customPriorityOrder) return
+        customPriorityOrder = true
+        if (::prefs.isInitialized) {
+            prefs.edit().putBoolean(KEY_CUSTOM_ORDER, true).apply()
+        }
+        publish(next)
+    }
+
+    /** Moves a single source up or down by [delta] in unified priority order. */
+    fun moveSourceBy(configId: String, delta: Int) {
+        val current = configs.value.map { it.id }.toMutableList()
+        val index = current.indexOf(configId)
+        if (index < 0) return
+        val target = (index + delta).coerceIn(0, current.lastIndex)
+        if (target == index) return
+        current.add(target, current.removeAt(index))
+        reorderAll(current)
+    }
+
+    fun setPickedQuality(configId: String, quality: String?) {
+        val next = configs.value.map { cfg ->
+            if (cfg.id == configId) cfg.copy(pickedQuality = quality) else cfg
+        }
+        if (next != configs.value) publish(next)
+    }
+
+    fun setPickedRegion(configId: String, region: String?) {
+        val next = configs.value.map { cfg ->
+            if (cfg.id == configId) cfg.copy(pickedRegion = region) else cfg
+        }
+        if (next != configs.value) publish(next)
+    }
+
+    /** Adds a Spine JS module index directly (from catalog or custom URL). */
+    fun addCustomModule(label: String, indexUrl: String): SourceConfig {
+        val existing = duplicateOf(indexUrl)
+        if (existing != null) return existing
+        val created = SourceConfig(
+            kind = SourceKind.CUSTOM_MODULE,
+            label = label.trim(),
+            baseUrl = indexUrl.trim(),
+            enabled = true,
+        )
+        add(created)
+        return created
+    }
+
+    /**
+     * Interactive Health Check (`ModuleTest`) runner for any Android source,
+     * emitting live [ModuleDiagnosticStep] rows and stream metadata.
+     */
+    suspend fun diagnose(
+        configId: String,
+        query: BuiltInTrackQuery,
+        onStep: (ModuleDiagnosticStep) -> Unit,
+    ): BuiltInResolveResult = withContext(Dispatchers.IO) {
+        val cfg = config(configId)
+            ?: return@withContext BuiltInResolveResult.Unavailable("Source not found")
+        when (cfg.kind) {
+            SourceKind.MONOCHROME -> AndroidBuiltInClients.monochrome.resolve(query, onStep)
+            SourceKind.APPLE_MUSIC -> {
+                val picks = buildMap {
+                    put(AppleMusicClient.CHOICE_QUALITY, cfg.pickedQuality ?: AppleMusicClient.OPTION_AAC_256)
+                    put(AppleMusicClient.CHOICE_REGION, cfg.pickedRegion ?: AppleMusicClient.REGION_AUTO)
+                }
+                AndroidBuiltInClients.appleMusic.resolve(query, picks, onStep)
+            }
+            SourceKind.JIOSAAVN -> {
+                val picks = mapOf(
+                    JioSaavnClient.CHOICE_QUALITY to (cfg.pickedQuality ?: JioSaavnClient.OPTION_320),
+                )
+                AndroidBuiltInClients.jioSaavn.resolve(query, picks, onStep)
+            }
+            SourceKind.YOUTUBE -> {
+                onStep(ModuleDiagnosticStep("Catalogue", true, "YouTube Music built-in fallback ready"))
+                BuiltInResolveResult.NotFound("Handled by YouTube StreamResolver")
+            }
+            SourceKind.ADDON, SourceKind.CUSTOM_MODULE, SourceKind.MODULE -> {
+                val source = instances[cfg.id] ?: build(cfg)
+                onStep(ModuleDiagnosticStep("Reachable", null, "Checking ${cfg.displayName}…"))
+                when (val h = source.health()) {
+                    is SourceHealth.Ok -> onStep(
+                        ModuleDiagnosticStep("Reachable", true, h.detail?.takeIf { it.isNotBlank() } ?: "Online"),
+                    )
+                    is SourceHealth.Unreachable -> {
+                        onStep(ModuleDiagnosticStep("Reachable", false, h.reason))
+                        return@withContext BuiltInResolveResult.Unavailable(h.reason)
+                    }
+                    is SourceHealth.Rejected -> {
+                        onStep(ModuleDiagnosticStep("Reachable", false, h.reason))
+                        return@withContext BuiltInResolveResult.Unavailable(h.reason)
+                    }
+                }
+                onStep(ModuleDiagnosticStep("Find the song", null, "Searching ${cfg.displayName}…"))
+                val searchQuery = "${query.title} ${query.artists.firstOrNull().orEmpty()}".trim()
+                val target = query.toMatcherTarget()
+                val songs = runCatching {
+                    source.search(searchQuery, limit = 10, waitForAll = true, request = StreamRequest.Lossless, target = target)
+                }.getOrDefault(emptyList())
+                val best = TrackMatcher.best(songs, target) ?: songs.firstOrNull()
+                if (best == null) {
+                    onStep(ModuleDiagnosticStep("Find the song", false, "No matching song"))
+                    return@withContext BuiltInResolveResult.NotFound("No matching song")
+                }
+                onStep(ModuleDiagnosticStep("Find the song", true, "${best.title} · ${best.artist}"))
+                onStep(ModuleDiagnosticStep("Stream", null, "Opening stream…"))
+                val trackId = parseTrackKey(best.videoId)?.second ?: best.videoId
+                val stream = runCatching { source.stream(trackId, StreamRequest.Lossless) }.getOrNull()
+                if (stream == null) {
+                    onStep(ModuleDiagnosticStep("Stream", false, "No playable stream"))
+                    return@withContext BuiltInResolveResult.Unavailable("No playable stream")
+                }
+                val summary = stream.format.summary.ifBlank { "Stream ready" }
+                onStep(ModuleDiagnosticStep("Stream", true, summary))
+                BuiltInResolveResult.Found(
+                    BuiltInStream(
+                        url = stream.url,
+                        delivery = stream.delivery,
+                        headers = stream.headers,
+                        format = stream.format,
+                        sourceLabel = cfg.displayName,
+                        qualityLabel = summary,
+                        matched = BuiltInCatalogTrack(
+                            id = trackId,
+                            title = best.title,
+                            artist = best.artist,
+                            album = best.albumName,
+                            artworkUrl = best.thumbnailUrl,
+                        ),
+                        widevine = stream.widevine,
+                    ),
+                )
+            }
+        }
+    }
+
     private fun publish(next: List<SourceConfig>, persist: Boolean = true) {
         configs.value = next
         // Rebuilt against the previous map so that an untouched source keeps
@@ -583,6 +741,8 @@ object SourceRegistry {
 
     private fun build(config: SourceConfig): MusicSource = when (config.kind) {
         SourceKind.ADDON -> AddonSource(config)
+        SourceKind.MONOCHROME -> MonochromeSource(config)
+        SourceKind.APPLE_MUSIC -> AppleMusicSource(config)
         // Same protocol, same implementation — the kinds differ only in rank.
         SourceKind.CUSTOM_MODULE -> ModuleSource(config)
         SourceKind.MODULE -> ModuleSource(config)
@@ -631,9 +791,15 @@ object SourceRegistry {
             .build()
             .toString()
 
-    private val BUILT_IN_KINDS = listOf(SourceKind.JIOSAAVN, SourceKind.YOUTUBE)
+    private val BUILT_IN_KINDS = listOf(
+        SourceKind.MONOCHROME,
+        SourceKind.APPLE_MUSIC,
+        SourceKind.JIOSAAVN,
+        SourceKind.YOUTUBE,
+    )
 
     private const val KEY_SOURCES = "sources"
+    private const val KEY_CUSTOM_ORDER = "sources_custom_order_v1"
     /** One-shot migration: existing users must explicitly opt in again. */
     private const val KEY_JIOSAAVN_OPT_IN_V1 = "jiosaavn_opt_in_v1"
     private const val PREFIX = "src:"
