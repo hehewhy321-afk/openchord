@@ -8,6 +8,8 @@ import androidx.media3.common.util.UnstableApi
 import com.music.bitchord.playback.audio.AudioBlock
 import com.music.bitchord.playback.audio.FloatAudioProcessor
 import com.music.bitchord.playback.audio.PcmBoundary
+import com.music.bitchord.playback.audiolab.Biquad
+import com.music.bitchord.playback.audiolab.ParametricEq
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
@@ -68,6 +70,23 @@ class EqualizerProcessor : BaseAudioProcessor() {
     @Volatile
     private var target: Tuning = Tuning.OFF
 
+    @Volatile
+    private var parametricTarget: ParametricEq? = null
+
+    @Volatile
+    private var parametricBalance: Float = 0f
+
+    private var activeParametric: ParametricEq? = null
+    private var activeParametricRate: Int = 0
+    private var activeBiquadCount: Int = 0
+    private var activeBiquadCoefs: DoubleArray = DoubleArray(0)
+    private var biquadState: DoubleArray = DoubleArray(0)
+    private var parametricFade: Float = 1f
+    private var previousBiquadCount: Int = 0
+    private var previousBiquadCoefs: DoubleArray = DoubleArray(0)
+    private var previousParametricPreamp: Double = 1.0
+    private var previousBiquadState: DoubleArray = DoubleArray(0)
+
     private var channelCount = 0
     private var sampleRate = 0
 
@@ -119,8 +138,17 @@ class EqualizerProcessor : BaseAudioProcessor() {
         target = if (enabled) Tuning(curve, balance.coerceIn(-1f, 1f)) else Tuning.OFF
     }
 
+    /**
+     * Drives the equalizer with an arbitrary Mochy [ParametricEq] cascade (parametric nodes +
+     * AutoEQ correction + preamp). Passing `null` returns control to [setTuning].
+     */
+    fun setParametric(eq: ParametricEq?, balance: Float = 0f) {
+        parametricTarget = eq
+        parametricBalance = balance.coerceIn(-1f, 1f)
+    }
+
     val isEnabled: Boolean
-        get() = target !== Tuning.OFF
+        get() = parametricTarget != null || target !== Tuning.OFF
 
     /**
      * Configures the Float32 DSP engine for [sampleRate] and [channelCount].
@@ -150,6 +178,21 @@ class EqualizerProcessor : BaseAudioProcessor() {
     fun process(block: AudioBlock) {
         val frameCount = block.frameCount
         if (frameCount == 0 || channelCount < 1 || sampleRate <= 0) return
+
+        val paramEq = parametricTarget
+        if (paramEq != null) {
+            processParametric(block, paramEq)
+            return
+        } else if (activeParametric != null) {
+            activeParametric = null
+            activeBiquadCount = 0
+            activeBiquadCoefs = DoubleArray(0)
+            previousBiquadCount = 0
+            previousBiquadCoefs = DoubleArray(0)
+            biquadState = DoubleArray(0)
+            previousBiquadState = DoubleArray(0)
+            parametricFade = 1f
+        }
 
         val tuning = target
         if (isFlat(tuning) && isSettled(tuning)) {
@@ -201,6 +244,9 @@ class EqualizerProcessor : BaseAudioProcessor() {
 
     override fun onFlush() {
         state.fill(0f)
+        biquadState.fill(0.0)
+        previousBiquadState.fill(0.0)
+        parametricFade = 1f
         running.fill(false)
         limiter.reset()
         snapToTarget()
@@ -208,6 +254,14 @@ class EqualizerProcessor : BaseAudioProcessor() {
 
     override fun onReset() {
         state = FloatArray(0)
+        biquadState = DoubleArray(0)
+        previousBiquadState = DoubleArray(0)
+        activeParametric = null
+        activeBiquadCount = 0
+        activeBiquadCoefs = DoubleArray(0)
+        previousBiquadCount = 0
+        previousBiquadCoefs = DoubleArray(0)
+        parametricFade = 1f
         channelGain = FloatArray(0)
         frame = FloatArray(0)
         running.fill(false)
@@ -215,6 +269,113 @@ class EqualizerProcessor : BaseAudioProcessor() {
         isShaping = false
         channelCount = 0
         sampleRate = 0
+    }
+
+    private fun processParametric(block: AudioBlock, eq: ParametricEq) {
+        if (activeParametric != eq || activeParametricRate != sampleRate) {
+            if (activeBiquadCount > 0 && activeParametricRate == sampleRate) {
+                previousBiquadCount = activeBiquadCount
+                previousBiquadCoefs = activeBiquadCoefs.copyOf()
+                previousParametricPreamp = 10.0.pow((activeParametric?.preamp ?: 0.0) / 20.0)
+                previousBiquadState = biquadState.copyOf()
+                parametricFade = 0f
+            } else {
+                previousBiquadCount = 0
+                previousBiquadCoefs = DoubleArray(0)
+                parametricFade = 1f
+            }
+            activeParametric = eq
+            activeParametricRate = sampleRate
+            val enabledBands = eq.bands.filter { it.enabled }
+            activeBiquadCount = enabledBands.size
+            activeBiquadCoefs = DoubleArray(activeBiquadCount * Biquad.Stride)
+            for (i in enabledBands.indices) {
+                Biquad.coefficients(enabledBands[i], sampleRate, activeBiquadCoefs, i * Biquad.Stride)
+            }
+            val needed = activeBiquadCount * channelCount * 2
+            biquadState = DoubleArray(needed)
+        }
+
+        val preampLin = 10.0.pow(eq.preamp / 20.0)
+        val bal = parametricBalance
+        val balL = if (channelCount == 2 && bal > 0f) (1f - bal).toDouble() else 1.0
+        val balR = if (channelCount == 2 && bal < 0f) (1f + bal).toDouble() else 1.0
+
+        if (activeBiquadCount == 0 && abs(eq.preamp) < 0.01 && abs(bal) < SETTLED_BALANCE && parametricFade >= 1f) {
+            isShaping = false
+            return
+        }
+        isShaping = true
+
+        val samples = block.samples
+        val frames = block.frameCount
+        val fadeStep = 1f / (sampleRate * 0.015f).coerceAtLeast(1f)
+        val newCount = activeBiquadCount
+        val newCoefs = activeBiquadCoefs
+        val oldCount = previousBiquadCount
+        val oldCoefs = previousBiquadCoefs
+
+        for (f in 0 until frames) {
+            val base = f * channelCount
+            val fading = parametricFade < 1f && oldCount > 0
+            val mix = if (fading) {
+                parametricFade = min(1f, parametricFade + fadeStep)
+                parametricFade.toDouble()
+            } else {
+                1.0
+            }
+            for (ch in 0 until channelCount) {
+                val input = samples[base + ch].toDouble()
+                var yNew = input * preampLin
+                for (b in 0 until newCount) {
+                    val c = b * Biquad.Stride
+                    val b0 = newCoefs[c]
+                    val b1 = newCoefs[c + 1]
+                    val b2 = newCoefs[c + 2]
+                    val a1 = newCoefs[c + 3]
+                    val a2 = newCoefs[c + 4]
+                    val sIdx = (b * channelCount + ch) * 2
+                    val z1 = biquadState[sIdx]
+                    val z2 = biquadState[sIdx + 1]
+                    val y = b0 * yNew + z1
+                    biquadState[sIdx] = b1 * yNew - a1 * y + z2
+                    biquadState[sIdx + 1] = b2 * yNew - a2 * y
+                    yNew = y
+                }
+                val finalOut = if (fading) {
+                    var yOld = input * previousParametricPreamp
+                    for (b in 0 until oldCount) {
+                        val c = b * Biquad.Stride
+                        val b0 = oldCoefs[c]
+                        val b1 = oldCoefs[c + 1]
+                        val b2 = oldCoefs[c + 2]
+                        val a1 = oldCoefs[c + 3]
+                        val a2 = oldCoefs[c + 4]
+                        val sIdx = (b * channelCount + ch) * 2
+                        val z1 = previousBiquadState[sIdx]
+                        val z2 = previousBiquadState[sIdx + 1]
+                        val y = b0 * yOld + z1
+                        previousBiquadState[sIdx] = b1 * yOld - a1 * y + z2
+                        previousBiquadState[sIdx + 1] = b2 * yOld - a2 * y
+                        yOld = y
+                    }
+                    yOld + (yNew - yOld) * mix
+                } else {
+                    yNew
+                }
+                val chBal = when {
+                    channelCount != 2 -> 1.0
+                    ch == 0 -> balL
+                    else -> balR
+                }
+                samples[base + ch] = (finalOut * chBal).toFloat()
+            }
+        }
+        if (parametricFade >= 1f && previousBiquadCount > 0) {
+            previousBiquadCount = 0
+            previousBiquadCoefs = DoubleArray(0)
+            previousBiquadState = DoubleArray(0)
+        }
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {

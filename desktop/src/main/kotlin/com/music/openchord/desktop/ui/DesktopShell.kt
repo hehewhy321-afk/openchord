@@ -1109,6 +1109,8 @@ fun DesktopShell(
                                                 },
                                                 replaySnapshot = replaySnapshot,
                                                 onOpenReplay = { viewModel.selectTab(DesktopTab.REPLAY) },
+                                                audioLabController = viewModel.audioLabController,
+                                                currentVolume = playbackState.volume,
                                             )
                                         }
                                     }

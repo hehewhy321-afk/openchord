@@ -58,6 +58,9 @@ sealed interface AppRoute {
 
     /** Mochy-Music inspired full Customisation Studio screen. */
     data object Customise : AppRoute
+
+    /** Mochy Audio Lab: Parametric EQ, AutoEQ, 3D Sims, Mixer, Reverb, 8D, Loudness, Spatial & Volume Curve. */
+    data object AudioLab : AppRoute
 }
 
 /**

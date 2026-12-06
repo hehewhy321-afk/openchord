@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.BlurOff
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Brightness4
@@ -236,6 +237,8 @@ fun SettingsScreen(
     onOpenChoice: (SettingsChoiceKind) -> Unit = {},
     /** Opens the full Mochy-style Customisation Studio screen. */
     onOpenCustomise: () -> Unit = {},
+    /** Opens the Mochy Audio Lab DSP & Equalizer Studio screen. */
+    onOpenAudioLab: () -> Unit = {},
 ) {
     val context = LocalContext.current
 
@@ -255,6 +258,7 @@ fun SettingsScreen(
     // which caches the codec-list walk for the life of the process.
     val dolbyAtmosSupported = DeviceCodecs.playsDolbyAtmos
     val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
+    val audioLabState by AppSettings.audioLabState.collectAsStateWithLifecycle()
     val nerdStats by AppSettings.showNerdStats.collectAsStateWithLifecycle()
     val bestPart by AppSettings.showBestPart.collectAsStateWithLifecycle()
     val listenTogetherButton by AppSettings.showListenTogetherButton.collectAsStateWithLifecycle()
@@ -624,6 +628,13 @@ fun SettingsScreen(
                         subtitle = "Icons, fonts, cover rounding, player & home styles, blur, lyrics motion",
                         badge = "Mochy UI",
                         onClick = onOpenCustomise,
+                    )
+                    SettingsRow(
+                        icon = Icons.Rounded.GraphicEq,
+                        title = "Audio Lab",
+                        subtitle = "Parametric EQ, AutoEQ, 3D Sims, Mixer, Reverb, 8D, Spatial & Volume Curve",
+                        badge = if (audioLabState.shapesSound || !audioLabState.playback.isNormal || audioLabState.volume.enabled) "Active" else "DSP",
+                        onClick = onOpenAudioLab,
                     )
                 }
                 SettingsCategoryList(onOpen = onOpenSection)
@@ -1042,6 +1053,21 @@ fun SettingsScreen(
                         title = equalizerTitle,
                         subtitle = stringResource(R.string.equalizer_subtitle),
                         onClick = onEqualizer,
+                    )
+                }
+            }
+            row("Audio Lab", "dsp", "fx", "reverb", "8d", "3d", "mixer", "spatial", "autoeq", "parametric", "loudness", "speed", "pitch", "volume curve") {
+                BypassedByBitPerfect(bitPerfectReady) {
+                    SettingsRow(
+                        icon = Icons.Rounded.GraphicEq,
+                        title = "Audio Lab",
+                        subtitle = if (audioLabState.shapesSound) {
+                            "Parametric EQ, AutoEQ & Audio FX active"
+                        } else {
+                            "Parametric EQ, AutoEQ, 3D Sims, Mixer, Reverb, 8D & FX"
+                        },
+                        badge = if (audioLabState.shapesSound || !audioLabState.playback.isNormal || audioLabState.volume.enabled) "Active" else null,
+                        onClick = onOpenAudioLab,
                     )
                 }
             }

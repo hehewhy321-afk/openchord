@@ -30,6 +30,7 @@ import com.music.bitchord.data.settings.SmartAnalysis
 import com.music.bitchord.data.settings.TransitionWindow
 import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
+import com.music.bitchord.playback.audiolab.AudioLabState
 import com.music.bitchord.ui.player.AutoMixArtworkPreferences
 import com.music.bitchord.ui.player.MAX_LYRICS_OFFSET_MS
 import com.music.bitchord.ui.player.MIN_LYRICS_OFFSET_MS
@@ -468,6 +469,9 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     private val _equalizerEnabled = MutableStateFlow(false)
     val equalizerEnabled: StateFlow<Boolean> = _equalizerEnabled.asStateFlow()
 
+    private val _audioLabState = MutableStateFlow(AudioLabState())
+    val audioLabState: StateFlow<AudioLabState> = _audioLabState.asStateFlow()
+
     private val _equalizerBands = MutableStateFlow(EqualizerPreset.FLAT.bands)
     val equalizerBands: StateFlow<List<Float>> = _equalizerBands.asStateFlow()
 
@@ -808,6 +812,18 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     }
 
     fun setEqualizerEnabled(value: Boolean) = updateBoolean(KEY_EQ_ENABLED, value, _equalizerEnabled)
+
+    fun setAudioLabState(state: AudioLabState) {
+        synchronized(lock) {
+            _audioLabState.value = state
+            runCatching { json.encodeToString(AudioLabState.serializer(), state) }
+                .getOrNull()
+                ?.let { encoded ->
+                    rawPrefs[KEY_AUDIO_LAB_STATE] = StoredPrefValue(StoredPrefValue.STRING, encoded)
+                    persistLocked()
+                }
+        }
+    }
 
     fun setEqualizerBands(values: List<Float>) {
         val clamped = clampEqualizerBands(values)
@@ -1304,6 +1320,9 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         }?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct() ?: emptyList()
 
         _equalizerEnabled.value = readBool(KEY_EQ_ENABLED, false)
+        _audioLabState.value = readString(KEY_AUDIO_LAB_STATE)?.let { raw ->
+            runCatching { json.decodeFromString(AudioLabState.serializer(), raw) }.getOrNull()
+        } ?: AudioLabState()
         _equalizerBands.value = readEqualizerBands()
         _equalizerPreset.value = EqualizerPreset.matching(_equalizerBands.value)
         _downloadLikedSongs.value = readBool(KEY_DOWNLOAD_LIKED_SONGS, false)
@@ -1615,6 +1634,7 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         const val KEY_DOWNLOAD_LIKED_SONGS = "download_liked_songs"
         const val KEY_EQ_ENABLED = "equalizer_enabled"
         const val KEY_EQ_BANDS = "equalizer_bands"
+        const val KEY_AUDIO_LAB_STATE = "audio_lab_state"
         const val KEY_DISCORD_RPC_ENABLED = "discord_rpc_enabled"
         const val KEY_WEBDAV_URL = "webdav_url"
         const val KEY_WEBDAV_USERNAME = "webdav_username"

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -97,6 +99,9 @@ import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.AutomixPerformanceMode
 import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
+import com.music.bitchord.playback.audiolab.AudioLabController
+import com.music.bitchord.ui.audiolab.AudioLabFlowHost
+import com.music.bitchord.ui.audiolab.AudioLabHostBridge
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.player.LyricsWordAnimationEffects
@@ -129,6 +134,7 @@ private enum class SettingsCategory(
 ) {
     APPEARANCE("Appearance", "Themes, borders & Mochy Studio", Icons.Rounded.Palette),
     PLAYBACK("Playback", "Quality, automix, EQ & mpv", Icons.Rounded.GraphicEq),
+    AUDIO_LAB("Audio Lab", "Parametric EQ, AutoEQ, 3D Sims & FX", Icons.Rounded.Equalizer),
     LYRICS("Lyrics", "Synced motion, glow & canvas", Icons.Rounded.Lyrics),
     DOWNLOADS("Library & Offline", "Downloads & local folders", Icons.Rounded.Folder),
     ACCOUNTS("Integrations", "YouTube, Discord & scrobbling", Icons.Rounded.Sync),
@@ -175,6 +181,8 @@ fun DesktopSettingsScreen(
     onOpenSignIn: () -> Unit = {},
     replaySnapshot: DesktopReplaySnapshot = DesktopReplaySnapshot(),
     onOpenReplay: () -> Unit = {},
+    audioLabController: AudioLabController? = null,
+    currentVolume: Float = 0.7f,
 ) {
     var selectedCategory by remember { mutableStateOf(SettingsCategory.APPEARANCE) }
     var searchQuery by remember { mutableStateOf("") }
@@ -415,7 +423,82 @@ fun DesktopSettingsScreen(
                     VerticalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
                 }
 
-                Box(
+                if (!isSearching && selectedCategory == SettingsCategory.AUDIO_LAB && audioLabController != null) {
+                    val wifiQuality by settings.audioQualityWifi.collectAsStateWithLifecycle()
+                    val crossfadeSeconds by settings.crossfadeSeconds.collectAsStateWithLifecycle()
+                    val smartFadeEnabled by settings.smartFadeEnabled.collectAsStateWithLifecycle()
+                    val loudnessNorm by settings.loudnessNormalization.collectAsStateWithLifecycle()
+                    val qualities = AudioQuality.entries
+                    val qualityIdx = qualities.indexOf(wifiQuality).coerceAtLeast(0)
+                    val qualityRes = when (wifiQuality) {
+                        AudioQuality.LOW -> 0.15f
+                        AudioQuality.MEDIUM -> 0.45f
+                        AudioQuality.HIGH -> 0.72f
+                        AudioQuality.LOSSLESS -> 1f
+                    }
+                    val transIdx = when {
+                        smartFadeEnabled -> 2
+                        crossfadeSeconds > 0f -> 1
+                        else -> 0
+                    }
+                    val desktopHost = AudioLabHostBridge(
+                        qualitySummary = wifiQuality.label,
+                        qualityResolution = qualityRes,
+                        transitionSummary = when (transIdx) {
+                            2 -> "Automix"
+                            1 -> "Crossfade ${crossfadeSeconds.toInt()}s"
+                            else -> "Off"
+                        },
+                        transitionActive = transIdx != 0,
+                        audioPassSummary = "mpv Audio",
+                        usbDacPlugged = false,
+                        bitPerfectBypassActive = false,
+                        normalizationEnabled = loudnessNorm,
+                        onNormalizationChange = settings::setLoudnessNormalization,
+                        currentVolume = currentVolume,
+                        atmosDecoderLabel = "mpv FFmpeg",
+                        atmosSpatializerLabel = "lavfi DSP",
+                        qualityOptions = qualities.map { it.label },
+                        selectedQualityIndex = qualityIdx,
+                        onSelectQualityIndex = { idx -> qualities.getOrNull(idx)?.let(settings::setAudioQualityWifi) },
+                        qualityFootnote = "Controls desktop streaming quality ceiling for mpv playback.",
+                        transitionOptions = listOf("Off", "Crossfade", "Automix"),
+                        selectedTransitionIndex = transIdx,
+                        onSelectTransitionIndex = { idx ->
+                            when (idx) {
+                                0 -> {
+                                    settings.setSmartFadeEnabled(false)
+                                    settings.setCrossfadeSeconds(0f)
+                                }
+                                1 -> {
+                                    settings.setSmartFadeEnabled(false)
+                                    if (crossfadeSeconds <= 0f) settings.setCrossfadeSeconds(4f)
+                                }
+                                else -> settings.setSmartFadeEnabled(true)
+                            }
+                        },
+                        crossfadeSeconds = crossfadeSeconds.coerceAtLeast(1f),
+                        onCrossfadeSecondsChange = { sec -> settings.setCrossfadeSeconds(sec.coerceIn(0f, 12f)) },
+                        gaplessEnabled = true,
+                        onGaplessChange = {},
+                        audioPassEnabled = false,
+                        onAudioPassChange = { onShowMessage("Select an exclusive output device in mpv Audio Device settings.") },
+                        audioPassRouteDetail = "mpv lavfi DSP pipeline",
+                        audioPassFootnote = "All Mochy Audio Lab effects compile into an ordered real-time mpv lavfi filtergraph.",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(topStart = 16.dp)),
+                    ) {
+                        AudioLabFlowHost(
+                            controller = audioLabController,
+                            host = desktopHost,
+                            onExit = { selectedCategory = SettingsCategory.PLAYBACK },
+                        )
+                    }
+                } else Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -435,7 +518,7 @@ fun DesktopSettingsScreen(
                         )
                         val showPlayback = shouldShowSection(
                             isSearching, normalizedQuery, selectedCategory, SettingsCategory.PLAYBACK,
-                            "playback audio quality streaming wifi cellular premium crossfade automix smart fade skip silence sleep timer spatial loudness normalize direct source equalizer eq mpv",
+                            "playback audio quality streaming wifi cellular premium crossfade automix smart fade skip silence sleep timer spatial loudness normalize direct source equalizer eq mpv audio lab reverb 8d 3d sims mixer autoeq parametric pitch speed volume curve",
                         )
                         val showLyrics = shouldShowSection(
                             isSearching, normalizedQuery, selectedCategory, SettingsCategory.LYRICS,
@@ -489,6 +572,12 @@ fun DesktopSettingsScreen(
                                 onEqualizerPresetSelect = onEqualizerPresetSelect,
                                 onShowMessage = onShowMessage,
                                 onTextInputFocusChanged = onTextInputFocusChanged,
+                                onOpenAudioLab = if (audioLabController != null) {
+                                    {
+                                        searchQuery = ""
+                                        selectedCategory = SettingsCategory.AUDIO_LAB
+                                    }
+                                } else null,
                             )
                         }
 
@@ -854,7 +943,9 @@ private fun PlaybackAndAudioSection(
     onEqualizerPresetSelect: (EqualizerPreset) -> Unit,
     onShowMessage: (String) -> Unit,
     onTextInputFocusChanged: (Boolean) -> Unit,
+    onOpenAudioLab: (() -> Unit)? = null,
 ) {
+    val audioLabState by settings.audioLabState.collectAsStateWithLifecycle()
     val audioQualityWifi by settings.audioQualityWifi.collectAsStateWithLifecycle()
     val audioQualityCellular by settings.audioQualityCellular.collectAsStateWithLifecycle()
     val youtubePremiumAudio by settings.youtubePremiumAudio.collectAsStateWithLifecycle()
@@ -877,6 +968,31 @@ private fun PlaybackAndAudioSection(
 
     var mpvInput by remember(mpvPathOverride) { mutableStateOf(mpvPathOverride.orEmpty()) }
     val uiScope = rememberCoroutineScope()
+
+    if (onOpenAudioLab != null) {
+        SettingsSectionCard(
+            icon = Icons.Rounded.Equalizer,
+            title = "Mochy Audio Lab",
+            subtitle = if (audioLabState.shapesSound || !audioLabState.playback.isNormal || audioLabState.volume.enabled) {
+                "Parametric EQ, AutoEQ, 3D Sims, Mixer & Audio FX active on mpv"
+            } else {
+                "Parametric EQ, 21 Presets, AutoEQ, 3D Sims, Mixer, Reverb, 8D, Spatial & Volume Curve"
+            },
+            trailing = {
+                FilledTonalButton(onClick = onOpenAudioLab) {
+                    Icon(Icons.Rounded.Equalizer, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Open Audio Lab")
+                }
+            },
+        ) {
+            Text(
+                text = "Shapes real-time desktop audio via an ordered mpv lavfi DSP graph with nonlinear volume curve and independent pitch/speed control.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 
     SettingsSectionCard(
         icon = Icons.Rounded.Headphones,
