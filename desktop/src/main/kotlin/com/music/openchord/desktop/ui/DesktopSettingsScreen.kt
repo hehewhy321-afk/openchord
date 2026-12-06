@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
@@ -102,6 +103,7 @@ import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.player.LyricsWordAnimationEffects
 import com.music.bitchord.ui.player.MAX_LYRICS_OFFSET_MS
 import com.music.bitchord.ui.player.MIN_LYRICS_OFFSET_MS
+import com.music.bitchord.data.sources.builtin.SharedSourceManager
 import com.music.openchord.desktop.DesktopAppInfo
 import com.music.openchord.desktop.os.DesktopFilePicker
 import com.music.openchord.desktop.platform.DesktopBackup
@@ -112,6 +114,7 @@ import com.music.openchord.desktop.platform.DesktopLocalMusicSort
 import com.music.openchord.desktop.platform.DesktopLyricsPreset
 import com.music.openchord.desktop.platform.DesktopReplaySnapshot
 import com.music.openchord.desktop.platform.DesktopSettingsStore
+import com.music.openchord.desktop.platform.DesktopSourceRuntime
 import com.music.openchord.desktop.platform.DesktopThemeMode
 import com.music.openchord.desktop.platform.DesktopUpdateInfo
 import java.nio.file.Path
@@ -129,6 +132,7 @@ private enum class SettingsCategory(
 ) {
     APPEARANCE("Appearance", "Themes, borders & Mochy Studio", Icons.Rounded.Palette),
     PLAYBACK("Playback", "Quality, automix, EQ & mpv", Icons.Rounded.GraphicEq),
+    SOURCES("Sources", "Monochrome, Apple, JioSaavn & JS", Icons.Rounded.Extension),
     LYRICS("Lyrics", "Synced motion, glow & canvas", Icons.Rounded.Lyrics),
     DOWNLOADS("Library & Offline", "Downloads & local folders", Icons.Rounded.Folder),
     ACCOUNTS("Integrations", "YouTube, Discord & scrobbling", Icons.Rounded.Sync),
@@ -175,6 +179,7 @@ fun DesktopSettingsScreen(
     onOpenSignIn: () -> Unit = {},
     replaySnapshot: DesktopReplaySnapshot = DesktopReplaySnapshot(),
     onOpenReplay: () -> Unit = {},
+    sourceManager: SharedSourceManager = DesktopSourceRuntime.manager,
 ) {
     var selectedCategory by remember { mutableStateOf(SettingsCategory.APPEARANCE) }
     var searchQuery by remember { mutableStateOf("") }
@@ -441,6 +446,10 @@ fun DesktopSettingsScreen(
                             isSearching, normalizedQuery, selectedCategory, SettingsCategory.LYRICS,
                             "lyrics synced syllable glow blur preset motion wave karaoke offset translation canvas spotify word by word spring bump",
                         )
+                        val showSources = shouldShowSection(
+                            isSearching, normalizedQuery, selectedCategory, SettingsCategory.SOURCES,
+                            "sources modules monochrome apple music jiosaavn flac lossless js plugin spine catalog health check server priority",
+                        )
                         val showDownloads = shouldShowSection(
                             isSearching, normalizedQuery, selectedCategory, SettingsCategory.DOWNLOADS,
                             "downloads offline liked songs quality lossless cache limit local music folders rescan sort filter",
@@ -454,7 +463,7 @@ fun DesktopSettingsScreen(
                             "content prefer music only hide recents videos top picks moods square thumbnails reduce animation blur blend nerd stats best part listen together backup export import restore mobile data updates",
                         )
 
-                        if (isSearching && !showAppearance && !showPlayback && !showLyrics && !showDownloads && !showAccounts && !showContent) {
+                        if (isSearching && !showAppearance && !showPlayback && !showSources && !showLyrics && !showDownloads && !showAccounts && !showContent) {
                             SettingsSectionCard(
                                 icon = Icons.Rounded.Search,
                                 title = "No matching settings",
@@ -487,6 +496,14 @@ fun DesktopSettingsScreen(
                                 onEqualizerEnabledChange = onEqualizerEnabledChange,
                                 onEqualizerBandChange = onEqualizerBandChange,
                                 onEqualizerPresetSelect = onEqualizerPresetSelect,
+                                onShowMessage = onShowMessage,
+                                onTextInputFocusChanged = onTextInputFocusChanged,
+                            )
+                        }
+
+                        if (showSources) {
+                            DesktopSourcesSection(
+                                sourceManager = sourceManager,
                                 onShowMessage = onShowMessage,
                                 onTextInputFocusChanged = onTextInputFocusChanged,
                             )

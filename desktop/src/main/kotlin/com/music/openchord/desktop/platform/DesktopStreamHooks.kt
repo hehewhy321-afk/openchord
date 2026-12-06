@@ -104,7 +104,8 @@ object DesktopStreamHooks {
         } else {
             null
         }
-        TrackLog.sourcesLine = { "sources: youtube-only (desktop)" }
+        DesktopSourceRuntime.attach(settings)
+        TrackLog.sourcesLine = { "${DesktopSourceRuntime.manager.activeSourcesLine()} (desktop)" }
         TrackLog.headerLines = {
             listOf(
                 "build: ${DesktopAppInfo.APP_NAME} ${DesktopAppInfo.versionName()}",

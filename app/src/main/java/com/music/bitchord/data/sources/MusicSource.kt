@@ -1,6 +1,8 @@
 package com.music.bitchord.data.sources
 
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.sources.builtin.BuiltInStreamDelivery
+import com.music.bitchord.data.sources.builtin.WidevineDrmSpec
 import java.util.Locale
 
 /**
@@ -52,6 +54,10 @@ data class SourceStream(
      * reproduces the stream already playing.
      */
     val sourceConfigId: String? = null,
+    /** Delivery mode (progressive HTTP vs HLS manifest such as Apple Music). */
+    val delivery: BuiltInStreamDelivery = BuiltInStreamDelivery.PROGRESSIVE,
+    /** Widevine DRM callback when this stream requires encrypted HLS playback (e.g. Apple Music). */
+    val widevine: WidevineDrmSpec? = null,
 )
 
 /**

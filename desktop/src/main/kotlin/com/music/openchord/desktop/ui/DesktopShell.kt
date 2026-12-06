@@ -1109,6 +1109,7 @@ fun DesktopShell(
                                                 },
                                                 replaySnapshot = replaySnapshot,
                                                 onOpenReplay = { viewModel.selectTab(DesktopTab.REPLAY) },
+                                                sourceManager = viewModel.sourceManager,
                                             )
                                         }
                                     }

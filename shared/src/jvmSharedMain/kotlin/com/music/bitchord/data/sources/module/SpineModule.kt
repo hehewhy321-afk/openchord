@@ -6,10 +6,6 @@ import java.util.Locale
 
 /**
  * One plugin descriptor as published in a module-source index.
- *
- * Matches the exact JSON shape compatible index servers produce.
- * [download] is either an absolute URL or a filename relative to the
- * index's own base URL — [ModuleManager] resolves it either way.
  */
 @Serializable
 data class SpineModule(
@@ -20,11 +16,6 @@ data class SpineModule(
     @SerialName("code") val code: Int = 0,
     @SerialName("type") val type: String = "MODULE",
     @SerialName("description") val description: String = "",
-    /**
-     * Some sources publish capabilities under "labels" instead of "tags".
-     * Reading only "tags" left those modules with empty lists, so we merge
-     * whichever key is present — same fix as Convx.
-     */
     @SerialName("tags") private val declaredTags: List<String> = emptyList(),
     @SerialName("labels") private val declaredLabels: List<String> = emptyList(),
     @SerialName("size") val size: Long = 0,
