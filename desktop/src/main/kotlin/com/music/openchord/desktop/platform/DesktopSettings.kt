@@ -31,6 +31,7 @@ import com.music.bitchord.data.settings.TransitionWindow
 import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
 import com.music.bitchord.ui.player.AutoMixArtworkPreferences
+import com.music.bitchord.ui.player.FloatingLyricsPreferences
 import com.music.bitchord.ui.player.MAX_LYRICS_OFFSET_MS
 import com.music.bitchord.ui.player.MIN_LYRICS_OFFSET_MS
 import com.music.bitchord.ui.player.PlayerSettingsSource
@@ -656,6 +657,42 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     private val _discordActivityName = MutableStateFlow("")
     val discordActivityName: StateFlow<String> = _discordActivityName.asStateFlow()
 
+    private val _floatingLyricsEnabled = MutableStateFlow(false)
+    val floatingLyricsEnabled: StateFlow<Boolean> = _floatingLyricsEnabled.asStateFlow()
+
+    private val _floatingLyricsAutoOnMinimize = MutableStateFlow(true)
+    val floatingLyricsAutoOnMinimize: StateFlow<Boolean> = _floatingLyricsAutoOnMinimize.asStateFlow()
+
+    private val _floatingLyricsLocked = MutableStateFlow(false)
+    val floatingLyricsLocked: StateFlow<Boolean> = _floatingLyricsLocked.asStateFlow()
+
+    private val _floatingLyricsFontSize = MutableStateFlow(FloatingLyricsPreferences.DEFAULT_FONT_SIZE_SP)
+    val floatingLyricsFontSize: StateFlow<Float> = _floatingLyricsFontSize.asStateFlow()
+
+    private val _floatingLyricsOpacity = MutableStateFlow(FloatingLyricsPreferences.DEFAULT_OPACITY)
+    val floatingLyricsOpacity: StateFlow<Float> = _floatingLyricsOpacity.asStateFlow()
+
+    private val _floatingLyricsWidthScale = MutableStateFlow(FloatingLyricsPreferences.DEFAULT_WIDTH_SCALE)
+    val floatingLyricsWidthScale: StateFlow<Float> = _floatingLyricsWidthScale.asStateFlow()
+
+    private val _floatingLyricsCornerDp = MutableStateFlow(FloatingLyricsPreferences.DEFAULT_CORNER_DP)
+    val floatingLyricsCornerDp: StateFlow<Int> = _floatingLyricsCornerDp.asStateFlow()
+
+    private val _floatingLyricsShowThumbnail = MutableStateFlow(true)
+    val floatingLyricsShowThumbnail: StateFlow<Boolean> = _floatingLyricsShowThumbnail.asStateFlow()
+
+    private val _floatingLyricsShowControls = MutableStateFlow(true)
+    val floatingLyricsShowControls: StateFlow<Boolean> = _floatingLyricsShowControls.asStateFlow()
+
+    private val _floatingLyricsX = MutableStateFlow<Int?>(null)
+    val floatingLyricsX: StateFlow<Int?> = _floatingLyricsX.asStateFlow()
+
+    private val _floatingLyricsY = MutableStateFlow<Int?>(null)
+    val floatingLyricsY: StateFlow<Int?> = _floatingLyricsY.asStateFlow()
+
+    private val _floatingLyricsPreferences = MutableStateFlow(FloatingLyricsPreferences())
+    val floatingLyricsPreferences: StateFlow<FloatingLyricsPreferences> = _floatingLyricsPreferences.asStateFlow()
+
     /** Effective stream quality ceiling for the current connection and override. */
     val effectiveAudioQuality: AudioQuality
         get() = ceilingFor(
@@ -1171,6 +1208,115 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         updateString(KEY_DISCORD_ACTIVITY_NAME, clean, _discordActivityName, clean)
     }
 
+    fun setFloatingLyricsEnabled(value: Boolean) {
+        synchronized(lock) {
+            _floatingLyricsEnabled.value = value
+            rawPrefs[KEY_FLOATING_LYRICS_ENABLED] = StoredPrefValue(StoredPrefValue.BOOLEAN, value.toString())
+            publishFloatingLyricsPreferencesLocked()
+            persistLocked()
+        }
+    }
+
+    fun setFloatingLyricsAutoOnMinimize(value: Boolean) {
+        synchronized(lock) {
+            _floatingLyricsAutoOnMinimize.value = value
+            rawPrefs[KEY_FLOATING_LYRICS_AUTO_ON_MINIMIZE] = StoredPrefValue(StoredPrefValue.BOOLEAN, value.toString())
+            publishFloatingLyricsPreferencesLocked()
+            persistLocked()
+        }
+    }
+
+    fun setFloatingLyricsLocked(value: Boolean) {
+        synchronized(lock) {
+            _floatingLyricsLocked.value = value
+            rawPrefs[KEY_FLOATING_LYRICS_LOCKED] = StoredPrefValue(StoredPrefValue.BOOLEAN, value.toString())
+            publishFloatingLyricsPreferencesLocked()
+            persistLocked()
+        }
+    }
+
+    fun setFloatingLyricsFontSize(value: Float) {
+        val clamped = FloatingLyricsPreferences.clampFontSizeSp(value)
+        synchronized(lock) {
+            _floatingLyricsFontSize.value = clamped
+            rawPrefs[KEY_FLOATING_LYRICS_FONT_SIZE] = StoredPrefValue(StoredPrefValue.FLOAT, clamped.toString())
+            publishFloatingLyricsPreferencesLocked()
+            persistLocked()
+        }
+    }
+
+    fun setFloatingLyricsOpacity(value: Float) {
+        val clamped = FloatingLyricsPreferences.clampOpacity(value)
+        synchronized(lock) {
+            _floatingLyricsOpacity.value = clamped
+            rawPrefs[KEY_FLOATING_LYRICS_OPACITY] = StoredPrefValue(StoredPrefValue.FLOAT, clamped.toString())
+            publishFloatingLyricsPreferencesLocked()
+            persistLocked()
+        }
+    }
+
+    fun setFloatingLyricsWidthScale(value: Float) {
+        val clamped = FloatingLyricsPreferences.clampWidthScale(value)
+        synchronized(lock) {
+            _floatingLyricsWidthScale.value = clamped
+            rawPrefs[KEY_FLOATING_LYRICS_WIDTH_SCALE] = StoredPrefValue(StoredPrefValue.FLOAT, clamped.toString())
+            publishFloatingLyricsPreferencesLocked()
+            persistLocked()
+        }
+    }
+
+    fun setFloatingLyricsCornerDp(value: Int) {
+        val clamped = FloatingLyricsPreferences.clampCornerDp(value)
+        synchronized(lock) {
+            _floatingLyricsCornerDp.value = clamped
+            rawPrefs[KEY_FLOATING_LYRICS_CORNER_DP] = StoredPrefValue(StoredPrefValue.INT, clamped.toString())
+            publishFloatingLyricsPreferencesLocked()
+            persistLocked()
+        }
+    }
+
+    fun setFloatingLyricsShowThumbnail(value: Boolean) {
+        synchronized(lock) {
+            _floatingLyricsShowThumbnail.value = value
+            rawPrefs[KEY_FLOATING_LYRICS_SHOW_THUMBNAIL] = StoredPrefValue(StoredPrefValue.BOOLEAN, value.toString())
+            publishFloatingLyricsPreferencesLocked()
+            persistLocked()
+        }
+    }
+
+    fun setFloatingLyricsShowControls(value: Boolean) {
+        synchronized(lock) {
+            _floatingLyricsShowControls.value = value
+            rawPrefs[KEY_FLOATING_LYRICS_SHOW_CONTROLS] = StoredPrefValue(StoredPrefValue.BOOLEAN, value.toString())
+            publishFloatingLyricsPreferencesLocked()
+            persistLocked()
+        }
+    }
+
+    fun setFloatingLyricsPosition(x: Int, y: Int) {
+        synchronized(lock) {
+            _floatingLyricsX.value = x
+            _floatingLyricsY.value = y
+            rawPrefs[KEY_FLOATING_LYRICS_X] = StoredPrefValue(StoredPrefValue.INT, x.toString())
+            rawPrefs[KEY_FLOATING_LYRICS_Y] = StoredPrefValue(StoredPrefValue.INT, y.toString())
+            persistLocked()
+        }
+    }
+
+    private fun publishFloatingLyricsPreferencesLocked() {
+        _floatingLyricsPreferences.value = FloatingLyricsPreferences(
+            enabled = _floatingLyricsEnabled.value,
+            autoShowOnMinimize = _floatingLyricsAutoOnMinimize.value,
+            locked = _floatingLyricsLocked.value,
+            fontSizeSp = _floatingLyricsFontSize.value,
+            opacity = _floatingLyricsOpacity.value,
+            widthScale = _floatingLyricsWidthScale.value,
+            cornerDp = _floatingLyricsCornerDp.value,
+            showThumbnail = _floatingLyricsShowThumbnail.value,
+            showControls = _floatingLyricsShowControls.value,
+        ).clamped()
+    }
+
     // ── Internal Persistence ────────────────────────────────────────────────
 
     private fun loadFromDisk() {
@@ -1392,6 +1538,27 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         _discordUseDetails.value = readBool(KEY_DISCORD_USE_DETAILS, false)
         _discordShowAudioQuality.value = readBool(KEY_DISCORD_SHOW_AUDIO_QUALITY, true)
         _discordActivityName.value = readString(KEY_DISCORD_ACTIVITY_NAME).orEmpty().trim()
+
+        _floatingLyricsEnabled.value = readBool(KEY_FLOATING_LYRICS_ENABLED, false)
+        _floatingLyricsAutoOnMinimize.value = readBool(KEY_FLOATING_LYRICS_AUTO_ON_MINIMIZE, true)
+        _floatingLyricsLocked.value = readBool(KEY_FLOATING_LYRICS_LOCKED, false)
+        _floatingLyricsFontSize.value = FloatingLyricsPreferences.clampFontSizeSp(
+            readFloat(KEY_FLOATING_LYRICS_FONT_SIZE, FloatingLyricsPreferences.DEFAULT_FONT_SIZE_SP),
+        )
+        _floatingLyricsOpacity.value = FloatingLyricsPreferences.clampOpacity(
+            readFloat(KEY_FLOATING_LYRICS_OPACITY, FloatingLyricsPreferences.DEFAULT_OPACITY),
+        )
+        _floatingLyricsWidthScale.value = FloatingLyricsPreferences.clampWidthScale(
+            readFloat(KEY_FLOATING_LYRICS_WIDTH_SCALE, FloatingLyricsPreferences.DEFAULT_WIDTH_SCALE),
+        )
+        _floatingLyricsCornerDp.value = FloatingLyricsPreferences.clampCornerDp(
+            readInt(KEY_FLOATING_LYRICS_CORNER_DP, FloatingLyricsPreferences.DEFAULT_CORNER_DP),
+        )
+        _floatingLyricsShowThumbnail.value = readBool(KEY_FLOATING_LYRICS_SHOW_THUMBNAIL, true)
+        _floatingLyricsShowControls.value = readBool(KEY_FLOATING_LYRICS_SHOW_CONTROLS, true)
+        _floatingLyricsX.value = readIntOrNull(KEY_FLOATING_LYRICS_X)
+        _floatingLyricsY.value = readIntOrNull(KEY_FLOATING_LYRICS_Y)
+        publishFloatingLyricsPreferencesLocked()
     }
 
     private fun migrateLegacyQualityLocked() {
@@ -1684,6 +1851,17 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         const val KEY_DISCORD_USE_DETAILS = "discord_use_details"
         const val KEY_DISCORD_SHOW_AUDIO_QUALITY = "discord_show_audio_quality"
         const val KEY_DISCORD_ACTIVITY_NAME = "discord_activity_name"
+        const val KEY_FLOATING_LYRICS_ENABLED = "floating_lyrics_enabled"
+        const val KEY_FLOATING_LYRICS_AUTO_ON_MINIMIZE = "floating_lyrics_auto_on_minimize"
+        const val KEY_FLOATING_LYRICS_LOCKED = "floating_lyrics_locked"
+        const val KEY_FLOATING_LYRICS_FONT_SIZE = "floating_lyrics_font_size"
+        const val KEY_FLOATING_LYRICS_OPACITY = "floating_lyrics_opacity"
+        const val KEY_FLOATING_LYRICS_WIDTH_SCALE = "floating_lyrics_width_scale"
+        const val KEY_FLOATING_LYRICS_CORNER_DP = "floating_lyrics_corner_dp"
+        const val KEY_FLOATING_LYRICS_SHOW_THUMBNAIL = "floating_lyrics_show_thumbnail"
+        const val KEY_FLOATING_LYRICS_SHOW_CONTROLS = "floating_lyrics_show_controls"
+        const val KEY_FLOATING_LYRICS_X = "floating_lyrics_x"
+        const val KEY_FLOATING_LYRICS_Y = "floating_lyrics_y"
 
         private val DEVICE_LOCAL = setOf(
             KEY_MPV_PATH_OVERRIDE,

@@ -34,6 +34,7 @@ import com.music.bitchord.playback.AutoMixVisualFeed
 import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
 import com.music.bitchord.ui.player.AutoMixArtworkPreferences
+import com.music.bitchord.ui.player.FloatingLyricsPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -521,6 +522,20 @@ object AppSettings {
 
     /** Hides the lyrics preview strip on the main and mini player screens. */
     val hideLyricsPreview = MutableStateFlow(false)
+
+    /** Mochy-style Floating Lyrics overlay settings. */
+    val floatingLyricsEnabled = MutableStateFlow(false)
+    val floatingLyricsAutoOnMinimize = MutableStateFlow(true)
+    val floatingLyricsLocked = MutableStateFlow(false)
+    val floatingLyricsFontSize = MutableStateFlow(FloatingLyricsPreferences.DEFAULT_FONT_SIZE_SP)
+    val floatingLyricsOpacity = MutableStateFlow(FloatingLyricsPreferences.DEFAULT_OPACITY)
+    val floatingLyricsWidthScale = MutableStateFlow(FloatingLyricsPreferences.DEFAULT_WIDTH_SCALE)
+    val floatingLyricsCornerDp = MutableStateFlow(FloatingLyricsPreferences.DEFAULT_CORNER_DP)
+    val floatingLyricsShowThumbnail = MutableStateFlow(true)
+    val floatingLyricsShowControls = MutableStateFlow(true)
+    val floatingLyricsX = MutableStateFlow<Int?>(null)
+    val floatingLyricsY = MutableStateFlow<Int?>(null)
+    val floatingLyricsPreferences = MutableStateFlow(FloatingLyricsPreferences())
 
     /** Draws the BitChord mark at the top of a shared lyrics card. */
     val lyricsCardLogo = MutableStateFlow(true)
@@ -1216,6 +1231,26 @@ object AppSettings {
         hideStatusBarInPlayer.value = prefs.getBoolean(KEY_HIDE_STATUS_BAR_IN_PLAYER, false)
         hideSongStatus.value = prefs.getBoolean(KEY_HIDE_SONG_STATUS, false)
         hideLyricsPreview.value = prefs.getBoolean(KEY_HIDE_LYRICS_PREVIEW, false)
+        floatingLyricsEnabled.value = prefs.getBoolean(KEY_FLOATING_LYRICS_ENABLED, false)
+        floatingLyricsAutoOnMinimize.value = prefs.getBoolean(KEY_FLOATING_LYRICS_AUTO_ON_MINIMIZE, true)
+        floatingLyricsLocked.value = prefs.getBoolean(KEY_FLOATING_LYRICS_LOCKED, false)
+        floatingLyricsFontSize.value = FloatingLyricsPreferences.clampFontSizeSp(
+            prefs.getFloat(KEY_FLOATING_LYRICS_FONT_SIZE, FloatingLyricsPreferences.DEFAULT_FONT_SIZE_SP),
+        )
+        floatingLyricsOpacity.value = FloatingLyricsPreferences.clampOpacity(
+            prefs.getFloat(KEY_FLOATING_LYRICS_OPACITY, FloatingLyricsPreferences.DEFAULT_OPACITY),
+        )
+        floatingLyricsWidthScale.value = FloatingLyricsPreferences.clampWidthScale(
+            prefs.getFloat(KEY_FLOATING_LYRICS_WIDTH_SCALE, FloatingLyricsPreferences.DEFAULT_WIDTH_SCALE),
+        )
+        floatingLyricsCornerDp.value = FloatingLyricsPreferences.clampCornerDp(
+            prefs.getInt(KEY_FLOATING_LYRICS_CORNER_DP, FloatingLyricsPreferences.DEFAULT_CORNER_DP),
+        )
+        floatingLyricsShowThumbnail.value = prefs.getBoolean(KEY_FLOATING_LYRICS_SHOW_THUMBNAIL, true)
+        floatingLyricsShowControls.value = prefs.getBoolean(KEY_FLOATING_LYRICS_SHOW_CONTROLS, true)
+        floatingLyricsX.value = if (prefs.contains(KEY_FLOATING_LYRICS_X)) prefs.getInt(KEY_FLOATING_LYRICS_X, 0) else null
+        floatingLyricsY.value = if (prefs.contains(KEY_FLOATING_LYRICS_Y)) prefs.getInt(KEY_FLOATING_LYRICS_Y, 0) else null
+        publishFloatingLyricsPreferences()
         lyricsCardLogo.value = prefs.getBoolean(KEY_LYRICS_CARD_LOGO, true)
         showQueueHistory.value = prefs.getBoolean(KEY_SHOW_QUEUE_HISTORY, false)
         swipeToPlayNext.value = prefs.getBoolean(KEY_SWIPE_TO_PLAY_NEXT, false)
@@ -1745,6 +1780,89 @@ object AppSettings {
     fun setHideLyricsPreview(value: Boolean) {
         hideLyricsPreview.value = value
         prefs.edit().putBoolean(KEY_HIDE_LYRICS_PREVIEW, value).apply()
+    }
+
+    fun setFloatingLyricsEnabled(value: Boolean) {
+        floatingLyricsEnabled.value = value
+        publishFloatingLyricsPreferences()
+        if (this::prefs.isInitialized) prefs.edit().putBoolean(KEY_FLOATING_LYRICS_ENABLED, value).apply()
+    }
+
+    fun setFloatingLyricsAutoOnMinimize(value: Boolean) {
+        floatingLyricsAutoOnMinimize.value = value
+        publishFloatingLyricsPreferences()
+        if (this::prefs.isInitialized) prefs.edit().putBoolean(KEY_FLOATING_LYRICS_AUTO_ON_MINIMIZE, value).apply()
+    }
+
+    fun setFloatingLyricsLocked(value: Boolean) {
+        floatingLyricsLocked.value = value
+        publishFloatingLyricsPreferences()
+        if (this::prefs.isInitialized) prefs.edit().putBoolean(KEY_FLOATING_LYRICS_LOCKED, value).apply()
+    }
+
+    fun setFloatingLyricsFontSize(value: Float) {
+        val clamped = FloatingLyricsPreferences.clampFontSizeSp(value)
+        floatingLyricsFontSize.value = clamped
+        publishFloatingLyricsPreferences()
+        if (this::prefs.isInitialized) prefs.edit().putFloat(KEY_FLOATING_LYRICS_FONT_SIZE, clamped).apply()
+    }
+
+    fun setFloatingLyricsOpacity(value: Float) {
+        val clamped = FloatingLyricsPreferences.clampOpacity(value)
+        floatingLyricsOpacity.value = clamped
+        publishFloatingLyricsPreferences()
+        if (this::prefs.isInitialized) prefs.edit().putFloat(KEY_FLOATING_LYRICS_OPACITY, clamped).apply()
+    }
+
+    fun setFloatingLyricsWidthScale(value: Float) {
+        val clamped = FloatingLyricsPreferences.clampWidthScale(value)
+        floatingLyricsWidthScale.value = clamped
+        publishFloatingLyricsPreferences()
+        if (this::prefs.isInitialized) prefs.edit().putFloat(KEY_FLOATING_LYRICS_WIDTH_SCALE, clamped).apply()
+    }
+
+    fun setFloatingLyricsCornerDp(value: Int) {
+        val clamped = FloatingLyricsPreferences.clampCornerDp(value)
+        floatingLyricsCornerDp.value = clamped
+        publishFloatingLyricsPreferences()
+        if (this::prefs.isInitialized) prefs.edit().putInt(KEY_FLOATING_LYRICS_CORNER_DP, clamped).apply()
+    }
+
+    fun setFloatingLyricsShowThumbnail(value: Boolean) {
+        floatingLyricsShowThumbnail.value = value
+        publishFloatingLyricsPreferences()
+        if (this::prefs.isInitialized) prefs.edit().putBoolean(KEY_FLOATING_LYRICS_SHOW_THUMBNAIL, value).apply()
+    }
+
+    fun setFloatingLyricsShowControls(value: Boolean) {
+        floatingLyricsShowControls.value = value
+        publishFloatingLyricsPreferences()
+        if (this::prefs.isInitialized) prefs.edit().putBoolean(KEY_FLOATING_LYRICS_SHOW_CONTROLS, value).apply()
+    }
+
+    fun setFloatingLyricsPosition(x: Int, y: Int) {
+        floatingLyricsX.value = x
+        floatingLyricsY.value = y
+        if (this::prefs.isInitialized) {
+            prefs.edit()
+                .putInt(KEY_FLOATING_LYRICS_X, x)
+                .putInt(KEY_FLOATING_LYRICS_Y, y)
+                .apply()
+        }
+    }
+
+    private fun publishFloatingLyricsPreferences() {
+        floatingLyricsPreferences.value = FloatingLyricsPreferences(
+            enabled = floatingLyricsEnabled.value,
+            autoShowOnMinimize = floatingLyricsAutoOnMinimize.value,
+            locked = floatingLyricsLocked.value,
+            fontSizeSp = floatingLyricsFontSize.value,
+            opacity = floatingLyricsOpacity.value,
+            widthScale = floatingLyricsWidthScale.value,
+            cornerDp = floatingLyricsCornerDp.value,
+            showThumbnail = floatingLyricsShowThumbnail.value,
+            showControls = floatingLyricsShowControls.value,
+        ).clamped()
     }
 
     fun setLyricsCardLogo(value: Boolean) {
@@ -2890,6 +3008,17 @@ object AppSettings {
     private const val KEY_HIDE_STATUS_BAR_IN_PLAYER = "hide_status_bar_in_player"
     private const val KEY_HIDE_SONG_STATUS = "hide_song_status"
     private const val KEY_HIDE_LYRICS_PREVIEW = "hide_lyrics_preview"
+    private const val KEY_FLOATING_LYRICS_ENABLED = "floating_lyrics_enabled"
+    private const val KEY_FLOATING_LYRICS_AUTO_ON_MINIMIZE = "floating_lyrics_auto_on_minimize"
+    private const val KEY_FLOATING_LYRICS_LOCKED = "floating_lyrics_locked"
+    private const val KEY_FLOATING_LYRICS_FONT_SIZE = "floating_lyrics_font_size"
+    private const val KEY_FLOATING_LYRICS_OPACITY = "floating_lyrics_opacity"
+    private const val KEY_FLOATING_LYRICS_WIDTH_SCALE = "floating_lyrics_width_scale"
+    private const val KEY_FLOATING_LYRICS_CORNER_DP = "floating_lyrics_corner_dp"
+    private const val KEY_FLOATING_LYRICS_SHOW_THUMBNAIL = "floating_lyrics_show_thumbnail"
+    private const val KEY_FLOATING_LYRICS_SHOW_CONTROLS = "floating_lyrics_show_controls"
+    private const val KEY_FLOATING_LYRICS_X = "floating_lyrics_x"
+    private const val KEY_FLOATING_LYRICS_Y = "floating_lyrics_y"
     private const val KEY_LYRICS_CARD_LOGO = "lyrics_card_logo"
     private const val KEY_SHOW_QUEUE_HISTORY = "show_queue_history"
     private const val KEY_SWIPE_TO_PLAY_NEXT = "swipe_to_play_next"

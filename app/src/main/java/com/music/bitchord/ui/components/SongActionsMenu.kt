@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -177,6 +178,9 @@ fun SongActionsMenu(
     /** Opens the OpenDeck / Classic Appearance bottom sheet from the player menu. */
     onOpenAppearance: (() -> Unit)? = null,
     appearanceValue: String? = null,
+    /** Quick toggle for the Mochy-style Floating Lyrics overlay from the player menu. */
+    onToggleFloatingLyrics: (() -> Unit)? = null,
+    floatingLyricsEnabled: Boolean = false,
     /**
      * Opens the Automix mix popup on the next transition. Null hides the row —
      * the player passes one only while Automix is on.
@@ -391,13 +395,23 @@ fun SongActionsMenu(
 
         // The player's own: about the track playing right now rather than
         // about the song as a thing in a library.
-        if (onOpenAppearance != null || showSleepTimer || onLyricsOffset != null || onAutomixOverview != null || onCopyLog != null) {
+        if (onOpenAppearance != null || onToggleFloatingLyrics != null || showSleepTimer || onLyricsOffset != null || onAutomixOverview != null || onCopyLog != null) {
             if (startsGroup()) IosMenuSeparator()
             onOpenAppearance?.let {
                 ActionRow(
                     icon = Icons.Rounded.Palette,
                     label = stringResource(R.string.appearance),
                     value = appearanceValue,
+                    accent = palette.accent,
+                    onClick = it,
+                )
+            }
+            onToggleFloatingLyrics?.let {
+                ActionRow(
+                    icon = Icons.Rounded.PictureInPictureAlt,
+                    label = stringResource(R.string.floating_lyrics_title),
+                    value = if (floatingLyricsEnabled) "On" else "Off",
+                    tint = if (floatingLyricsEnabled) palette.accent else null,
                     accent = palette.accent,
                     onClick = it,
                 )

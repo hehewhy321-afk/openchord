@@ -164,6 +164,7 @@ import com.music.bitchord.ui.player.prefetchAutoMixArtwork
 import com.music.bitchord.widget.MediaWidget
 import com.music.bitchord.widget.MediaWidgetSnapshot
 import com.music.bitchord.wear.WearBridge
+import com.music.bitchord.floating.FloatingLyricsOverlayController
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -981,6 +982,7 @@ class PlaybackService : MediaLibraryService() {
     private var serviceLyrics: List<LyricLine>? = null
     private var lastPublishedSubtitle: String? = null
     private var lyricsTickerJob: Job? = null
+    private var floatingLyricsController: FloatingLyricsOverlayController? = null
 
     /**
      * Everything the service books against the player it is currently on.
@@ -2024,6 +2026,23 @@ class PlaybackService : MediaLibraryService() {
             .build()
         refreshCustomLayouts()
 
+        floatingLyricsController = FloatingLyricsOverlayController(
+            context = this,
+            scope = scope,
+            positionProvider = {
+                val active = player
+                crossfade?.loopPositionMs() ?: active?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            },
+            durationProvider = {
+                player?.duration?.takeIf { it > 0L } ?: 0L
+            },
+        ).also { flc ->
+            flc.start()
+            flc.updatePlayer(exoPlayer)
+            flc.updateSong(exoPlayer.currentMediaItem?.toSong())
+        }
+        loadLyricsForCurrentTrack()
+
         // Last, so a receiver that outlived the app is adopted by a service
         // whose queue is already restored.
         CastController.ensureStarted(this)
@@ -2893,6 +2912,7 @@ class PlaybackService : MediaLibraryService() {
         adoptFormatOf(incoming)
 
         switchSessionPlayer(incoming, requireNotNull(crossfade))
+        floatingLyricsController?.updatePlayer(incoming)
         // The version swap installs a new live player; the controller must not
         // keep listening to the retired one for seeks/errors/end-of-media.
         crossfade?.listenTo(incoming)
@@ -4261,6 +4281,7 @@ class PlaybackService : MediaLibraryService() {
         adoptFormatOf(incoming)
 
         switchSessionPlayer(incoming, requireNotNull(crossfade))
+        floatingLyricsController?.updatePlayer(incoming)
 
         // The queue moving on used to arrive here as an item transition on the
         // one player that owned the queue. It cannot any more — the incoming
@@ -4592,6 +4613,7 @@ class PlaybackService : MediaLibraryService() {
         // Covers crossfades too: a blended advance never reaches
         // onMediaItemTransition, and [adoptPlayer] calls this handler by hand.
         publishWidgetState()
+        floatingLyricsController?.updateSong(exoPlayer.currentMediaItem?.toSong())
         loadLyricsForCurrentTrack()
         if (exoPlayer.isPlaying) startLyricsTicker()
     }
@@ -8701,6 +8723,8 @@ class PlaybackService : MediaLibraryService() {
         publishWidgetState(playing = false)
         lyricsTickerJob?.cancel()
         lyricsTickerJob = null
+        floatingLyricsController?.stop()
+        floatingLyricsController = null
         serviceLyricsJob?.cancel()
         serviceLyricsJob = null
         serviceLyrics = null
@@ -8783,12 +8807,16 @@ class PlaybackService : MediaLibraryService() {
     private fun loadLyricsForCurrentTrack() {
         val currentSong = player?.currentMediaItem?.toSong() ?: run {
             serviceLyrics = null
+            floatingLyricsController?.updateSong(null)
+            floatingLyricsController?.updateLyrics(null, null)
             stopLyricsTicker()
             return
         }
+        floatingLyricsController?.updateSong(currentSong)
 
         if (!AppSettings.syncedLyrics.value) {
             serviceLyrics = null
+            floatingLyricsController?.updateLyrics(currentSong.videoId, null)
             stopLyricsTicker()
             return
         }
@@ -8817,6 +8845,7 @@ class PlaybackService : MediaLibraryService() {
             }
             withContext(Dispatchers.Main) {
                 serviceLyrics = lines
+                floatingLyricsController?.updateLyrics(currentSong.videoId, lines)
                 if (player?.isPlaying == true) {
                     updateLyricSubtitle()
                 }
