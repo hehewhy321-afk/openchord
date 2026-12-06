@@ -1,5 +1,7 @@
 package com.music.openchord.desktop.audio
 
+import com.music.bitchord.playback.audiolab.AudioLabState
+import com.music.bitchord.playback.audiolab.VolumeCurveSettings
 import java.nio.file.Path
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -130,6 +132,24 @@ class MpvAudioEngine(
 
     @Volatile
     private var desiredAudioFilter: String = ""
+
+    @Volatile
+    private var desiredPitchCorrection: Boolean = true
+
+    @Volatile
+    private var desiredPitch: Double = 1.0
+
+    @Volatile
+    private var desiredVolumeCurve: VolumeCurveSettings = VolumeCurveSettings()
+
+    @Volatile
+    private var lastLegacyEqEnabled: Boolean = false
+
+    @Volatile
+    private var lastLegacyEqBands: List<Float> = emptyList()
+
+    @Volatile
+    private var lastAudioLabState: AudioLabState = AudioLabState()
 
     @Volatile
     private var desiredVideoWid: Long? = null
@@ -432,17 +452,18 @@ class MpvAudioEngine(
         }
     }
 
-    /** Scales normalized volume [fraction] (`0f..1f`) to `mpv` `0..100` range. */
+    /** Scales normalized volume [fraction] (`0f..1f`) to `mpv` `0..100` range, applying any active [VolumeCurveSettings]. */
     fun setVolume(fraction: Float) {
         if (isShutdown.get()) return
         val clamped = fraction.coerceIn(0f, 1f)
         desiredVolume = clamped
         _state.update { it.copy(volume = clamped) }
+        val mpvVol = effectiveMpvVolume(clamped)
         sendControlCommand { session ->
             session.sendCommand(
                 JsonPrimitive("set_property"),
                 JsonPrimitive("volume"),
-                JsonPrimitive(clamped * 100.0),
+                JsonPrimitive(mpvVol),
             )
         }
     }
@@ -450,7 +471,7 @@ class MpvAudioEngine(
     /** Sets playback speed multiplier (e.g. `1.0f`). */
     fun setSpeed(speed: Float) {
         if (isShutdown.get()) return
-        val clamped = speed.coerceIn(0.25f, 4f)
+        val clamped = speed.coerceIn(0.1f, 8f)
         desiredSpeed = clamped
         _state.update { it.copy(speed = clamped) }
         sendControlCommand { session ->
@@ -478,7 +499,14 @@ class MpvAudioEngine(
     /** Applies the 7-band manual equalizer over IPC (`set_property af ...`). */
     fun setEqualizer(enabled: Boolean, bandsDb: List<Float>) {
         if (isShutdown.get()) return
-        val filterChain = MpvEqualizer.buildFilterChain(enabled, bandsDb)
+        lastLegacyEqEnabled = enabled
+        lastLegacyEqBands = bandsDb
+        val lab = lastAudioLabState
+        val filterChain = if (lab.shapesSound) {
+            MpvAudioLabFilterGraph.build(lab, legacyEqEnabled = enabled, legacyEqBands = bandsDb).af
+        } else {
+            MpvEqualizer.buildFilterChain(enabled, bandsDb)
+        }
         desiredAudioFilter = filterChain
         sendControlCommand { session ->
             session.sendCommand(
@@ -488,6 +516,69 @@ class MpvAudioEngine(
             )
         }
     }
+
+    /**
+     * Applies full Mochy [AudioLabState] over `mpv` IPC: ordered `af` filtergraph, `speed`,
+     * `audio-pitch-correction`, `pitch`, and nonlinear [VolumeCurveSettings] mapping.
+     */
+    fun applyAudioLab(state: AudioLabState) {
+        if (isShutdown.get()) return
+        val prevCurve = desiredVolumeCurve
+        val prevLab = lastAudioLabState
+        lastAudioLabState = state
+        val plan = MpvAudioLabFilterGraph.build(
+            state = state,
+            legacyEqEnabled = lastLegacyEqEnabled,
+            legacyEqBands = lastLegacyEqBands,
+        )
+        desiredAudioFilter = plan.af
+        desiredPitchCorrection = plan.audioPitchCorrection
+        desiredPitch = plan.pitch
+        desiredVolumeCurve = plan.volumeCurve
+
+        val speedChanged = !state.playback.isNormal || !prevLab.playback.isNormal
+        if (speedChanged) {
+            desiredSpeed = plan.speed.toFloat().coerceIn(0.1f, 8f)
+            _state.update { it.copy(speed = desiredSpeed) }
+        }
+        val curveChanged = prevCurve != plan.volumeCurve
+        val mappedVolume = effectiveMpvVolume(desiredVolume)
+
+        sendControlCommand { session ->
+            session.sendCommand(
+                JsonPrimitive("set_property"),
+                JsonPrimitive("af"),
+                JsonPrimitive(plan.af),
+            )
+            session.sendCommand(
+                JsonPrimitive("set_property"),
+                JsonPrimitive("audio-pitch-correction"),
+                JsonPrimitive(if (plan.audioPitchCorrection) "yes" else "no"),
+            )
+            session.sendCommand(
+                JsonPrimitive("set_property"),
+                JsonPrimitive("pitch"),
+                JsonPrimitive(plan.pitch),
+            )
+            if (speedChanged) {
+                session.sendCommand(
+                    JsonPrimitive("set_property"),
+                    JsonPrimitive("speed"),
+                    JsonPrimitive(plan.speed),
+                )
+            }
+            if (curveChanged) {
+                session.sendCommand(
+                    JsonPrimitive("set_property"),
+                    JsonPrimitive("volume"),
+                    JsonPrimitive(mappedVolume),
+                )
+            }
+        }
+    }
+
+    internal fun effectiveMpvVolume(logicalFraction: Float): Double =
+        desiredVolumeCurve.gain(logicalFraction.coerceIn(0f, 1f)).toDouble() * 100.0
 
     /** Terminates IPC and supervised `mpv` process resources cleanly. */
     fun shutdown() {
@@ -543,13 +634,27 @@ class MpvAudioEngine(
                 session.sendCommand(
                     JsonPrimitive("set_property"),
                     JsonPrimitive("volume"),
-                    JsonPrimitive(desiredVolume * 100.0),
+                    JsonPrimitive(effectiveMpvVolume(desiredVolume)),
                 )
                 if (desiredSpeed != 1f) {
                     session.sendCommand(
                         JsonPrimitive("set_property"),
                         JsonPrimitive("speed"),
                         JsonPrimitive(desiredSpeed.toDouble()),
+                    )
+                }
+                if (!desiredPitchCorrection) {
+                    session.sendCommand(
+                        JsonPrimitive("set_property"),
+                        JsonPrimitive("audio-pitch-correction"),
+                        JsonPrimitive("no"),
+                    )
+                }
+                if (kotlin.math.abs(desiredPitch - 1.0) > 1e-4) {
+                    session.sendCommand(
+                        JsonPrimitive("set_property"),
+                        JsonPrimitive("pitch"),
+                        JsonPrimitive(desiredPitch),
                     )
                 }
                 desiredAudioDevice?.let { deviceName ->
@@ -624,9 +729,11 @@ class MpvAudioEngine(
                 }
             }
             "volume" -> {
-                data.jsonPrimitive.doubleOrNull?.let { vol ->
-                    val frac = (vol / 100.0).toFloat().coerceIn(0f, 1f)
-                    _state.update { it.copy(volume = frac) }
+                if (!desiredVolumeCurve.enabled) {
+                    data.jsonPrimitive.doubleOrNull?.let { vol ->
+                        val frac = (vol / 100.0).toFloat().coerceIn(0f, 1f)
+                        _state.update { it.copy(volume = frac) }
+                    }
                 }
             }
             "speed" -> {

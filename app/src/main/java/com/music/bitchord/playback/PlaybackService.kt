@@ -78,7 +78,17 @@ import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.guava.future
+import androidx.media3.common.PlaybackParameters
 import com.music.bitchord.playback.audio.DspChain
+import com.music.bitchord.playback.audiolab.AudioLabState
+import com.music.bitchord.playback.audiolab.AudioTap
+import com.music.bitchord.playback.audiolab.EightDFloatProcessor
+import com.music.bitchord.playback.audiolab.LabEqDesigner
+import com.music.bitchord.playback.audiolab.MixerFloatProcessor
+import com.music.bitchord.playback.audiolab.ReverbFloatProcessor
+import com.music.bitchord.playback.audiolab.StageFloatProcessor
+import com.music.bitchord.playback.audiolab.VolumeCurveFloatProcessor
+import com.music.bitchord.ui.audiolab.AndroidAudioLabController
 import com.music.bitchord.playback.cast.CastController
 import com.music.bitchord.playback.cast.CastPlayback
 import com.music.bitchord.playback.cast.CastSink
@@ -689,6 +699,16 @@ class PlaybackService : MediaLibraryService() {
      */
     private val loudnessA = LoudnessProcessor().apply { gainFor = ::loudnessGainFor }
     private val loudnessB = LoudnessProcessor().apply { gainFor = ::loudnessGainFor }
+    private val mixerA = MixerFloatProcessor()
+    private val mixerB = MixerFloatProcessor()
+    private val stageA = StageFloatProcessor()
+    private val stageB = StageFloatProcessor()
+    private val reverbA = ReverbFloatProcessor()
+    private val reverbB = ReverbFloatProcessor()
+    private val eightDA = EightDFloatProcessor()
+    private val eightDB = EightDFloatProcessor()
+    private val volumeCurveA = VolumeCurveFloatProcessor()
+    private val volumeCurveB = VolumeCurveFloatProcessor()
     private var loudnessRetryJob: Job? = null
 
     /** The platform audio session currently advertised to system audio tools. */
@@ -7731,7 +7751,18 @@ class PlaybackService : MediaLibraryService() {
             // them for the same reason: it belongs to the listener and
             // the whole session, while the transition filter belongs to
             // one handoff and has to have the last word on it.
-            val dspChain = DspChain(spatial, equalizer, transition, loudness)
+            val isChainA = transition === transitionFilterA
+            val dspChain = DspChain(
+                spatial = spatial,
+                equalizer = equalizer,
+                transition = transition,
+                loudness = loudness,
+                mixer = if (isChainA) mixerA else mixerB,
+                stage = if (isChainA) stageA else stageB,
+                reverb = if (isChainA) reverbA else reverbB,
+                eightD = if (isChainA) eightDA else eightDB,
+                volumeCurve = if (isChainA) volumeCurveA else volumeCurveB,
+            )
             val precision = PrecisionAudioSink(
                 delegate = defaultSink,
                 dspChain = dspChain,
@@ -7757,7 +7788,12 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun applySettings(player: ExoPlayer) {
         player.skipSilenceEnabled = AppSettings.skipSilence.value
-        player.setPlaybackSpeed(AppSettings.playbackSpeed.value)
+        val labPlayback = AppSettings.audioLabState.value.playback
+        if (!labPlayback.isNormal) {
+            player.playbackParameters = PlaybackParameters(labPlayback.speed, labPlayback.pitch)
+        } else {
+            player.playbackParameters = PlaybackParameters(AppSettings.playbackSpeed.value, 1f)
+        }
         // Restore persisted shuffle and repeat states on startup. Assign both
         // values: Android can destroy and recreate the service while retaining
         // this process, so QueueShuffle's process-wide object may still hold
@@ -8229,6 +8265,80 @@ class PlaybackService : MediaLibraryService() {
                 AppSettings.equalizerBands,
             ) { }.collect { applyEqualizer() }
         }
+        scope.launch {
+            combine(AppSettings.audioLabState, AudioOutputStatus.current) { lab, _ -> lab }
+                .collect { lab -> applyAudioLab(lab) }
+        }
+        scope.launch {
+            while (true) {
+                val lab = AppSettings.audioLabState.value
+                val trackMeters = AudioTap.wanted
+                val trackVol = lab.volume.enabled
+                if (trackMeters || trackVol) {
+                    if (trackVol) {
+                        val frac = currentMusicStreamVolumeFraction()
+                        volumeCurveA.systemVolumeFraction = frac
+                        volumeCurveB.systemVolumeFraction = frac
+                    }
+                    if (trackMeters) {
+                        AndroidAudioLabController.controllerOrNull?.let { ctrl ->
+                            val isA = activeFilter === transitionFilterA
+                            ctrl.liveLoudnessReductionDb.value = activeLoudness().reductionDb
+                            ctrl.liveStageLevels.value = (if (isA) stageA else stageB).snapshotLevels()
+                            val activeMixer = if (isA) mixerA else mixerB
+                            ctrl.liveMixerLevelsL.value = activeMixer.snapshotLevelsL()
+                            ctrl.liveMixerLevelsR.value = activeMixer.snapshotLevelsR()
+                        }
+                    }
+                    delay(33L)
+                } else {
+                    delay(250L)
+                }
+            }
+        }
+    }
+
+    private fun currentMusicStreamVolumeFraction(): Float = runCatching {
+        val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+        val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        (am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat() / max).coerceIn(0f, 1f)
+    }.getOrDefault(1f)
+
+    private fun applyAudioLab(state: AudioLabState) {
+        val isSpeaker = AudioOutputStatus.current.value.routeKind == AudioRouting.Kind.PHONE
+        stageA.onSpeakerOutput = isSpeaker
+        stageB.onSpeakerOutput = isSpeaker
+        stageA.settings = state.stage
+        stageB.settings = state.stage
+
+        mixerA.settings = state.mixer
+        mixerB.settings = state.mixer
+
+        reverbA.settings = state.reverb
+        reverbB.settings = state.reverb
+
+        eightDA.settings = state.eightD
+        eightDB.settings = state.eightD
+
+        loudnessA.labLoudness = state.loudness
+        loudnessB.labLoudness = state.loudness
+
+        val volFrac = currentMusicStreamVolumeFraction()
+        volumeCurveA.systemVolumeFraction = volFrac
+        volumeCurveB.systemVolumeFraction = volFrac
+        volumeCurveA.settings = state.volume
+        volumeCurveB.settings = state.volume
+
+        applyEqualizer()
+        applySpatialAudioEnabled()
+
+        val params = if (!state.playback.isNormal) {
+            PlaybackParameters(state.playback.speed, state.playback.pitch)
+        } else {
+            PlaybackParameters(AppSettings.playbackSpeed.value, 1f)
+        }
+        player?.playbackParameters = params
+        spare?.playbackParameters = params
     }
 
     /**
@@ -8245,6 +8355,17 @@ class PlaybackService : MediaLibraryService() {
      * audio thread is the one place that must not do that.
      */
     private fun applyEqualizer() {
+        val balance = AppSettings.equalizerBalance.value
+        val labEq = AppSettings.audioLabState.value.eq
+        if (labEq.enabled) {
+            val parametric = LabEqDesigner.design(labEq)
+            equalizerProcessorA.setParametric(parametric, balance)
+            equalizerProcessorB.setParametric(parametric, balance)
+            return
+        }
+        equalizerProcessorA.setParametric(null, balance)
+        equalizerProcessorB.setParametric(null, balance)
+
         val enabled = AppSettings.equalizerEnabled.value
         val curve = when (AppSettings.equalizerMode.value) {
             EqualizerMode.DYNAMIC -> toneCurve(
@@ -8254,19 +8375,28 @@ class PlaybackService : MediaLibraryService() {
             )
             EqualizerMode.MANUAL -> manualCurve(AppSettings.equalizerBands.value)
         }
-        val balance = AppSettings.equalizerBalance.value
         equalizerProcessorA.setTuning(enabled, curve, balance)
         equalizerProcessorB.setTuning(enabled, curve, balance)
     }
 
-    /**
-     * The effective spatial-audio state: the user's toggle, unless the
-     * active player's decoder is currently on a Dolby Atmos (E-AC-3 JOC)
-     * stream, in which case it's forced off. [activeTrackIsDolbyAtmos] only
-     * ever describes the active player — see [formatListener] — so both
-     * processors are kept in lockstep rather than tracking a role swap.
-     */
     private fun applySpatialAudioEnabled() {
+        val lab = AppSettings.audioLabState.value
+        val labSpatial = lab.spatial
+        val isSpeaker = AudioOutputStatus.current.value.routeKind == AudioRouting.Kind.PHONE
+        val stageActive = lab.stage.playsOn(isSpeaker)
+        if (labSpatial.enabled || labSpatial.mono || labSpatial.surround) {
+            val guarded = if (activeTrackIsDolbyAtmos) {
+                labSpatial.copy(enabled = false)
+            } else {
+                labSpatial
+            }
+            spatialAudioProcessorA.setLabSettings(guarded, stageActive = stageActive)
+            spatialAudioProcessorB.setLabSettings(guarded, stageActive = stageActive)
+            return
+        }
+        spatialAudioProcessorA.setLabSettings(null, stageActive = false)
+        spatialAudioProcessorB.setLabSettings(null, stageActive = false)
+
         val enabled = AppSettings.spatialAudio.value && !activeTrackIsDolbyAtmos
         spatialAudioProcessorA.enabled = enabled
         spatialAudioProcessorB.enabled = enabled
@@ -8298,7 +8428,8 @@ class PlaybackService : MediaLibraryService() {
         ) return null
         val id = mediaId?.takeIf { it.isNotBlank() } ?: return null
         val loudnessDb = StreamResolver.loudnessDbFor(id) ?: return null
-        return (-loudnessDb * 100.0).roundToInt().coerceIn(MIN_LOUDNESS_GAIN_MB, MAX_LOUDNESS_GAIN_MB)
+        val labPreampOffsetDb = AppSettings.audioLabState.value.normalize.preampDb - 3f
+        return ((-loudnessDb + labPreampOffsetDb) * 100.0).roundToInt().coerceIn(MIN_LOUDNESS_GAIN_MB, MAX_LOUDNESS_GAIN_MB)
     }
 
     /**

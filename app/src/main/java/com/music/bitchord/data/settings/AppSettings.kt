@@ -33,10 +33,13 @@ import com.music.bitchord.data.sources.SourceKind
 import com.music.bitchord.playback.AutoMixVisualFeed
 import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
+import com.music.bitchord.playback.audiolab.AudioLabState
 import com.music.bitchord.ui.player.AutoMixArtworkPreferences
 import com.music.bitchord.ui.player.FloatingLyricsPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 
 /**
@@ -439,6 +442,14 @@ object AppSettings {
      * and lose nothing.
      */
     val equalizerEnabled = MutableStateFlow(false)
+
+    /** Full Mochy Audio Lab DSP & FX configuration (Parametric EQ, AutoEQ, 3D Sims, Mixer, Reverb, 8D, Loudness, Spatial, Speed/Pitch, Volume Curve). */
+    val audioLabState = MutableStateFlow(AudioLabState())
+
+    private val audioLabJson = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
 
     /** Which tab is driving it. */
     val equalizerMode = MutableStateFlow(EqualizerMode.DYNAMIC)
@@ -1173,6 +1184,9 @@ object AppSettings {
             miniPlayerTransition = prefs.getBoolean(KEY_AUTOMIX_MINI_ART_TRANSITION, false),
         )
         sleepTimerFadeOut.value = prefs.getBoolean(KEY_SLEEP_TIMER_FADE_OUT, true)
+        audioLabState.value = prefs.getString(KEY_AUDIO_LAB_STATE, null)?.let { raw ->
+            runCatching { audioLabJson.decodeFromString<AudioLabState>(raw) }.getOrNull()
+        } ?: AudioLabState()
         automixPerformanceMode.value = runCatching {
             AutomixPerformanceMode.valueOf(
                 prefs.getString(KEY_AUTOMIX_PERFORMANCE_MODE, null) ?: AutomixPerformanceMode.BALANCED.name,
@@ -1653,6 +1667,15 @@ object AppSettings {
     fun setEqualizerEnabled(value: Boolean) {
         equalizerEnabled.value = value
         prefs.edit().putBoolean(KEY_EQ_ENABLED, value).apply()
+    }
+
+    fun setAudioLabState(state: AudioLabState) {
+        audioLabState.value = state
+        if (this::prefs.isInitialized) {
+            runCatching { audioLabJson.encodeToString(state) }.getOrNull()?.let { encoded ->
+                prefs.edit().putString(KEY_AUDIO_LAB_STATE, encoded).apply()
+            }
+        }
     }
 
     fun setEqualizerMode(value: EqualizerMode) {
@@ -3137,6 +3160,7 @@ object AppSettings {
     private const val KEY_DISCORD_BUTTON_2_VISIBLE = "discord_button_2_visible"
     private const val KEY_DISCORD_INFO_DISMISSED = "discord_info_dismissed"
     private const val KEY_LAST_VERSION_CODE = "last_version_code"
+    private const val KEY_AUDIO_LAB_STATE = "audio_lab_state"
 }
 
 

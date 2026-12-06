@@ -335,6 +335,7 @@ import com.music.bitchord.ui.player.QueueBulkAction
 import kotlinx.coroutines.CompletableDeferred
 import com.music.bitchord.ui.opendeck.AppearancePickerRequest
 import com.music.bitchord.ui.opendeck.AppearancePickerSheetBody
+import com.music.bitchord.ui.audiolab.AndroidAudioLabScreen
 import com.music.bitchord.ui.mochy.customise.MochyCustomisationScreen
 import com.music.bitchord.ui.mochy.player.MochyModernPlayerHost
 import com.music.bitchord.ui.player.styles.LocalModernPlayerRenderer
@@ -3339,6 +3340,10 @@ private fun BitChordApp(
                                 onConfirmBitPerfect = { confirmBitPerfect = it },
                                 contentPadding = listPadding,
                             )
+                        } else if (pageRoute == AppRoute.AudioLab) {
+                            AndroidAudioLabScreen(
+                                onBack = { navigator.pop() },
+                            )
                         } else if (pageRoute == AppRoute.Customise) {
                             var showCustomisePlayerStudio by remember { mutableStateOf(false) }
                             MochyCustomisationScreen(
@@ -3369,6 +3374,7 @@ private fun BitChordApp(
                                 onOpenSection = { navigator.push(AppRoute.SettingsSection(it)) },
                                 onOpenChoice = { navigator.push(AppRoute.SettingsChoice(it)) },
                                 onOpenCustomise = { navigator.push(AppRoute.Customise) },
+                                onOpenAudioLab = { navigator.push(AppRoute.AudioLab) },
                                 windowWidth = windowWidth,
                                 signedIn = signedIn,
                                 account = account,
@@ -4073,9 +4079,10 @@ private fun BitChordApp(
                     )
                 }
 
-                if (route != AppRoute.Customise) FrostedTopBar(
+                if (route != AppRoute.Customise && route != AppRoute.AudioLab) FrostedTopBar(
                     title = when (route) {
                         AppRoute.Customise -> "Customise"
+                        AppRoute.AudioLab -> "Audio Lab"
                         AppRoute.Spotify -> stringResource(R.string.spotify)
                         AppRoute.Downloads -> stringResource(R.string.downloads)
                         AppRoute.Discord -> "Discord"

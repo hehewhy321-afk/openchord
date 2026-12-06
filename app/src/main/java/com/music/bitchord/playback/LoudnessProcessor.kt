@@ -1,8 +1,12 @@
 package com.music.bitchord.playback
 
 import com.music.bitchord.playback.audio.AudioBlock
+import com.music.bitchord.playback.audiolab.LoudnessSettings
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.log10
+import kotlin.math.max
+import kotlin.math.pow
 
 /**
  * Loudness normalization, applied inside one player's own DSP chain, plus the
@@ -80,6 +84,15 @@ class LoudnessProcessor {
      * apply. Set by [com.music.bitchord.playback.audio.DspChain] before every
      * block, on the audio thread, from whether the equaliser is shaping it.
      */
+    /** Audio Lab stereo-linked loudness boost + compressor settings. */
+    @Volatile
+    var labLoudness: LoudnessSettings = LoudnessSettings()
+
+    /** Latest combined compressor + limiter gain reduction in dB (negative) for Audio Lab meters. */
+    @Volatile
+    var reductionDb: Float = 0f
+        private set
+
     var holdLimiter = false
 
     private var sampleRate = 0
@@ -89,6 +102,13 @@ class LoudnessProcessor {
     private var reduction = 1f
     private var glideCoef = 1f
     private var releaseCoef = 1f
+
+    // Mochy stereo-linked compressor state
+    private var labAmount = 0f
+    private var labEnvelope = 0f
+    private var labCompGain = 1f
+    private var labAttackCoef = 1f
+    private var labReleaseCoef = 1f
 
     /** Set by anything that breaks continuity, so the next block jumps rather than glides. */
     @Volatile
@@ -118,11 +138,20 @@ class LoudnessProcessor {
         this.channelCount = channelCount
         glideCoef = coefficient(GLIDE_SECONDS, sampleRate)
         releaseCoef = coefficient(RELEASE_SECONDS, sampleRate)
+        labAttackCoef = coefficient(0.008, sampleRate)
+        labReleaseCoef = coefficient(0.180, sampleRate)
+        labAmount = if (labLoudness.enabled) 1f else 0f
+        labEnvelope = 0f
+        labCompGain = 1f
         snap = true
     }
 
     fun flush() {
         reduction = 1f
+        labEnvelope = 0f
+        labCompGain = 1f
+        labAmount = if (labLoudness.enabled) 1f else 0f
+        reductionDb = 0f
         snap = true
     }
 
@@ -130,6 +159,10 @@ class LoudnessProcessor {
         sampleRate = 0
         channelCount = 0
         reduction = 1f
+        labEnvelope = 0f
+        labCompGain = 1f
+        labAmount = 0f
+        reductionDb = 0f
         snap = true
     }
 
@@ -154,6 +187,14 @@ class LoudnessProcessor {
         // it a fraction under unity for the rest of the track, and the chain
         // would never be bit-exact again after the EQ or normalization was
         // switched off.
+        val lab = labLoudness
+        val labTarget = if (lab.enabled) 1f else 0f
+        if (labTarget > 0f || labAmount > 0f) {
+            processWithLabLoudness(block, targetGain, targetTrim, lab, labTarget)
+            return
+        }
+        if (reductionDb != 0f) reductionDb = 0f
+
         if (!holdLimiter && targetGain == 1f && targetTrim >= 1f &&
             abs(currentGain - 1f) < SETTLED && currentTrim >= 1f - SETTLED && reduction >= PARK_REDUCTION
         ) {
@@ -189,6 +230,80 @@ class LoudnessProcessor {
         currentGain = gain
         currentTrim = trim
         reduction = gr
+    }
+
+    private fun processWithLabLoudness(
+        block: AudioBlock,
+        targetGain: Float,
+        targetTrim: Float,
+        params: LoudnessSettings,
+        labTarget: Float,
+    ) {
+        val frames = block.frameCount
+        val channels = channelCount
+        val samples = block.samples
+        val compression = params.compression.coerceIn(0f, 1f)
+        val threshold = -10f - 24f * compression
+        val slope = 1f - 1f / (1f + 3f * compression)
+        val makeup = -threshold * slope * 0.5f * (if (compression > 0f) 1f else 0f)
+        val boost = params.boostDb.coerceIn(0f, 12f)
+        val toggleStep = 1f / (sampleRate * 0.15f).coerceAtLeast(1f)
+
+        var gain = currentGain
+        var trim = currentTrim
+        var gr = reduction
+        var env = labEnvelope
+        var compG = labCompGain
+        var amt = labAmount
+        var deepest = 1f
+        var mostReduction = 0f
+
+        var f = 0
+        var idx = 0
+        while (f < frames) {
+            val sub = minOf(32, frames - f)
+            val levelDb = 20f * log10(max(env, 1e-6f))
+            val compRed = if (compression > 0f && levelDb > threshold) (threshold - levelDb) * slope else 0f
+            if (compRed < mostReduction) mostReduction = compRed
+            val targetCompGain = 10f.pow((boost + makeup + compRed) / 20f)
+            val compStep = (targetCompGain - compG) / sub
+
+            for (b in 0 until sub) {
+                gain += (targetGain - gain) * glideCoef
+                trim += (targetTrim - trim) * glideCoef
+                compG += compStep
+                amt = if (labTarget > amt) minOf(labTarget, amt + toggleStep) else maxOf(labTarget, amt - toggleStep)
+
+                val baseScale = gain * trim
+                var peakIn = 0f
+                for (ch in 0 until channels) {
+                    val m = abs(samples[idx + ch] * baseScale)
+                    if (m > peakIn) peakIn = m
+                }
+                env += (peakIn - env) * (if (peakIn > env) labAttackCoef else labReleaseCoef)
+
+                val effectiveComp = 1f + (compG - 1f) * amt
+                val peakOut = peakIn * effectiveComp
+                val wanted = if (peakOut > LIMIT) LIMIT / peakOut else 1f
+                gr = if (wanted < gr) wanted else gr + (wanted - gr) * releaseCoef
+                if (gr < deepest) deepest = gr
+
+                val applied = baseScale * effectiveComp * gr
+                for (ch in 0 until channels) {
+                    samples[idx + ch] *= applied
+                }
+                idx += channels
+            }
+            f += sub
+        }
+
+        currentGain = gain
+        currentTrim = trim
+        reduction = gr
+        labEnvelope = env
+        labCompGain = compG
+        labAmount = amt
+        reductionDb = (mostReduction + 20f * log10(max(deepest, 1e-6f))) * amt
     }
 
     private fun targetGain(): Float = mediaId?.let { runCatching { gainFor(it) }.getOrNull() } ?: 1f

@@ -32,6 +32,9 @@ import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.withoutRepeatsOf
 import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
+import com.music.bitchord.playback.audiolab.AudioLabController
+import com.music.bitchord.playback.audiolab.AudioLabState
+import com.music.bitchord.playback.audiolab.AutoEqRepository
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.playback.QueueWindow
 import com.music.bitchord.ui.LyricsProviderState
@@ -552,6 +555,18 @@ class DesktopViewModel(
     private var lastDiscordDurationMs: Long = -1L
     private var forceDiscordSync: Boolean = false
     private val discordActions = Channel<() -> Unit>(Channel.UNLIMITED)
+
+    val audioLabController: AudioLabController = AudioLabController(
+        initialState = settings.audioLabState.value,
+        autoEqRepository = runCatching {
+            AutoEqRepository(DesktopPaths.current().cacheDir.resolve("autoeq").toFile())
+        }.getOrNull(),
+        scope = scope,
+        onStateChanged = { next ->
+            settings.setAudioLabState(next)
+            engine.applyAudioLab(next)
+        },
+    )
     private val discordWorkerJob: Job? = if (discordPresence != null) {
         scope.launch(ioDispatcher) {
             for (action in discordActions) {
@@ -566,6 +581,10 @@ class DesktopViewModel(
         engine.setVolume(settings.desktopVolume.value)
         engine.setSpeed(settings.playbackSpeed.value)
         engine.setEqualizer(settings.equalizerEnabled.value, settings.equalizerBands.value)
+        val initialAudioLab = settings.audioLabState.value
+        if (initialAudioLab.shapesSound || !initialAudioLab.playback.isNormal || initialAudioLab.volume.enabled) {
+            engine.applyAudioLab(initialAudioLab)
+        }
         authStore?.applyToInnertube()
         likesStore?.seedToLikeState(onlyPending = false)
 
@@ -2348,6 +2367,11 @@ class DesktopViewModel(
             engine.setVolume(settings.desktopVolume.value)
             engine.setSpeed(settings.playbackSpeed.value)
             engine.setEqualizer(settings.equalizerEnabled.value, settings.equalizerBands.value)
+            val restoredLab = settings.audioLabState.value
+            audioLabController.replaceState(restoredLab, notify = false)
+            if (restoredLab.shapesSound || !restoredLab.playback.isNormal || restoredLab.volume.enabled) {
+                engine.applyAudioLab(restoredLab)
+            }
             if (settings.localFolders.value.isNotEmpty()) {
                 scanLocalLibrary()
             }

@@ -6,6 +6,12 @@ import com.music.bitchord.playback.EqualizerProcessor
 import com.music.bitchord.playback.LoudnessProcessor
 import com.music.bitchord.playback.SpatialAudioProcessor
 import com.music.bitchord.playback.TransitionFilterProcessor
+import com.music.bitchord.playback.audiolab.AudioTap
+import com.music.bitchord.playback.audiolab.EightDFloatProcessor
+import com.music.bitchord.playback.audiolab.MixerFloatProcessor
+import com.music.bitchord.playback.audiolab.ReverbFloatProcessor
+import com.music.bitchord.playback.audiolab.StageFloatProcessor
+import com.music.bitchord.playback.audiolab.VolumeCurveFloatProcessor
 
 /**
  * Composite DSP chain executing BitChord's custom audio processors in their canonical sequence:
@@ -36,6 +42,11 @@ class DspChain(
     val equalizer: EqualizerProcessor = EqualizerProcessor(),
     val transition: TransitionFilterProcessor = TransitionFilterProcessor(),
     val loudness: LoudnessProcessor = LoudnessProcessor(),
+    val mixer: MixerFloatProcessor = MixerFloatProcessor(),
+    val stage: StageFloatProcessor = StageFloatProcessor(),
+    val reverb: ReverbFloatProcessor = ReverbFloatProcessor(),
+    val eightD: EightDFloatProcessor = EightDFloatProcessor(),
+    val volumeCurve: VolumeCurveFloatProcessor = VolumeCurveFloatProcessor(),
 ) : FloatAudioProcessor {
 
     private var currentSampleRate: Int = 0
@@ -45,8 +56,13 @@ class DspChain(
         this.currentSampleRate = sampleRate
         spatial.configure(sampleRate, channelCount)
         equalizer.configure(sampleRate, channelCount)
+        mixer.configure(sampleRate, channelCount)
+        stage.configure(sampleRate, channelCount)
+        reverb.configure(sampleRate, channelCount)
+        eightD.configure(sampleRate, channelCount)
         transition.configure(sampleRate, channelCount)
         loudness.configure(sampleRate, channelCount)
+        volumeCurve.configure(sampleRate, channelCount)
     }
 
     /** A new track has begun gaplessly on this sink; see [LoudnessProcessor.onStreamBoundary]. */
@@ -79,35 +95,61 @@ class DspChain(
 
         spatial.process(block)
         equalizer.process(block)
+        mixer.process(block)
+        stage.process(block)
+        reverb.process(block)
+        eightD.process(block)
         transition.process(block)
         // The equaliser leaves its overs in place for the stages after it to
         // see; the loudness stage's limiter is what catches whatever survives.
-        // Spatial width, transition filtering and echo can all push the mix
-        // past full scale; keep the end-of-chain limiter engaged for them too.
+        // Spatial width, Audio Lab FX, transition filtering and echo can all push
+        // the mix past full scale; keep the end-of-chain limiter engaged for them too.
         loudness.holdLimiter = dspNeedsLimiter(
             equalizerShaping = equalizer.isShaping,
-            spatialEnabled = spatial.enabled,
+            spatialEnabled = spatial.isShaping,
             transitionFiltering = transition.isFiltering,
             echoEngaged = transition.isEchoing,
+            extraShaping = mixer.isShaping || stage.isShaping || reverb.isShaping || eightD.isShaping,
         )
 
         loudness.process(block)
+        volumeCurve.process(block)
+
+        if (AudioTap.wanted && currentSampleRate > 0) {
+            AudioTap.writeFloat(
+                writer = System.identityHashCode(this),
+                samples = block.samples,
+                frames = block.frameCount,
+                channels = block.channelCount,
+                rate = currentSampleRate,
+            )
+        }
     }
 
     @Suppress("DEPRECATION")
     override fun flush() {
         spatial.flush()
         equalizer.flush()
+        mixer.flush()
+        stage.flush()
+        reverb.flush()
+        eightD.flush()
         transition.flush()
         loudness.flush()
+        volumeCurve.flush()
     }
 
     override fun reset() {
         processCounter = 0L
         spatial.reset()
         equalizer.reset()
+        mixer.reset()
+        stage.reset()
+        reverb.reset()
+        eightD.reset()
         transition.reset()
         loudness.reset()
+        volumeCurve.reset()
     }
 
     companion object {
@@ -121,4 +163,5 @@ internal fun dspNeedsLimiter(
     spatialEnabled: Boolean,
     transitionFiltering: Boolean,
     echoEngaged: Boolean,
-): Boolean = equalizerShaping || spatialEnabled || transitionFiltering || echoEngaged
+    extraShaping: Boolean = false,
+): Boolean = equalizerShaping || spatialEnabled || transitionFiltering || echoEngaged || extraShaping
