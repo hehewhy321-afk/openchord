@@ -27,6 +27,12 @@ val LocalPlaylistStyle = compositionLocalOf { PlaylistStyle.CLASSIC }
 val LocalLyricsWordAnimation = compositionLocalOf { LyricsWordAnimation.DEFAULT }
 val LocalMinimalPlayerMode = compositionLocalOf { false }
 
+/**
+ * Explicit desktop-only layout flag provided at the Desktop root (`DesktopShell`).
+ * Remains `false` on Android phone and Android TV so mobile/TV rendering is unchanged.
+ */
+val LocalIsDesktopLayout = compositionLocalOf { false }
+
 /** Derives a proportional cover corner radius scaled relative to the default 12dp square card corner. */
 @Composable
 fun coverCornerDp(baseDp: Dp = 12.dp): Dp {

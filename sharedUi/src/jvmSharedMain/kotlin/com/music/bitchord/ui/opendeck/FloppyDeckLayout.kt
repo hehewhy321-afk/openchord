@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -66,6 +67,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -75,8 +77,11 @@ import com.music.bitchord.data.appearance.DeckSkin
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.PlaybackPosition
+import com.music.bitchord.ui.components.LocalIsDesktopLayout
+import com.music.bitchord.ui.player.DesktopPlayerTier
 import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.bitchord.ui.player.PlayerSettings
+import com.music.bitchord.ui.player.computeDesktopPlayerLayoutSpec
 import com.music.bitchord.ui.player.playerCoverRequest
 import com.music.bitchord.ui.theme.stableStatusBarInsets
 import kotlinx.coroutines.delay
@@ -118,6 +123,7 @@ internal fun FloppyDeckLayout(
     onOpenMenu: () -> Unit,
     onOpenAppearance: () -> Unit,
     modifier: Modifier = Modifier,
+    onCollapse: (() -> Unit)? = null,
 ) {
     val fonts = rememberOpenDeckFonts()
     val reduceMotion by PlayerSettings.reduceAnimation.collectAsState()
@@ -158,23 +164,36 @@ internal fun FloppyDeckLayout(
         lerp(skin.colors.segBg.toComposeColor(), Color.Black, 0.28f)
     }
 
+    val isDesktop = LocalIsDesktopLayout.current
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(pageBg)
-            .windowInsetsPadding(WindowInsets.safeDrawing.union(stableStatusBarInsets()))
-            .navigationBarsPadding(),
-        contentAlignment = Alignment.TopCenter,
+            .then(
+                if (isDesktop) Modifier
+                else Modifier
+                    .windowInsetsPadding(WindowInsets.safeDrawing.union(stableStatusBarInsets()))
+                    .navigationBarsPadding(),
+            ),
+        contentAlignment = if (isDesktop) Alignment.Center else Alignment.TopCenter,
     ) {
         val rootMaxHeight = maxHeight
         val isLandscape = maxWidth > rootMaxHeight && maxWidth >= 560.dp
+        val desktopSpec = remember(maxWidth, rootMaxHeight) {
+            computeDesktopPlayerLayoutSpec(maxWidth.value, rootMaxHeight.value)
+        }
+        val crtArtSize = if (isDesktop) desktopSpec.compactArtSizeDp.dp else 66.dp
 
         Column(
             modifier = Modifier
-                .widthIn(max = if (isLandscape) 940.dp else OpenDeckMetrics.maxContentWidth)
+                .widthIn(max = if (isDesktop) desktopSpec.maxContentWidthDp.dp else if (isLandscape) 940.dp else OpenDeckMetrics.maxContentWidth)
+                .then(if (isDesktop) Modifier.heightIn(max = desktopSpec.maxDeckHeightDp.dp) else Modifier)
                 .fillMaxSize()
-                .padding(horizontal = OpenDeckMetrics.pageMargin, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(
+                    horizontal = if (isDesktop) desktopSpec.outerHorizontalPaddingDp.dp else OpenDeckMetrics.pageMargin,
+                    vertical = if (isDesktop) desktopSpec.outerVerticalPaddingDp.dp else 6.dp,
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (isDesktop) 10.dp else 8.dp),
         ) {
             DeckHeaderBar(
                 skin = skin,
@@ -184,13 +203,14 @@ internal fun FloppyDeckLayout(
                 onToggleLike = onToggleLike,
                 onAppearanceTap = onOpenAppearance,
                 onMenuTap = onOpenMenu,
+                onCollapse = onCollapse,
             )
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 if (isLandscape) {
                     Row(
                         modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (isDesktop) desktopSpec.columnGapDp.dp else 12.dp),
                     ) {
                         FloppyCrtMonitor(
                             skin = skin,
@@ -215,11 +235,13 @@ internal fun FloppyDeckLayout(
                             onOpenQueue = onOpenQueue,
                             onOpenAppearance = onOpenAppearance,
                             onSeekFraction = onSeekFraction,
+                            artSize = crtArtSize,
+                            isDesktopWide = isDesktop && desktopSpec.tier != DesktopPlayerTier.COMPACT,
                             modifier = Modifier.weight(1.1f).fillMaxHeight(),
                         )
                         Column(
                             modifier = Modifier.weight(0.95f).fillMaxHeight(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = if (isDesktop) Arrangement.spacedBy(14.dp, Alignment.CenterVertically) else Arrangement.spacedBy(8.dp),
                         ) {
                             FloppyDriveAndBadgeRow(
                                 skin = skin,
@@ -230,7 +252,11 @@ internal fun FloppyDeckLayout(
                                 phosphor = phosphor,
                                 onToggleCase = { showCase = !showCase },
                                 onOpenQueue = onOpenQueue,
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                modifier = if (isDesktop) {
+                                    Modifier.heightIn(min = 132.dp, max = 168.dp).fillMaxWidth()
+                                } else {
+                                    Modifier.weight(1f).fillMaxWidth()
+                                },
                             )
                             FloppyKeyboardTray(
                                 skin = skin,
@@ -394,6 +420,8 @@ private fun FloppyCrtMonitor(
     onOpenAppearance: () -> Unit,
     onSeekFraction: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    artSize: Dp = 66.dp,
+    isDesktopWide: Boolean = false,
 ) {
     val context = LocalPlatformContext.current
     val panelBg = skin.colors.panelBg.toComposeColor()
@@ -528,7 +556,7 @@ private fun FloppyCrtMonitor(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(66.dp)
+                            .size(artSize)
                             .border(1.3.dp, phosphor.copy(alpha = 0.72f), RoundedCornerShape(3.dp))
                             .clip(RoundedCornerShape(3.dp))
                             .background(crtBg)
@@ -558,24 +586,24 @@ private fun FloppyCrtMonitor(
                         }
                     }
 
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (isDesktopWide) 4.dp else 2.dp)) {
                         Text(
                             text = song.title.ifBlank { "Untitled Track" },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            style = fonts.monoChip(size = 15.5.sp, color = phosphor, letterSpacing = 0.2.sp),
+                            style = fonts.monoChip(size = if (isDesktopWide) 18.sp else 15.5.sp, color = phosphor, letterSpacing = 0.2.sp),
                         )
                         Text(
                             text = song.artist.ifBlank { "Unknown Artist" },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            style = fonts.monoChip(size = 11.sp, color = phosphor.copy(alpha = 0.85f), letterSpacing = 0.3.sp),
+                            style = fonts.monoChip(size = if (isDesktopWide) 12.5.sp else 11.sp, color = phosphor.copy(alpha = 0.85f), letterSpacing = 0.3.sp),
                         )
                         Text(
                             text = if (isPlaying) "\u25B6 READING SECTOR  320KBPS" else "\u275A\u275A DRIVE IDLE",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            style = fonts.monoChip(size = 9.5.sp, color = phosphor.copy(alpha = 0.92f), letterSpacing = 0.7.sp),
+                            style = fonts.monoChip(size = if (isDesktopWide) 10.sp else 9.5.sp, color = phosphor.copy(alpha = 0.92f), letterSpacing = 0.7.sp),
                         )
                     }
                 }
@@ -622,19 +650,20 @@ private fun FloppyCrtMonitor(
                         .clickable(onClick = onOpenQueue)
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                 ) {
-                    val visibleQueue = remember(queue, queueIndex, song) {
+                    val maxRows = if (isDesktopWide) 6 else 4
+                    val visibleQueue = remember(queue, queueIndex, song, maxRows) {
                         if (queue.isEmpty()) {
                             listOf(song)
                         } else {
                             val start = (queueIndex.coerceAtLeast(0) - 1).coerceAtLeast(0)
-                            val end = (start + 4).coerceAtMost(queue.size)
+                            val end = (start + maxRows).coerceAtMost(queue.size)
                             queue.subList(start, end)
                         }
                     }
                     val startOffset = remember(queue, queueIndex) {
                         if (queue.isEmpty()) 0 else (queueIndex.coerceAtLeast(0) - 1).coerceAtLeast(0)
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(if (isDesktopWide) 6.dp else 4.dp)) {
                         visibleQueue.forEachIndexed { relIdx, item ->
                             val absIdx = startOffset + relIdx
                             val isActive = if (queue.isEmpty()) true else absIdx == queueIndex
@@ -645,7 +674,7 @@ private fun FloppyCrtMonitor(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = fonts.monoChip(
-                                    size = 10.sp,
+                                    size = if (isDesktopWide) 11.sp else 10.sp,
                                     color = if (isActive) phosphor else phosphor.copy(alpha = 0.65f),
                                     letterSpacing = 0.3.sp,
                                 ),

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Palette
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.data.appearance.DeckColorContrast
 import com.music.bitchord.data.appearance.DeckSkin
+import com.music.bitchord.ui.components.LocalIsDesktopLayout
 import com.music.bitchord.ui.components.menuAnchor
 
 internal object OpenDeckMetrics {
@@ -103,11 +105,22 @@ internal fun DeckHeaderBar(
     onAppearanceTap: () -> Unit,
     onMenuTap: () -> Unit,
     modifier: Modifier = Modifier,
+    onCollapse: (() -> Unit)? = null,
 ) {
+    val isDesktop = LocalIsDesktopLayout.current
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (isDesktop && onCollapse != null) {
+            TactileRoundButton(
+                skin = skin,
+                icon = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = "Collapse player",
+                onClick = onCollapse,
+            )
+            Spacer(Modifier.width(6.dp))
+        }
         Text(
             text = "openchord",
             maxLines = 1,

@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -58,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -80,12 +82,16 @@ import com.music.bitchord.data.model.PLAYER_ART_PX
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.components.LocalAnimationSpeed
+import com.music.bitchord.ui.components.LocalCoverCornerRadiusDp
+import com.music.bitchord.ui.components.LocalIsDesktopLayout
 import com.music.bitchord.ui.components.LocalLyricsWordAnimation
 import com.music.bitchord.ui.components.coverCornerShape
 import com.music.bitchord.ui.components.scaledMotionMs
+import com.music.bitchord.ui.player.DesktopPlayerTier
 import com.music.bitchord.ui.player.LyricsWordAnimationEffects
 import com.music.bitchord.ui.player.MeshGradientBackground
 import com.music.bitchord.ui.player.PlayerSettings
+import com.music.bitchord.ui.player.computeDesktopPlayerLayoutSpec
 import com.music.bitchord.ui.player.rememberArtworkColors
 import kotlin.math.PI
 import kotlin.math.cos
@@ -148,6 +154,27 @@ fun PosterPlayerStyle(
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val w = maxWidth
             val h = maxHeight
+            val isDesktop = LocalIsDesktopLayout.current
+            val userCornerDp = LocalCoverCornerRadiusDp.current
+            val desktopSpec = remember(w, h, userCornerDp) {
+                computeDesktopPlayerLayoutSpec(w.value, h.value, userCornerDp)
+            }
+            if (isDesktop && desktopSpec.useSplitLayout) {
+                DesktopPosterContent(
+                    params = params,
+                    spec = desktopSpec,
+                    lines = lines,
+                    activeIdx = activeIdx,
+                    showVisualizer = showVisualizer,
+                    reduceMotion = reduceMotion,
+                    pulsePhase = pulsePhase,
+                    wordAnimation = wordAnimation,
+                    animSpeed = animSpeed,
+                    fraction = fraction,
+                    duration = duration,
+                )
+                return@BoxWithConstraints
+            }
             val compactHeight = h < 640.dp
             val wideDesktop = w >= 760.dp
             val circleDiameter = minOf(
@@ -343,6 +370,20 @@ fun TimelinePlayerStyle(
     val duration = params.durationMs.coerceAtLeast(1L)
     val currentOnSeek by rememberUpdatedState(params.onSeekFraction)
     val density = LocalDensity.current
+    val isDesktop = LocalIsDesktopLayout.current
+    val userCornerDp = LocalCoverCornerRadiusDp.current
+
+    if (isDesktop) {
+        DesktopTimelineContent(
+            params = params,
+            accent = accent,
+            duration = duration,
+            userCornerDp = userCornerDp,
+            onSeekFraction = currentOnSeek,
+            modifier = modifier,
+        )
+        return
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -500,6 +541,11 @@ fun LyricsStagePlayerStyle(
             .fillMaxSize()
             .background(Color(0xFF0E0E13)),
     ) {
+        val isDesktop = LocalIsDesktopLayout.current
+        val userCornerDp = LocalCoverCornerRadiusDp.current
+        val desktopSpec = remember(maxWidth, maxHeight, userCornerDp) {
+            computeDesktopPlayerLayoutSpec(maxWidth.value, maxHeight.value, userCornerDp)
+        }
         val compactHeight = maxHeight < 640.dp
         val horizontalPad = if (maxWidth >= 900.dp) 44.dp else 24.dp
         val baseActiveSp = if (compactHeight) 26f else 32f
@@ -513,6 +559,22 @@ fun LyricsStagePlayerStyle(
             continuous = false,
         )
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+
+        if (isDesktop && desktopSpec.useSplitLayout) {
+            DesktopLyricsStageContent(
+                params = params,
+                spec = desktopSpec,
+                lines = lines,
+                activeIdx = activeIdx,
+                listState = listState,
+                lyricsScale = lyricsScale,
+                spacingScale = spacingScale,
+                reduceMotion = reduceMotion,
+                wordAnimation = wordAnimation,
+                settleMs = settleMs,
+            )
+            return@BoxWithConstraints
+        }
 
         Column(
             modifier = Modifier
@@ -690,3 +752,554 @@ fun LyricsStagePlayerStyle(
 }
 
 private fun absWave(value: Float): Float = if (value < 0f) -value else value
+
+@Composable
+private fun DesktopPosterContent(
+    params: ModernPlayerParams,
+    spec: com.music.bitchord.ui.player.DesktopPlayerLayoutSpec,
+    lines: List<com.music.bitchord.data.lyrics.LyricLine>,
+    activeIdx: Int,
+    showVisualizer: Boolean,
+    reduceMotion: Boolean,
+    pulsePhase: Float,
+    wordAnimation: LyricsWordAnimation,
+    animSpeed: Float,
+    fraction: Float,
+    duration: Long,
+) {
+    val isCompact = spec.tier == DesktopPlayerTier.COMPACT
+    val circleDiameter = when (spec.tier) {
+        DesktopPlayerTier.COMPACT -> 248.dp
+        DesktopPlayerTier.STANDARD -> 332.dp
+        DesktopPlayerTier.WIDE -> 400.dp
+    }
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        ModernStyleHeader(params = params)
+
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .widthIn(max = spec.maxContentWidthDp.dp)
+                .fillMaxWidth()
+                .padding(
+                    horizontal = spec.outerHorizontalPaddingDp.dp,
+                    vertical = spec.outerVerticalPaddingDp.dp,
+                ),
+            horizontalArrangement = Arrangement.spacedBy(spec.columnGapDp.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Left: Cleanly framed circular poster artwork + optional radial visualizer rim
+            Box(
+                modifier = Modifier
+                    .weight(0.46f)
+                    .fillMaxHeight(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier.size(circleDiameter),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (showVisualizer) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val c = Offset(size.width / 2f, size.height / 2f)
+                            val r = minOf(size.width, size.height) * 0.45f
+                            val bars = 56
+                            for (i in 0 until bars) {
+                                val theta = (i.toFloat() / bars) * 2f * PI.toFloat()
+                                val wave = if (params.isPlaying) {
+                                    0.35f + 0.65f * absWave(sin(pulsePhase + i * 0.65f))
+                                } else 0.16f
+                                val inner = r * 0.96f
+                                val outer = r * (1.0f + 0.09f * wave)
+                                drawLine(
+                                    color = Color.White.copy(alpha = 0.25f + 0.55f * wave),
+                                    start = Offset(c.x + cos(theta) * inner, c.y + sin(theta) * inner),
+                                    end = Offset(c.x + cos(theta) * outer, c.y + sin(theta) * outer),
+                                    strokeWidth = 2.6.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                )
+                            }
+                        }
+                    }
+                    AsyncImage(
+                        model = params.remoteArtUrl.artworkAt(PLAYER_ART_PX),
+                        contentDescription = params.song.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize(0.84f)
+                            .shadow(18.dp, CircleShape)
+                            .clip(CircleShape)
+                            .border(2.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                    )
+                }
+            }
+
+            // Right: Editorial lyric/title hero + credits + interactive seekbar + transport
+            Column(
+                modifier = Modifier
+                    .weight(0.54f)
+                    .widthIn(max = 560.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isCompact) 14.dp else 20.dp),
+            ) {
+                val activeText = lines.getOrNull(activeIdx)?.text
+                val transitionMs = scaledMotionMs(260, animSpeed, reduceMotion)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AnimatedContent(
+                        targetState = activeText ?: params.song.title,
+                        transitionSpec = {
+                            if (reduceMotion) {
+                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            } else {
+                                when (wordAnimation) {
+                                    LyricsWordAnimation.SPRING_BUMP ->
+                                        (fadeIn(tween(transitionMs)) + scaleIn(
+                                            initialScale = 0.88f,
+                                            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+                                        )) togetherWith (fadeOut(tween(transitionMs / 2)) + scaleOut(targetScale = 1.04f))
+                                    LyricsWordAnimation.KINETIC_WAVE ->
+                                        (fadeIn(tween(transitionMs)) + slideInVertically(tween(transitionMs)) { it / 3 }) togetherWith
+                                            (fadeOut(tween(transitionMs / 2)) + slideOutVertically(tween(transitionMs / 2)) { -it / 4 })
+                                    LyricsWordAnimation.KARAOKE_POP ->
+                                        (fadeIn(tween(150)) + scaleIn(initialScale = 0.92f, animationSpec = tween(150))) togetherWith
+                                            fadeOut(tween(120))
+                                    LyricsWordAnimation.GLASS_FLOAT ->
+                                        (fadeIn(tween(340)) + scaleIn(initialScale = 0.95f, animationSpec = tween(340))) togetherWith
+                                            (fadeOut(tween(240)) + scaleOut(targetScale = 1.03f, animationSpec = tween(240)))
+                                    LyricsWordAnimation.DEFAULT -> fadeIn(tween(transitionMs)) togetherWith fadeOut(tween(transitionMs))
+                                }
+                            }
+                        },
+                        label = "desktopPosterHeroText",
+                    ) { heroLine ->
+                        val fontSp = when {
+                            activeText != null && isCompact -> 28.sp
+                            activeText != null -> 36.sp
+                            isCompact -> 32.sp
+                            else -> 42.sp
+                        }
+                        Text(
+                            text = heroLine,
+                            color = Color.White,
+                            fontSize = fontSp,
+                            lineHeight = (fontSp.value * 1.18f).sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable(enabled = lines.isNotEmpty()) { params.onOpenLyrics() },
+                        )
+                    }
+                    lines.getOrNull(activeIdx + 1)?.text?.let { upcoming ->
+                        Text(
+                            text = upcoming,
+                            color = Color.White.copy(alpha = 0.48f),
+                            fontSize = if (isCompact) 17.sp else 20.sp,
+                            lineHeight = if (isCompact) 22.sp else 26.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = params.song.title,
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = params.song.artist,
+                        color = Color.White.copy(alpha = 0.72f),
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                DesktopSeekBarWithTimestamps(
+                    positionMs = params.positionMs,
+                    durationMs = duration,
+                    fraction = fraction,
+                    onSeekFraction = params.onSeekFraction,
+                    accentColor = Color.White,
+                )
+
+                ModernTransportStrip(
+                    params = params,
+                    compact = isCompact,
+                    modifier = Modifier.align(Alignment.Start),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesktopTimelineContent(
+    params: ModernPlayerParams,
+    accent: Color,
+    duration: Long,
+    userCornerDp: Float,
+    onSeekFraction: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color(0xFF0C0C10)),
+    ) {
+        val spec = remember(maxWidth, maxHeight, userCornerDp) {
+            computeDesktopPlayerLayoutSpec(maxWidth.value, maxHeight.value, userCornerDp)
+        }
+        val isCompact = spec.tier == DesktopPlayerTier.COMPACT
+        val hPx = with(density) { maxHeight.toPx() }
+        val topReserve = if (isCompact) 88.dp else 108.dp
+        val bottomReserve = if (isCompact) 108.dp else 132.dp
+        val topMinPx = with(density) { topReserve.toPx() }
+        val bottomMaxPx = (hPx - with(density) { bottomReserve.toPx() }).coerceAtLeast(topMinPx + 1f)
+        val frac = (params.positionMs.toFloat() / duration).coerceIn(0f, 1f)
+        val splitY = topMinPx + (bottomMaxPx - topMinPx) * frac
+        val timeFontSize = when (spec.tier) {
+            DesktopPlayerTier.COMPACT -> 52.sp
+            DesktopPlayerTier.STANDARD -> 68.sp
+            DesktopPlayerTier.WIDE -> 80.sp
+        }
+        val aboveOffset = when (spec.tier) {
+            DesktopPlayerTier.COMPACT -> 62.dp
+            DesktopPlayerTier.STANDARD -> 80.dp
+            DesktopPlayerTier.WIDE -> 94.dp
+        }
+        val artSize = when (spec.tier) {
+            DesktopPlayerTier.COMPACT -> 176.dp
+            DesktopPlayerTier.STANDARD -> 228.dp
+            DesktopPlayerTier.WIDE -> 268.dp
+        }
+
+        // Interactive vertical scrub surface (supports both click and drag)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(duration, topMinPx, bottomMaxPx) {
+                    detectTapGestures { offset ->
+                        val span = (bottomMaxPx - topMinPx).coerceAtLeast(1f)
+                        onSeekFraction(((offset.y - topMinPx) / span).coerceIn(0f, 1f))
+                    }
+                }
+                .pointerInput(duration, topMinPx, bottomMaxPx) {
+                    detectDragGestures(
+                        onDrag = { change, _ ->
+                            change.consume()
+                            val span = (bottomMaxPx - topMinPx).coerceAtLeast(1f)
+                            onSeekFraction(((change.position.y - topMinPx) / span).coerceIn(0f, 1f))
+                        },
+                    )
+                },
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawRect(
+                    brush = Brush.verticalGradient(listOf(accent.copy(alpha = 0.85f), accent.copy(alpha = 0.42f))),
+                    size = androidx.compose.ui.geometry.Size(size.width, splitY),
+                )
+                drawLine(
+                    color = Color.White.copy(alpha = 0.90f),
+                    start = Offset(0f, splitY),
+                    end = Offset(size.width, splitY),
+                    strokeWidth = 2.dp.toPx(),
+                )
+            }
+
+            // Left-aligned riding elapsed/total timestamps
+            val startPad = spec.outerHorizontalPaddingDp.dp + 12.dp
+            Text(
+                text = formatModernTime(params.positionMs),
+                color = Color.White,
+                fontSize = timeFontSize,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-2).sp,
+                modifier = Modifier
+                    .padding(start = startPad)
+                    .offset { IntOffset(0, (splitY - aboveOffset.toPx()).roundToInt()) },
+            )
+            Text(
+                text = formatModernTime(duration),
+                color = Color.White.copy(alpha = 0.65f),
+                fontSize = timeFontSize,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-2).sp,
+                modifier = Modifier
+                    .padding(start = startPad)
+                    .offset { IntOffset(0, (splitY + 6.dp.toPx()).roundToInt()) },
+            )
+        }
+
+        // Top full ModernStyleHeader
+        ModernStyleHeader(
+            params = params,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+
+        // Right-aligned centered artwork + track metadata stage (never collides with left timestamps)
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .widthIn(max = if (isCompact) 360.dp else 440.dp)
+                .padding(end = spec.outerHorizontalPaddingDp.dp + 20.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            AsyncImage(
+                model = params.remoteArtUrl.artworkAt(PLAYER_ART_PX),
+                contentDescription = params.song.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(artSize)
+                    .shadow(18.dp, coverCornerShape(18.dp))
+                    .clip(coverCornerShape(18.dp))
+                    .border(1.2.dp, Color.White.copy(alpha = 0.22f), coverCornerShape(18.dp))
+                    .background(Color.White.copy(alpha = 0.08f)),
+            )
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = params.song.title,
+                    color = Color.White,
+                    style = if (isCompact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = params.song.artist,
+                    color = Color.White.copy(alpha = 0.80f),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "Click or drag playhead line to seek",
+                    color = Color.White.copy(alpha = 0.50f),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+
+        // Frosted floating transport dock at bottom center
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = if (isCompact) 18.dp else 26.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.42f))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+        ) {
+            ModernTransportStrip(
+                params = params,
+                compact = isCompact,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DesktopLyricsStageContent(
+    params: ModernPlayerParams,
+    spec: com.music.bitchord.ui.player.DesktopPlayerLayoutSpec,
+    lines: List<com.music.bitchord.data.lyrics.LyricLine>,
+    activeIdx: Int,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    lyricsScale: Float,
+    spacingScale: Float,
+    reduceMotion: Boolean,
+    wordAnimation: LyricsWordAnimation,
+    settleMs: Int,
+) {
+    val isCompact = spec.tier == DesktopPlayerTier.COMPACT
+    val artSize = spec.heroCoverSizeDp.dp
+    val baseActiveSp = when (spec.tier) {
+        DesktopPlayerTier.COMPACT -> 28f
+        DesktopPlayerTier.STANDARD -> 34f
+        DesktopPlayerTier.WIDE -> 38f
+    }
+    val baseInactiveSp = when (spec.tier) {
+        DesktopPlayerTier.COMPACT -> 22f
+        DesktopPlayerTier.STANDARD -> 26f
+        DesktopPlayerTier.WIDE -> 29f
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        ModernStyleHeader(params = params)
+
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .widthIn(max = spec.maxContentWidthDp.dp)
+                .fillMaxWidth()
+                .padding(
+                    horizontal = spec.outerHorizontalPaddingDp.dp,
+                    vertical = spec.outerVerticalPaddingDp.dp,
+                ),
+            horizontalArrangement = Arrangement.spacedBy(spec.columnGapDp.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Left: Cover + Track Info + Seekbar + Transport Rail
+            Column(
+                modifier = Modifier
+                    .weight(0.38f)
+                    .widthIn(max = 420.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(if (isCompact) 12.dp else 16.dp),
+            ) {
+                AsyncImage(
+                    model = params.remoteArtUrl.artworkAt(PLAYER_ART_PX),
+                    contentDescription = params.song.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(artSize)
+                        .shadow(18.dp, coverCornerShape(20.dp))
+                        .clip(coverCornerShape(20.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), coverCornerShape(20.dp))
+                        .background(Color.White.copy(alpha = 0.08f)),
+                )
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = params.song.title,
+                        color = Color.White,
+                        style = if (isCompact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = params.song.artist,
+                        color = Color.White.copy(alpha = 0.72f),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                val stageFraction = if (params.durationMs > 0L) {
+                    (params.positionMs.toFloat() / params.durationMs).coerceIn(0f, 1f)
+                } else 0f
+                DesktopSeekBarWithTimestamps(
+                    positionMs = params.positionMs,
+                    durationMs = params.durationMs,
+                    fraction = stageFraction,
+                    onSeekFraction = params.onSeekFraction,
+                    accentColor = Color.White,
+                )
+
+                ModernTransportStrip(
+                    params = params,
+                    compact = isCompact,
+                )
+            }
+
+            // Right: Dedicated synced lyrics stage
+            if (lines.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .weight(0.62f)
+                        .fillMaxHeight()
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = params.song.title,
+                            color = Color.White.copy(alpha = 0.92f),
+                            fontSize = if (isCompact) 30.sp else 38.sp,
+                            lineHeight = if (isCompact) 36.sp else 44.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                        Text(
+                            text = "No synced lyrics available for this track yet",
+                            color = Color.White.copy(alpha = 0.56f),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(0.62f)
+                        .fillMaxHeight(),
+                    contentPadding = PaddingValues(
+                        horizontal = 24.dp,
+                        vertical = if (isCompact) 28.dp else 48.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy((18f * spacingScale).dp),
+                ) {
+                    itemsIndexed(lines) { index, line ->
+                        val isActive = index == activeIdx
+                        val lineScale by animateFloatAsState(
+                            targetValue = LyricsWordAnimationEffects.lineScale(
+                                mode = wordAnimation,
+                                isActive = isActive,
+                                pressed = false,
+                                pressedScale = 0.97f,
+                                inactiveScale = 0.97f,
+                                reducedMotion = reduceMotion,
+                            ),
+                            animationSpec = if (!reduceMotion && wordAnimation == LyricsWordAnimation.SPRING_BUMP && isActive) {
+                                spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMediumLow)
+                            } else {
+                                tween(settleMs)
+                            },
+                            label = "desktopStageLineScale",
+                        )
+                        val lineBlur by animateDpAsState(
+                            targetValue = if (isActive || reduceMotion || wordAnimation != LyricsWordAnimation.GLASS_FLOAT) {
+                                0.dp
+                            } else {
+                                2.5.dp
+                            },
+                            animationSpec = tween(settleMs),
+                            label = "desktopStageLineBlur",
+                        )
+                        Text(
+                            text = line.text,
+                            color = Color.White.copy(
+                                alpha = when {
+                                    isActive -> 1f
+                                    index < activeIdx -> 0.56f
+                                    else -> 0.34f
+                                },
+                            ),
+                            fontSize = (if (isActive) baseActiveSp else baseInactiveSp).times(lyricsScale).sp,
+                            lineHeight = (if (isActive) baseActiveSp + 8f else baseInactiveSp + 8f).times(lyricsScale * spacingScale).sp,
+                            fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    scaleX = lineScale
+                                    scaleY = lineScale
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                }
+                                .blur(lineBlur, BlurredEdgeTreatment.Unbounded)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { params.onSeekMs(line.timeMs) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

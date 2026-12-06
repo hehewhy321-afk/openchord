@@ -76,9 +76,12 @@ import com.music.bitchord.data.appearance.DeckLabelStyle
 import com.music.bitchord.data.appearance.DeckSkin
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.PlaybackPosition
+import com.music.bitchord.ui.components.LocalIsDesktopLayout
+import com.music.bitchord.ui.player.fitAspectBox
 import com.music.bitchord.ui.player.playerCoverRequest
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -246,8 +249,15 @@ internal fun CassetteView(
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
+        val isDesktop = LocalIsDesktopLayout.current
         val portraitBay = maxHeight > maxWidth
         if (portraitBay) {
+            val desktopBoxModifier = if (isDesktop) {
+                val (fittedW, fittedH) = fitAspectBox(maxWidth.value, maxHeight.value, 1f / 1.56f)
+                Modifier.size(fittedW.dp, fittedH.dp)
+            } else {
+                Modifier
+            }
             CassetteBodyHorizontal(
                 skin = skin,
                 fonts = fonts,
@@ -257,7 +267,7 @@ internal fun CassetteView(
                 position = position,
                 durationMs = durationMs,
                 reelAngleRad = reelAngleRad,
-                modifier = Modifier
+                modifier = desktopBoxModifier
                     .layout { measurable, constraints ->
                         val swapped = Constraints(
                             minWidth = constraints.minHeight,
@@ -276,6 +286,12 @@ internal fun CassetteView(
                     },
             )
         } else {
+            val horizontalModifier = if (isDesktop) {
+                val (fittedW, fittedH) = fitAspectBox(maxWidth.value, maxHeight.value, 1.56f)
+                Modifier.size(fittedW.dp, fittedH.dp)
+            } else {
+                Modifier.fillMaxSize()
+            }
             CassetteBodyHorizontal(
                 skin = skin,
                 fonts = fonts,
@@ -285,7 +301,7 @@ internal fun CassetteView(
                 position = position,
                 durationMs = durationMs,
                 reelAngleRad = reelAngleRad,
-                modifier = Modifier.fillMaxSize(),
+                modifier = horizontalModifier,
             )
         }
     }
@@ -597,6 +613,7 @@ private fun TapeReelWindow(
 ) {
     val windowBg = lerp(skin.colors.bayBg.toComposeColor(), Color.Black, 0.55f)
     val accent = skin.colors.accent.toComposeColor()
+    val isDesktop = LocalIsDesktopLayout.current
 
     Canvas(
         modifier = modifier
@@ -617,7 +634,11 @@ private fun TapeReelWindow(
         val rightCenter = Offset(w * 0.75f, hubY)
         val hubR = (h * 0.28f).coerceIn(10.dp.toPx(), 18.dp.toPx())
         val minPackR = hubR * 1.25f
-        val maxPackR = (h * 0.85f).coerceAtLeast(minPackR + 6.dp.toPx())
+        val maxPackR = if (isDesktop) {
+            min(h * 0.44f, (rightCenter.x - leftCenter.x) * 0.24f).coerceAtLeast(minPackR + 4.dp.toPx())
+        } else {
+            (h * 0.85f).coerceAtLeast(minPackR + 6.dp.toPx())
+        }
 
         // Area-conserving tape pack radii: left depletes, right fills
         val minSq = minPackR * minPackR
@@ -770,7 +791,68 @@ internal fun CaseView(
     val mutedPaperInk = lerp(paperInk, paperBg, 0.36f)
     val context = LocalPlatformContext.current
     val resolvedArt = artworkUrl?.takeIf { it.isNotBlank() } ?: song.thumbnailUrl
+    val isDesktop = LocalIsDesktopLayout.current
 
+    if (isDesktop) {
+        BoxWithConstraints(
+            modifier = modifier,
+            contentAlignment = Alignment.Center,
+        ) {
+            val (fittedW, fittedH) = fitAspectBox(maxWidth.value, maxHeight.value, 1.12f)
+            CaseViewCardBody(
+                skin = skin,
+                fonts = fonts,
+                song = song,
+                resolvedArt = resolvedArt,
+                durationMs = durationMs,
+                spineColor = spineColor,
+                spineInk = spineInk,
+                paperBg = paperBg,
+                paperRule = paperRule,
+                paperMargin = paperMargin,
+                paperInk = paperInk,
+                mutedPaperInk = mutedPaperInk,
+                context = context,
+                modifier = Modifier.size(fittedW.dp, fittedH.dp),
+            )
+        }
+    } else {
+        CaseViewCardBody(
+            skin = skin,
+            fonts = fonts,
+            song = song,
+            resolvedArt = resolvedArt,
+            durationMs = durationMs,
+            spineColor = spineColor,
+            spineInk = spineInk,
+            paperBg = paperBg,
+            paperRule = paperRule,
+            paperMargin = paperMargin,
+            paperInk = paperInk,
+            mutedPaperInk = mutedPaperInk,
+            context = context,
+            modifier = modifier,
+        )
+    }
+}
+
+@Composable
+private fun CaseViewCardBody(
+    skin: DeckSkin,
+    fonts: OpenDeckFonts,
+    song: Song,
+    resolvedArt: String?,
+    durationMs: Long,
+    spineColor: Color,
+    spineInk: Color,
+    paperBg: Color,
+    paperRule: Color,
+    paperMargin: Color,
+    paperInk: Color,
+    mutedPaperInk: Color,
+    context: coil3.PlatformContext,
+    modifier: Modifier = Modifier,
+) {
     Box(
         modifier = modifier
             .shadow(5.dp, RoundedCornerShape(8.dp))

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -61,8 +62,10 @@ import com.music.bitchord.data.appearance.DeckSkin
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.PlaybackPosition
+import com.music.bitchord.ui.components.LocalIsDesktopLayout
 import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.bitchord.ui.player.PlayerSettings
+import com.music.bitchord.ui.player.computeDesktopPlayerLayoutSpec
 import com.music.bitchord.ui.theme.stableStatusBarInsets
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -105,6 +108,7 @@ internal fun BoomBoxLayout(
     onOpenMenu: () -> Unit,
     onOpenAppearance: () -> Unit,
     modifier: Modifier = Modifier,
+    onCollapse: (() -> Unit)? = null,
 ) {
     val fonts = rememberOpenDeckFonts()
     val reduceMotion by PlayerSettings.reduceAnimation.collectAsState()
@@ -136,6 +140,7 @@ internal fun BoomBoxLayout(
             ?: "SPEAKER"
     }
 
+    val isDesktop = LocalIsDesktopLayout.current
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -148,21 +153,122 @@ internal fun BoomBoxLayout(
                     ),
                 ),
             )
-            .windowInsetsPadding(WindowInsets.safeDrawing.union(stableStatusBarInsets()))
-            .navigationBarsPadding(),
-        contentAlignment = Alignment.TopCenter,
+            .then(
+                if (isDesktop) Modifier
+                else Modifier
+                    .windowInsetsPadding(WindowInsets.safeDrawing.union(stableStatusBarInsets()))
+                    .navigationBarsPadding(),
+            ),
+        contentAlignment = if (isDesktop) Alignment.Center else Alignment.TopCenter,
     ) {
         val rootMaxHeight = maxHeight
         val isLandscape = maxWidth > rootMaxHeight && maxWidth >= 560.dp
+        val desktopSpec = remember(maxWidth, rootMaxHeight) {
+            computeDesktopPlayerLayoutSpec(maxWidth.value, rootMaxHeight.value)
+        }
 
         Column(
             modifier = Modifier
-                .widthIn(max = if (isLandscape) 940.dp else OpenDeckMetrics.maxContentWidth)
+                .widthIn(max = if (isDesktop) desktopSpec.maxContentWidthDp.dp else if (isLandscape) 940.dp else OpenDeckMetrics.maxContentWidth)
+                .then(if (isDesktop) Modifier.heightIn(max = desktopSpec.maxDeckHeightDp.dp) else Modifier)
                 .fillMaxSize()
-                .padding(horizontal = OpenDeckMetrics.pageMargin, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(
+                    horizontal = if (isDesktop) desktopSpec.outerHorizontalPaddingDp.dp else OpenDeckMetrics.pageMargin,
+                    vertical = if (isDesktop) desktopSpec.outerVerticalPaddingDp.dp else 6.dp,
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (isDesktop) 8.dp else 6.dp),
         ) {
-            if (isLandscape) {
+            if (isDesktop && isLandscape) {
+                // Wide desktop ghettoblaster stack: full-width cabinet + balanced lower fascia
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    ChromeCarryHandle(height = 20.dp, modifier = Modifier.width(148.dp))
+                    SuperBassHeaderBar(
+                        skin = skin,
+                        fonts = fonts,
+                        liked = likeStatus == LikeStatus.LIKE,
+                        onToggleLike = onToggleLike,
+                        onAppearanceTap = onOpenAppearance,
+                        onMenuTap = onOpenMenu,
+                        onCollapse = onCollapse,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                BoomBoxCabinet(
+                    skin = skin,
+                    fonts = fonts,
+                    song = song,
+                    remoteArtUrl = remoteArtUrl,
+                    sourceChipLabel = sourceChipLabel,
+                    position = position,
+                    durationMs = durationMs,
+                    isPlaying = isPlaying,
+                    showCase = showCase,
+                    reduceMotion = reduceMotion,
+                    motion = motion,
+                    onToggleCase = { showCase = !showCase },
+                    onOpenLyrics = onOpenLyrics,
+                    eqHeight = desktopSpec.eqHeightDp.dp,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    DeckSourceChip(skin, fonts, sourceChipLabel, isPlaying, onOpenOutput)
+                    NextStatusBar(skin, fonts, nextLabel, onOpenQueue, onOpenLyrics, Modifier.weight(1f))
+                }
+                DeckPositionScrubberRule(
+                    skin = skin,
+                    position = position,
+                    durationMs = durationMs,
+                    enabled = !controlsLocked,
+                    onSeekFraction = onSeekFraction,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(modifier = Modifier.weight(1.35f)) {
+                        BoomBoxPianoKeysRow(
+                            skin = skin,
+                            fonts = fonts,
+                            isPlaying = isPlaying,
+                            hasPrevious = hasPrevious,
+                            hasNext = hasNext,
+                            controlsLocked = controlsLocked,
+                            position = position,
+                            durationMs = durationMs,
+                            onPlayPause = onPlayPause,
+                            onNext = onNext,
+                            onPrevious = onPrevious,
+                            onSeek = onSeek,
+                            onOpenQueue = onOpenQueue,
+                            onScanningChanged = { isScanning = it },
+                        )
+                    }
+                    SevenSegTimer(
+                        skin = skin,
+                        fonts = fonts,
+                        position = position,
+                        durationMs = durationMs,
+                        initialShowRemaining = !showTotalDuration,
+                    )
+                    VolumeDial(
+                        skin = skin,
+                        fonts = fonts,
+                        volumeLevel = volumeLevel,
+                        onVolumeChange = onVolumeChange,
+                        onVolumeChangeFinished = onVolumeChangeFinished,
+                        modifier = Modifier.weight(0.85f),
+                    )
+                }
+            } else if (isLandscape) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -176,6 +282,7 @@ internal fun BoomBoxLayout(
                         onToggleLike = onToggleLike,
                         onAppearanceTap = onOpenAppearance,
                         onMenuTap = onOpenMenu,
+                        onCollapse = onCollapse,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -268,6 +375,7 @@ internal fun BoomBoxLayout(
                     onToggleLike = onToggleLike,
                     onAppearanceTap = onOpenAppearance,
                     onMenuTap = onOpenMenu,
+                    onCollapse = onCollapse,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 BoomBoxCabinet(
@@ -353,6 +461,7 @@ private fun SuperBassHeaderBar(
     onAppearanceTap: () -> Unit,
     onMenuTap: () -> Unit,
     modifier: Modifier = Modifier,
+    onCollapse: (() -> Unit)? = null,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         DeckHeaderBar(
@@ -363,6 +472,7 @@ private fun SuperBassHeaderBar(
             onToggleLike = onToggleLike,
             onAppearanceTap = onAppearanceTap,
             onMenuTap = onMenuTap,
+            onCollapse = onCollapse,
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(

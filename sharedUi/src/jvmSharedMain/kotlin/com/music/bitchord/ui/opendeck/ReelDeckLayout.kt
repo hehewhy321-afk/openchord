@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -67,6 +68,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.data.appearance.DeckColorContrast
@@ -74,8 +76,10 @@ import com.music.bitchord.data.appearance.DeckSkin
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.PlaybackPosition
+import com.music.bitchord.ui.components.LocalIsDesktopLayout
 import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.bitchord.ui.player.PlayerSettings
+import com.music.bitchord.ui.player.computeDesktopPlayerLayoutSpec
 import com.music.bitchord.ui.theme.stableStatusBarInsets
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -121,6 +125,7 @@ internal fun ReelDeckLayout(
     onOpenMenu: () -> Unit,
     onOpenAppearance: () -> Unit,
     modifier: Modifier = Modifier,
+    onCollapse: (() -> Unit)? = null,
 ) {
     val fonts = rememberOpenDeckFonts()
     val reduceMotion by PlayerSettings.reduceAnimation.collectAsState()
@@ -157,23 +162,36 @@ internal fun ReelDeckLayout(
     val safeDuration = durationMs.coerceAtLeast(1L)
     val progress = (position.positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
 
+    val isDesktop = LocalIsDesktopLayout.current
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(pageBg)
-            .windowInsetsPadding(WindowInsets.safeDrawing.union(stableStatusBarInsets()))
-            .navigationBarsPadding(),
-        contentAlignment = Alignment.TopCenter,
+            .then(
+                if (isDesktop) Modifier
+                else Modifier
+                    .windowInsetsPadding(WindowInsets.safeDrawing.union(stableStatusBarInsets()))
+                    .navigationBarsPadding(),
+            ),
+        contentAlignment = if (isDesktop) Alignment.Center else Alignment.TopCenter,
     ) {
         val rootMaxHeight = maxHeight
         val isLandscape = maxWidth > rootMaxHeight && maxWidth >= 560.dp
+        val desktopSpec = remember(maxWidth, rootMaxHeight) {
+            computeDesktopPlayerLayoutSpec(maxWidth.value, rootMaxHeight.value)
+        }
+        val reelMaxRadius = if (isDesktop) desktopSpec.reelMaxRadiusDp.dp else 88.dp
 
         Column(
             modifier = Modifier
-                .widthIn(max = if (isLandscape) 940.dp else OpenDeckMetrics.maxContentWidth)
+                .widthIn(max = if (isDesktop) desktopSpec.maxContentWidthDp.dp else if (isLandscape) 940.dp else OpenDeckMetrics.maxContentWidth)
+                .then(if (isDesktop) Modifier.heightIn(max = desktopSpec.maxDeckHeightDp.dp) else Modifier)
                 .fillMaxSize()
-                .padding(horizontal = OpenDeckMetrics.pageMargin, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(
+                    horizontal = if (isDesktop) desktopSpec.outerHorizontalPaddingDp.dp else OpenDeckMetrics.pageMargin,
+                    vertical = if (isDesktop) desktopSpec.outerVerticalPaddingDp.dp else 6.dp,
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (isDesktop) 10.dp else 8.dp),
         ) {
             DeckHeaderBar(
                 skin = skin,
@@ -183,6 +201,7 @@ internal fun ReelDeckLayout(
                 onToggleLike = onToggleLike,
                 onAppearanceTap = onOpenAppearance,
                 onMenuTap = onOpenMenu,
+                onCollapse = onCollapse,
             )
 
             // Brushed Studio Rack Faceplate housing all REEL-77 hardware modules
@@ -239,6 +258,7 @@ internal fun ReelDeckLayout(
                                     isPlaying = isPlaying,
                                     onToggleCase = { showCase = !showCase },
                                     onDoubleTapLyrics = onOpenLyrics,
+                                    maxReelRadius = reelMaxRadius,
                                     modifier = Modifier.weight(1f).fillMaxWidth(),
                                 )
                                 ReelCenterTapeStrip(
@@ -254,7 +274,7 @@ internal fun ReelDeckLayout(
                             }
                             Column(
                                 modifier = Modifier.weight(0.95f).fillMaxHeight(),
-                                verticalArrangement = Arrangement.SpaceBetween,
+                                verticalArrangement = if (isDesktop) Arrangement.spacedBy(14.dp, Alignment.CenterVertically) else Arrangement.SpaceBetween,
                             ) {
                                 ReelVuBridge(
                                     skin = skin,
@@ -452,6 +472,7 @@ private fun OpenReelTransportBay(
     onToggleCase: () -> Unit,
     onDoubleTapLyrics: () -> Unit,
     modifier: Modifier = Modifier,
+    maxReelRadius: Dp = 88.dp,
 ) {
     val panelBg = skin.colors.panelBg.toComposeColor()
     val bayBg = skin.colors.bayBg.toComposeColor()
@@ -501,7 +522,7 @@ private fun OpenReelTransportBay(
             )
 
             // Twin 10.5" NAB reel geometry
-            val reelR = min(w * 0.235f, h * 0.36f).coerceIn(32.dp.toPx(), 88.dp.toPx())
+            val reelR = min(w * 0.235f, h * 0.36f).coerceIn(32.dp.toPx(), maxReelRadius.toPx())
             val reelY = max(reelR + 10.dp.toPx(), h * 0.41f)
             val leftCenter = Offset(w * 0.26f, reelY)
             val rightCenter = Offset(w * 0.74f, reelY)

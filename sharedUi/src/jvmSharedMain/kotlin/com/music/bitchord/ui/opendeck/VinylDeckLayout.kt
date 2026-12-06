@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -85,14 +86,18 @@ import com.music.bitchord.data.appearance.DeckSkin
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.PlaybackPosition
+import com.music.bitchord.ui.components.LocalIsDesktopLayout
 import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.bitchord.ui.player.PlayerSettings
+import com.music.bitchord.ui.player.computeDesktopPlayerLayoutSpec
 import com.music.bitchord.ui.player.playerCoverRequest
 import com.music.bitchord.ui.theme.stableStatusBarInsets
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -135,6 +140,7 @@ internal fun VinylDeckLayout(
     onOpenMenu: () -> Unit,
     onOpenAppearance: () -> Unit,
     modifier: Modifier = Modifier,
+    onCollapse: (() -> Unit)? = null,
 ) {
     val fonts = rememberOpenDeckFonts()
     val reduceMotion by PlayerSettings.reduceAnimation.collectAsState()
@@ -165,23 +171,35 @@ internal fun VinylDeckLayout(
             ?: "SPEAKER"
     }
 
+    val isDesktop = LocalIsDesktopLayout.current
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(pageBg)
-            .windowInsetsPadding(WindowInsets.safeDrawing.union(stableStatusBarInsets()))
-            .navigationBarsPadding(),
-        contentAlignment = Alignment.TopCenter,
+            .then(
+                if (isDesktop) Modifier
+                else Modifier
+                    .windowInsetsPadding(WindowInsets.safeDrawing.union(stableStatusBarInsets()))
+                    .navigationBarsPadding(),
+            ),
+        contentAlignment = if (isDesktop) Alignment.Center else Alignment.TopCenter,
     ) {
         val rootMaxHeight = maxHeight
         val isLandscape = maxWidth > rootMaxHeight && maxWidth >= 560.dp
+        val desktopSpec = remember(maxWidth, rootMaxHeight) {
+            computeDesktopPlayerLayoutSpec(maxWidth.value, rootMaxHeight.value)
+        }
 
         Column(
             modifier = Modifier
-                .widthIn(max = if (isLandscape) 920.dp else OpenDeckMetrics.maxContentWidth)
+                .widthIn(max = if (isDesktop) desktopSpec.maxContentWidthDp.dp else if (isLandscape) 920.dp else OpenDeckMetrics.maxContentWidth)
+                .then(if (isDesktop) Modifier.heightIn(max = desktopSpec.maxDeckHeightDp.dp) else Modifier)
                 .fillMaxSize()
-                .padding(horizontal = OpenDeckMetrics.pageMargin, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(
+                    horizontal = if (isDesktop) desktopSpec.outerHorizontalPaddingDp.dp else OpenDeckMetrics.pageMargin,
+                    vertical = if (isDesktop) desktopSpec.outerVerticalPaddingDp.dp else 6.dp,
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (isDesktop) 10.dp else 8.dp),
         ) {
             DeckHeaderBar(
                 skin = skin,
@@ -191,6 +209,7 @@ internal fun VinylDeckLayout(
                 onToggleLike = onToggleLike,
                 onAppearanceTap = onOpenAppearance,
                 onMenuTap = onOpenMenu,
+                onCollapse = onCollapse,
             )
 
             Row(
@@ -366,26 +385,56 @@ private fun VinylTurntableStage(
     val density = LocalDensity.current
 
     // Sweep tonearm angle smoothly between parked rest & active groove
+    val isDesktop = LocalIsDesktopLayout.current
     val progress = if (durationMs > 0L) {
         (position.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     } else {
         0.15f
     }
-    val targetArmAngle = if (isPlaying) 2.24f + progress * 0.24f else 1.88f
-    val armAngle by animateFloatAsState(
-        targetValue = targetArmAngle,
-        animationSpec = if (reduceMotion) snap() else tween(320, easing = FastOutSlowInEasing),
-        label = "tonearmSweep",
-    )
 
-    BoxWithConstraints(modifier = modifier.padding(10.dp)) {
+    BoxWithConstraints(modifier = modifier.padding(if (isDesktop) 16.dp else 10.dp)) {
         val wPx = with(density) { maxWidth.toPx() }
         val hPx = with(density) { maxHeight.toPx() }
-        val discRadius = (min(wPx * 0.44f, hPx * 0.45f)).coerceAtLeast(80f)
+        val desktopWideStage = isDesktop && maxWidth >= 560.dp
+        val discRadius = if (desktopWideStage) {
+            min(wPx * 0.34f, hPx * 0.45f).coerceAtLeast(88f)
+        } else {
+            (min(wPx * 0.44f, hPx * 0.45f)).coerceAtLeast(80f)
+        }
         val labelRadius = discRadius * 0.36f
-        val discCenter = Offset(wPx * 0.42f, hPx * 0.47f)
-        val armPivot = Offset(wPx * 0.85f, hPx * 0.16f)
-        val armLength = (min(wPx, hPx) * 0.50f).coerceAtLeast(100f)
+        val discCenter = if (desktopWideStage) {
+            Offset((wPx * 0.44f).coerceAtLeast(discRadius + 16f), hPx * 0.49f)
+        } else {
+            Offset(wPx * 0.42f, hPx * 0.47f)
+        }
+        val armPivot = if (desktopWideStage) {
+            Offset(
+                (discCenter.x + discRadius * 1.24f).coerceAtMost(wPx - 36f),
+                (discCenter.y - discRadius * 0.72f).coerceAtLeast(32f),
+            )
+        } else {
+            Offset(wPx * 0.85f, hPx * 0.16f)
+        }
+        val armLength = if (desktopWideStage) {
+            (hypot(discCenter.x - armPivot.x, discCenter.y - armPivot.y) * 0.90f).coerceAtLeast(discRadius * 0.86f)
+        } else {
+            (min(wPx, hPx) * 0.50f).coerceAtLeast(100f)
+        }
+        val baseAngle = if (desktopWideStage) {
+            atan2(discCenter.y - armPivot.y, discCenter.x - armPivot.x)
+        } else {
+            0f
+        }
+        val targetArmAngle = if (desktopWideStage) {
+            if (isPlaying) (baseAngle - 0.32f + progress * 0.30f) else (baseAngle - 0.64f)
+        } else {
+            if (isPlaying) 2.24f + progress * 0.24f else 1.88f
+        }
+        val armAngle by animateFloatAsState(
+            targetValue = targetArmAngle,
+            animationSpec = if (reduceMotion) snap() else tween(320, easing = FastOutSlowInEasing),
+            label = "tonearmSweep",
+        )
         val headPos = Offset(
             armPivot.x + cos(armAngle) * armLength,
             armPivot.y + sin(armAngle) * armLength,
@@ -549,21 +598,21 @@ private fun VinylTurntableStage(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .fillMaxWidth(0.76f)
+                .then(if (desktopWideStage) Modifier.widthIn(max = 280.dp) else Modifier.fillMaxWidth(0.76f))
                 .padding(start = 6.dp, bottom = 4.dp),
         ) {
             Text(
                 text = song.title.ifBlank { "Untitled Track" },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = fonts.handwriting(size = 15.sp, color = primaryInk, weight = FontWeight.Bold),
+                style = fonts.handwriting(size = if (desktopWideStage) 17.sp else 15.sp, color = primaryInk, weight = FontWeight.Bold),
             )
             Text(
                 text = "${song.artist.ifBlank { "Unknown Artist" }} \u00B7 33\u2153 RPM",
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = fonts.monoChip(
-                    size = 8.5.sp,
+                    size = if (desktopWideStage) 9.5.sp else 8.5.sp,
                     color = primaryInk.copy(alpha = 0.72f),
                     letterSpacing = 0.6.sp,
                 ),

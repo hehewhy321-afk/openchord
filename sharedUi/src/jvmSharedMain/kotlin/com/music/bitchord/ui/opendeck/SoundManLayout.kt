@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -84,8 +85,11 @@ import com.music.bitchord.data.appearance.DeckSkin
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.PlaybackPosition
+import com.music.bitchord.ui.components.LocalIsDesktopLayout
+import com.music.bitchord.ui.player.DesktopPlayerTier
 import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.bitchord.ui.player.PlayerSettings
+import com.music.bitchord.ui.player.computeDesktopPlayerLayoutSpec
 import com.music.bitchord.ui.theme.stableStatusBarInsets
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -146,6 +150,7 @@ internal fun SoundManLayout(
     onOpenMenu: () -> Unit,
     onOpenAppearance: () -> Unit,
     modifier: Modifier = Modifier,
+    onCollapse: (() -> Unit)? = null,
 ) {
     val fonts = rememberOpenDeckFonts()
     val reduceMotion by PlayerSettings.reduceAnimation.collectAsState()
@@ -177,6 +182,7 @@ internal fun SoundManLayout(
             ?: "SPEAKER"
     }
 
+    val isDesktop = LocalIsDesktopLayout.current
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -189,19 +195,42 @@ internal fun SoundManLayout(
                     ),
                 ),
             )
-            .windowInsetsPadding(WindowInsets.safeDrawing.union(stableStatusBarInsets()))
-            .navigationBarsPadding(),
-        contentAlignment = Alignment.TopCenter,
+            .then(
+                if (isDesktop) Modifier
+                else Modifier
+                    .windowInsetsPadding(WindowInsets.safeDrawing.union(stableStatusBarInsets()))
+                    .navigationBarsPadding(),
+            ),
+        contentAlignment = if (isDesktop) Alignment.Center else Alignment.TopCenter,
     ) {
         val rootMaxHeight = maxHeight
         val isLandscape = maxWidth > rootMaxHeight && maxWidth >= 560.dp
+        val desktopSpec = remember(maxWidth, rootMaxHeight) {
+            computeDesktopPlayerLayoutSpec(maxWidth.value, rootMaxHeight.value)
+        }
+        val keyPlayH = if (isDesktop && desktopSpec.tier != DesktopPlayerTier.COMPACT) 64.dp else 52.dp
+        val keySecH = if (isDesktop && desktopSpec.tier != DesktopPlayerTier.COMPACT) 58.dp else 48.dp
 
         if (isLandscape) {
             Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    .then(
+                        if (isDesktop) {
+                            Modifier
+                                .widthIn(max = desktopSpec.maxContentWidthDp.dp)
+                                .heightIn(max = desktopSpec.maxDeckHeightDp.dp)
+                                .fillMaxSize()
+                                .padding(
+                                    horizontal = desktopSpec.outerHorizontalPaddingDp.dp,
+                                    vertical = desktopSpec.outerVerticalPaddingDp.dp,
+                                )
+                        } else {
+                            Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        },
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(if (isDesktop) desktopSpec.columnGapDp.dp else 12.dp),
             ) {
                 SoundManSmokedDoor(
                     skin = skin,
@@ -225,7 +254,7 @@ internal fun SoundManLayout(
                     modifier = Modifier
                         .weight(0.54f)
                         .fillMaxHeight(),
-                    verticalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = if (isDesktop) Arrangement.spacedBy(12.dp) else Arrangement.SpaceBetween,
                 ) {
                     DeckHeaderBar(
                         skin = skin,
@@ -235,6 +264,7 @@ internal fun SoundManLayout(
                         onToggleLike = onToggleLike,
                         onAppearanceTap = onOpenAppearance,
                         onMenuTap = onOpenMenu,
+                        onCollapse = onCollapse,
                     )
 
                     Row(
@@ -267,6 +297,29 @@ internal fun SoundManLayout(
                         onSeekFraction = onSeekFraction,
                     )
 
+                    if (isDesktop) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SingleVuMeter(
+                                skin = skin,
+                                fonts = fonts,
+                                level = { motion.leftLevel },
+                                caption = "LEFT",
+                                modifier = Modifier.weight(1f),
+                            )
+                            SingleVuMeter(
+                                skin = skin,
+                                fonts = fonts,
+                                level = { motion.rightLevel },
+                                caption = "RIGHT",
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -290,7 +343,7 @@ internal fun SoundManLayout(
                                     onTap = onPlayPause,
                                     onSeek = onSeek,
                                     onScanningChanged = { isScanning = it },
-                                    modifier = Modifier.weight(1.3f).height(52.dp),
+                                    modifier = Modifier.weight(1.3f).height(keyPlayH),
                                 )
                                 SoundManMechanicalKey(
                                     skin = skin,
@@ -303,7 +356,7 @@ internal fun SoundManLayout(
                                     onTap = { if (hasNext) onNext() },
                                     onSeek = onSeek,
                                     onScanningChanged = { isScanning = it },
-                                    modifier = Modifier.weight(1f).height(52.dp),
+                                    modifier = Modifier.weight(1f).height(keyPlayH),
                                 )
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -318,7 +371,7 @@ internal fun SoundManLayout(
                                     onTap = { if (hasPrevious) onPrevious() else onSeek(0L) },
                                     onSeek = onSeek,
                                     onScanningChanged = { isScanning = it },
-                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    modifier = Modifier.weight(1f).height(keySecH),
                                 )
                                 SoundManMechanicalKey(
                                     skin = skin,
@@ -331,7 +384,7 @@ internal fun SoundManLayout(
                                     onTap = onOpenQueue,
                                     onSeek = onSeek,
                                     onScanningChanged = {},
-                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    modifier = Modifier.weight(1f).height(keySecH),
                                 )
                             }
                         }
@@ -386,6 +439,7 @@ internal fun SoundManLayout(
                     onToggleLike = onToggleLike,
                     onAppearanceTap = onOpenAppearance,
                     onMenuTap = onOpenMenu,
+                    onCollapse = onCollapse,
                 )
 
                 Row(
@@ -764,6 +818,7 @@ private fun SoundManFrostedCassette(
             // Vertical label metadata on right + spinning hubs on left/center
             Row(modifier = Modifier.fillMaxSize().padding(8.dp)) {
                 // Dark tape window slot with twin spinning hubs
+                val isDesktopCassette = LocalIsDesktopLayout.current
                 Box(
                     modifier = Modifier
                         .weight(0.55f)
@@ -783,7 +838,11 @@ private fun SoundManFrostedCassette(
                         val botC = Offset(w / 2f, h * 0.74f)
                         val hubR = (w * 0.28f).coerceIn(10.dp.toPx(), 18.dp.toPx())
                         val minR = hubR * 1.25f
-                        val maxR = (w * 0.44f).coerceAtLeast(minR + 5.dp.toPx())
+                        val maxR = if (isDesktopCassette) {
+                            min(w * 0.44f, h * 0.21f).coerceAtLeast(minR + 4.dp.toPx())
+                        } else {
+                            (w * 0.44f).coerceAtLeast(minR + 5.dp.toPx())
+                        }
                         val minSq = minR * minR
                         val maxSq = maxR * maxR
                         val topPack = sqrt((maxSq - progress * (maxSq - minSq)).toDouble()).toFloat()

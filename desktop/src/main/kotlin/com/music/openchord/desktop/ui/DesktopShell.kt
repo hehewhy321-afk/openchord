@@ -147,6 +147,7 @@ import com.music.bitchord.ui.components.LocalBlurStrengthDp
 import com.music.bitchord.ui.components.LocalCoverCornerRadiusDp
 import com.music.bitchord.ui.components.LocalElementBlurEnabled
 import com.music.bitchord.ui.components.LocalHomeStyle
+import com.music.bitchord.ui.components.LocalIsDesktopLayout
 import com.music.bitchord.ui.components.LocalLyricsWordAnimation
 import com.music.bitchord.ui.components.LocalMinimalPlayerMode
 import com.music.bitchord.ui.components.LocalPlaylistStyle
@@ -438,6 +439,7 @@ fun DesktopShell(
             LocalPlaylistStyle provides playlistStyle,
             LocalMinimalPlayerMode provides minimalPlayerMode,
             LocalLyricsWordAnimation provides wordAnimation,
+            LocalIsDesktopLayout provides true,
         ) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val windowWidth = maxWidth

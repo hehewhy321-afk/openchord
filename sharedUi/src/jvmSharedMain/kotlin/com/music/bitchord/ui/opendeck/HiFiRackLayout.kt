@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -76,8 +77,11 @@ import com.music.bitchord.data.appearance.DeckSkin
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.PlaybackPosition
+import com.music.bitchord.ui.components.LocalIsDesktopLayout
 import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.bitchord.ui.player.PlayerSettings
+import com.music.bitchord.ui.player.computeDesktopPlayerLayoutSpec
+import com.music.bitchord.ui.player.fitAspectBox
 import com.music.bitchord.ui.player.playerCoverRequest
 import com.music.bitchord.ui.theme.stableStatusBarInsets
 import kotlinx.coroutines.delay
@@ -123,6 +127,7 @@ internal fun HiFiRackLayout(
     onOpenMenu: () -> Unit,
     onOpenAppearance: () -> Unit,
     modifier: Modifier = Modifier,
+    onCollapse: (() -> Unit)? = null,
 ) {
     val fonts = rememberOpenDeckFonts()
     val reduceMotion by PlayerSettings.reduceAnimation.collectAsState()
@@ -155,13 +160,18 @@ internal fun HiFiRackLayout(
             ?: "SPEAKER"
     }
 
+    val isDesktop = LocalIsDesktopLayout.current
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(pageBg)
-            .windowInsetsPadding(WindowInsets.safeDrawing.union(stableStatusBarInsets()))
-            .navigationBarsPadding(),
-        contentAlignment = Alignment.TopCenter,
+            .then(
+                if (isDesktop) Modifier
+                else Modifier
+                    .windowInsetsPadding(WindowInsets.safeDrawing.union(stableStatusBarInsets()))
+                    .navigationBarsPadding(),
+            ),
+        contentAlignment = if (isDesktop) Alignment.Center else Alignment.TopCenter,
     ) {
         // Horizontal brushed metallic chassis hairline grain across entire rack
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -174,16 +184,23 @@ internal fun HiFiRackLayout(
             }
         }
 
-        BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = if (isDesktop) Alignment.Center else Alignment.TopCenter) {
             val rootMaxHeight = maxHeight
             val isLandscape = maxWidth > rootMaxHeight && maxWidth >= 560.dp
+            val desktopSpec = remember(maxWidth, rootMaxHeight) {
+                computeDesktopPlayerLayoutSpec(maxWidth.value, rootMaxHeight.value)
+            }
 
             Column(
                 modifier = Modifier
-                    .widthIn(max = if (isLandscape) 940.dp else OpenDeckMetrics.maxContentWidth)
+                    .widthIn(max = if (isDesktop) desktopSpec.maxContentWidthDp.dp else if (isLandscape) 940.dp else OpenDeckMetrics.maxContentWidth)
+                    .then(if (isDesktop) Modifier.heightIn(max = desktopSpec.maxDeckHeightDp.dp) else Modifier)
                     .fillMaxSize()
-                    .padding(horizontal = OpenDeckMetrics.pageMargin, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(
+                        horizontal = if (isDesktop) desktopSpec.outerHorizontalPaddingDp.dp else OpenDeckMetrics.pageMargin,
+                        vertical = if (isDesktop) desktopSpec.outerVerticalPaddingDp.dp else 6.dp,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(if (isDesktop) 10.dp else 6.dp),
             ) {
                 DeckHeaderBar(
                     skin = skin,
@@ -193,6 +210,7 @@ internal fun HiFiRackLayout(
                     onToggleLike = onToggleLike,
                     onAppearanceTap = onOpenAppearance,
                     onMenuTap = onOpenMenu,
+                    onCollapse = onCollapse,
                 )
 
                 RackChassisHairline()
@@ -659,7 +677,8 @@ private fun MiniDiscSlotBay(
         )
 
         // Recessed bay housing the 74-min MiniDisc caddy
-        Box(
+        val isDesktop = LocalIsDesktopLayout.current
+        BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -676,10 +695,16 @@ private fun MiniDiscSlotBay(
                 .semantics { contentDescription = "MiniDisc caddy for ${song.title}. Tap for case view, double-tap for lyrics." },
             contentAlignment = Alignment.Center,
         ) {
-            Row(
-                modifier = Modifier
+            val caddyModifier = if (isDesktop) {
+                val (fittedW, fittedH) = fitAspectBox(maxWidth.value, maxHeight.value, 1.08f)
+                Modifier.size(fittedW.dp, fittedH.dp)
+            } else {
+                Modifier
                     .fillMaxHeight()
                     .aspectRatio(1.08f, matchHeightConstraintsFirst = true)
+            }
+            Row(
+                modifier = caddyModifier
                     .clip(RoundedCornerShape(8.dp))
                     .background(skin.colors.shellBg.toComposeColor())
                     .border(1.1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(8.dp)),

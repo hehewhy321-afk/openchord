@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -64,6 +65,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -73,8 +75,11 @@ import com.music.bitchord.data.appearance.DeckSkin
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.PlaybackPosition
+import com.music.bitchord.ui.components.LocalIsDesktopLayout
+import com.music.bitchord.ui.player.DesktopPlayerTier
 import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.bitchord.ui.player.PlayerSettings
+import com.music.bitchord.ui.player.computeDesktopPlayerLayoutSpec
 import com.music.bitchord.ui.player.playerCoverRequest
 import com.music.bitchord.ui.theme.stableStatusBarInsets
 import kotlinx.coroutines.delay
@@ -118,6 +123,7 @@ internal fun DeckShellLayout(
     onOpenMenu: () -> Unit,
     onOpenAppearance: () -> Unit,
     modifier: Modifier = Modifier,
+    onCollapse: (() -> Unit)? = null,
 ) {
     val fonts = rememberOpenDeckFonts()
     val reduceMotion by PlayerSettings.reduceAnimation.collectAsState()
@@ -149,61 +155,130 @@ internal fun DeckShellLayout(
             ?: "SPEAKER"
     }
 
+    val isDesktop = LocalIsDesktopLayout.current
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(pageBg)
-            .windowInsetsPadding(WindowInsets.safeDrawing.union(stableStatusBarInsets()))
-            .navigationBarsPadding(),
-        contentAlignment = Alignment.TopCenter,
+            .then(
+                if (isDesktop) Modifier
+                else Modifier
+                    .windowInsetsPadding(WindowInsets.safeDrawing.union(stableStatusBarInsets()))
+                    .navigationBarsPadding(),
+            ),
+        contentAlignment = if (isDesktop) Alignment.Center else Alignment.TopCenter,
     ) {
         val rootMaxHeight = maxHeight
         val isLandscape = maxWidth > rootMaxHeight && maxWidth >= 560.dp
+        val desktopSpec = remember(maxWidth, rootMaxHeight) {
+            computeDesktopPlayerLayoutSpec(maxWidth.value, rootMaxHeight.value)
+        }
+        val desktopCoverSize = if (isDesktop) desktopSpec.compactArtSizeDp.dp else null
 
         Box(
             modifier = Modifier
-                .widthIn(max = if (isLandscape) 940.dp else OpenDeckMetrics.maxContentWidth)
+                .widthIn(max = if (isDesktop) desktopSpec.maxContentWidthDp.dp else if (isLandscape) 940.dp else OpenDeckMetrics.maxContentWidth)
+                .then(if (isDesktop) Modifier.heightIn(max = desktopSpec.maxDeckHeightDp.dp) else Modifier)
                 .fillMaxSize()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(
+                    horizontal = if (isDesktop) desktopSpec.outerHorizontalPaddingDp.dp else 10.dp,
+                    vertical = if (isDesktop) desktopSpec.outerVerticalPaddingDp.dp else 8.dp,
+                ),
         ) {
             if (isLandscape) {
                 Row(
                     modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isDesktop) 12.dp else 8.dp),
                 ) {
-                    ShellPlayerWindow(
-                        skin = skin,
-                        fonts = fonts,
-                        palette = palette,
-                        song = song,
-                        resolvedArt = resolvedArt,
-                        sourceChipLabel = sourceChipLabel,
-                        isPlaying = isPlaying,
-                        controlsLocked = controlsLocked,
-                        liked = likeStatus == LikeStatus.LIKE,
-                        hasPrevious = hasPrevious,
-                        hasNext = hasNext,
-                        position = position,
-                        durationMs = durationMs,
-                        showRemaining = showRemaining,
-                        motion = motion,
-                        compact = true,
-                        onToggleRemaining = { showRemaining = !showRemaining },
-                        onToggleCase = { showCase = !showCase },
-                        onOpenLyrics = onOpenLyrics,
-                        onOpenQueue = onOpenQueue,
-                        onOpenOutput = onOpenOutput,
-                        onOpenAppearance = onOpenAppearance,
-                        onOpenMenu = onOpenMenu,
-                        onToggleLike = onToggleLike,
-                        onPlayPause = onPlayPause,
-                        onPrevious = onPrevious,
-                        onNext = onNext,
-                        onSeek = onSeek,
-                        onSeekFraction = onSeekFraction,
-                        onScanningChanged = { isScanning = it },
-                        modifier = Modifier.weight(1.1f).fillMaxHeight(),
-                    )
+                    if (isDesktop) {
+                        Column(
+                            modifier = Modifier.weight(1.1f).fillMaxHeight(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            ShellPlayerWindow(
+                                skin = skin,
+                                fonts = fonts,
+                                palette = palette,
+                                song = song,
+                                resolvedArt = resolvedArt,
+                                sourceChipLabel = sourceChipLabel,
+                                isPlaying = isPlaying,
+                                controlsLocked = controlsLocked,
+                                liked = likeStatus == LikeStatus.LIKE,
+                                hasPrevious = hasPrevious,
+                                hasNext = hasNext,
+                                position = position,
+                                durationMs = durationMs,
+                                showRemaining = showRemaining,
+                                motion = motion,
+                                compact = desktopSpec.tier == DesktopPlayerTier.COMPACT,
+                                coverSizeOverride = desktopCoverSize,
+                                onCollapse = onCollapse,
+                                onToggleRemaining = { showRemaining = !showRemaining },
+                                onToggleCase = { showCase = !showCase },
+                                onOpenLyrics = onOpenLyrics,
+                                onOpenQueue = onOpenQueue,
+                                onOpenOutput = onOpenOutput,
+                                onOpenAppearance = onOpenAppearance,
+                                onOpenMenu = onOpenMenu,
+                                onToggleLike = onToggleLike,
+                                onPlayPause = onPlayPause,
+                                onPrevious = onPrevious,
+                                onNext = onNext,
+                                onSeek = onSeek,
+                                onSeekFraction = onSeekFraction,
+                                onScanningChanged = { isScanning = it },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            ShellSystemInfoWindow(
+                                fonts = fonts,
+                                palette = palette,
+                                song = song,
+                                sourceChipLabel = sourceChipLabel,
+                                isPlaying = isPlaying,
+                                durationMs = durationMs,
+                                onOpenLyrics = onOpenLyrics,
+                                onToggleCase = { showCase = !showCase },
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                            )
+                        }
+                    } else {
+                        ShellPlayerWindow(
+                            skin = skin,
+                            fonts = fonts,
+                            palette = palette,
+                            song = song,
+                            resolvedArt = resolvedArt,
+                            sourceChipLabel = sourceChipLabel,
+                            isPlaying = isPlaying,
+                            controlsLocked = controlsLocked,
+                            liked = likeStatus == LikeStatus.LIKE,
+                            hasPrevious = hasPrevious,
+                            hasNext = hasNext,
+                            position = position,
+                            durationMs = durationMs,
+                            showRemaining = showRemaining,
+                            motion = motion,
+                            compact = true,
+                            coverSizeOverride = desktopCoverSize,
+                            onCollapse = onCollapse,
+                            onToggleRemaining = { showRemaining = !showRemaining },
+                            onToggleCase = { showCase = !showCase },
+                            onOpenLyrics = onOpenLyrics,
+                            onOpenQueue = onOpenQueue,
+                            onOpenOutput = onOpenOutput,
+                            onOpenAppearance = onOpenAppearance,
+                            onOpenMenu = onOpenMenu,
+                            onToggleLike = onToggleLike,
+                            onPlayPause = onPlayPause,
+                            onPrevious = onPrevious,
+                            onNext = onNext,
+                            onSeek = onSeek,
+                            onSeekFraction = onSeekFraction,
+                            onScanningChanged = { isScanning = it },
+                            modifier = Modifier.weight(1.1f).fillMaxHeight(),
+                        )
+                    }
                     Column(
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -253,6 +328,8 @@ internal fun DeckShellLayout(
                         showRemaining = showRemaining,
                         motion = motion,
                         compact = false,
+                        coverSizeOverride = desktopCoverSize,
+                        onCollapse = onCollapse,
                         onToggleRemaining = { showRemaining = !showRemaining },
                         onToggleCase = { showCase = !showCase },
                         onOpenLyrics = onOpenLyrics,
@@ -446,6 +523,8 @@ private fun ShellPlayerWindow(
     onSeekFraction: (Float) -> Unit,
     onScanningChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    coverSizeOverride: Dp? = null,
+    onCollapse: (() -> Unit)? = null,
 ) {
     val context = LocalPlatformContext.current
     val clockText = if (showRemaining && durationMs > 0L) {
@@ -458,7 +537,7 @@ private fun ShellPlayerWindow(
     } else {
         "--:--"
     }
-    val coverSize = if (compact) 82.dp else 94.dp
+    val coverSize = coverSizeOverride ?: if (compact) 82.dp else 94.dp
     val safeDuration = durationMs.coerceAtLeast(1L)
     val progress = (position.positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
 
@@ -469,6 +548,26 @@ private fun ShellPlayerWindow(
         showCornerGlyphs = false,
         modifier = modifier,
     ) {
+        if (onCollapse != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ShellChipButton(
+                    label = "⌄ BACK",
+                    fonts = fonts,
+                    palette = palette,
+                    onClick = onCollapse,
+                )
+                Text(
+                    text = "TTY // PLAYER",
+                    style = fonts.monoChip(size = 8.5.sp, color = palette.inkMuted, letterSpacing = 0.8.sp),
+                )
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Top,
@@ -1108,5 +1207,84 @@ private fun ShellTransportKey(
                 style = fonts.monoChip(size = 8.5.sp, color = fg, letterSpacing = 0.6.sp),
             )
         }
+    }
+}
+
+@Composable
+private fun ShellSystemInfoWindow(
+    fonts: OpenDeckFonts,
+    palette: ShellPalette,
+    song: Song,
+    sourceChipLabel: String,
+    isPlaying: Boolean,
+    durationMs: Long,
+    onOpenLyrics: () -> Unit,
+    onToggleCase: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    TerminalWindowFrame(
+        title = "TRACK // INSPECTOR",
+        fonts = fonts,
+        palette = palette,
+        showCornerGlyphs = true,
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ShellMetaRow(fonts, palette, "TITLE", song.title.ifBlank { "Untitled Track" })
+                ShellMetaRow(fonts, palette, "ARTIST", song.artist.ifBlank { "Unknown Artist" })
+                ShellMetaRow(fonts, palette, "ALBUM", song.albumName?.takeIf { it.isNotBlank() } ?: "Single")
+                ShellMetaRow(fonts, palette, "OUTPUT", sourceChipLabel.uppercase())
+                ShellMetaRow(fonts, palette, "STATE", if (isPlaying) "STREAMING · ${formatDeckDuration(durationMs)}" else "PAUSED")
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ShellChipButton(
+                    label = "OPEN LYRICS",
+                    fonts = fonts,
+                    palette = palette,
+                    onClick = onOpenLyrics,
+                    modifier = Modifier.weight(1f),
+                )
+                ShellChipButton(
+                    label = "CASE VIEW",
+                    fonts = fonts,
+                    palette = palette,
+                    onClick = onToggleCase,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShellMetaRow(
+    fonts: OpenDeckFonts,
+    palette: ShellPalette,
+    key: String,
+    value: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = key.padEnd(7, ' '),
+            style = fonts.monoChip(size = 9.5.sp, color = palette.inkMuted, letterSpacing = 0.6.sp),
+            modifier = Modifier.width(68.dp),
+        )
+        Text(
+            text = value,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = fonts.monoChip(size = 10.sp, color = palette.ink, letterSpacing = 0.2.sp, weight = FontWeight.Normal),
+            modifier = Modifier.weight(1f),
+        )
     }
 }

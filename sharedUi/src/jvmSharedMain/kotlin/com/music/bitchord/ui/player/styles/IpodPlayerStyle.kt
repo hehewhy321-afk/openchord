@@ -8,6 +8,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,6 +33,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
@@ -46,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -62,9 +69,13 @@ import com.music.bitchord.data.appearance.IpodTheme
 import com.music.bitchord.data.appearance.IpodWheelColor
 import com.music.bitchord.data.model.PLAYER_ART_PX
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.ui.components.LocalCoverCornerRadiusDp
+import com.music.bitchord.ui.components.LocalIsDesktopLayout
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
+import com.music.bitchord.ui.player.DesktopPlayerTier
 import com.music.bitchord.ui.player.PlayerSettings
+import com.music.bitchord.ui.player.computeDesktopPlayerLayoutSpec
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -119,8 +130,32 @@ fun IpodClassicPlayerStyle(
                 ),
             ),
     ) {
+        val isDesktop = LocalIsDesktopLayout.current
+        val userCornerDp = LocalCoverCornerRadiusDp.current
+        val desktopSpec = remember(maxWidth, maxHeight, userCornerDp) {
+            computeDesktopPlayerLayoutSpec(maxWidth.value, maxHeight.value, userCornerDp)
+        }
         val compactHeight = maxHeight < 620.dp
-        val sideBySide = maxWidth >= 760.dp && maxHeight < 660.dp
+        val sideBySide = if (isDesktop) desktopSpec.useSplitLayout else (maxWidth >= 760.dp && maxHeight < 660.dp)
+        if (isDesktop && sideBySide) {
+            DesktopIpodClassicContent(
+                params = params,
+                spec = desktopSpec,
+                ipodTheme = ipodTheme,
+                bodyColor = bodyColor,
+                bezelColor = bezelColor,
+                bodyInk = bodyInk,
+                wheelFill = wheelFill,
+                wheelInk = wheelInk,
+                centerFill = centerFill,
+                showQueueMenu = showQueueMenu,
+                selectedMenuIdx = selectedMenuIdx,
+                onToggleQueueMenu = { showQueueMenu = !showQueueMenu },
+                onSelectMenuIndex = { idx -> selectedMenuIdx = idx },
+                onHideQueueMenu = { showQueueMenu = false },
+            )
+            return@BoxWithConstraints
+        }
         Column(
             modifier = Modifier
                 .widthIn(max = if (sideBySide) 960.dp else 560.dp)
@@ -632,5 +667,386 @@ private fun IpodInteractiveClickWheel(
                 .background(centerFill)
                 .border(1.dp, Color.Black.copy(alpha = 0.18f), CircleShape),
         )
+    }
+}
+
+@Composable
+private fun DesktopIpodClassicContent(
+    params: ModernPlayerParams,
+    spec: com.music.bitchord.ui.player.DesktopPlayerLayoutSpec,
+    ipodTheme: IpodTheme,
+    bodyColor: Color,
+    bezelColor: Color,
+    bodyInk: Color,
+    wheelFill: Color,
+    wheelInk: Color,
+    centerFill: Color,
+    showQueueMenu: Boolean,
+    selectedMenuIdx: Int,
+    onToggleQueueMenu: () -> Unit,
+    onSelectMenuIndex: (Int) -> Unit,
+    onHideQueueMenu: () -> Unit,
+) {
+    val haptics = rememberHaptics()
+    val isCompact = spec.tier == DesktopPlayerTier.COMPACT
+    val enclosureMaxW = when (spec.tier) {
+        DesktopPlayerTier.COMPACT -> 880.dp
+        DesktopPlayerTier.STANDARD -> 1000.dp
+        DesktopPlayerTier.WIDE -> 1120.dp
+    }
+    val enclosureMaxH = when (spec.tier) {
+        DesktopPlayerTier.COMPACT -> 490.dp
+        DesktopPlayerTier.STANDARD -> 560.dp
+        DesktopPlayerTier.WIDE -> 620.dp
+    }
+    val duration = params.durationMs.coerceAtLeast(1L)
+    val frac = (params.positionMs.toFloat() / duration).coerceIn(0f, 1f)
+    val trackPos = if (params.queue.isNotEmpty()) "${params.queueIndex + 1} of ${params.queue.size}" else "1 of 1"
+    val lcdArtSize = when (spec.tier) {
+        DesktopPlayerTier.COMPACT -> 142.dp
+        DesktopPlayerTier.STANDARD -> 178.dp
+        DesktopPlayerTier.WIDE -> 208.dp
+    }
+    val backdropColor = if (ipodTheme.isDarkBody) Color(0xFF0A0B0E) else Color(0xFF1D1F25)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(backdropColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // Clean desktop top bar with theme quick-cycle, Queue, Lyrics, Appearance, More
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 28.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HeaderPillIcon(
+                        onClick = {
+                            haptics.play(Haptic.Tap)
+                            params.onClose()
+                        },
+                        bg = Color.White.copy(alpha = 0.12f),
+                        borderColor = Color.White.copy(alpha = 0.16f),
+                    ) {
+                        Text("⌄", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    }
+                    IpodTheme.entries.forEach { entry ->
+                        val active = entry == ipodTheme
+                        Text(
+                            text = entry.displayName,
+                            color = if (active) Color.Black else Color.White.copy(alpha = 0.78f),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (active) Color.White else Color.White.copy(alpha = 0.10f))
+                                .clickable { PlayerSettings.setIpodTheme(entry) }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HeaderPillIcon(
+                        onClick = params.onOpenAppearance,
+                        bg = Color.White.copy(alpha = 0.12f),
+                        borderColor = Color.White.copy(alpha = 0.16f),
+                    ) {
+                        Icon(Icons.Rounded.Palette, contentDescription = "Appearance", tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                    HeaderPillIcon(
+                        onClick = params.onOpenLyrics,
+                        bg = Color.White.copy(alpha = 0.12f),
+                        borderColor = Color.White.copy(alpha = 0.16f),
+                    ) {
+                        Icon(Icons.Rounded.Lyrics, contentDescription = "Lyrics", tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                    HeaderPillIcon(
+                        onClick = params.onOpenMenu,
+                        bg = Color.White.copy(alpha = 0.12f),
+                        borderColor = Color.White.copy(alpha = 0.16f),
+                    ) {
+                        Icon(Icons.Rounded.MoreHoriz, contentDescription = "More", tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+
+            // Centered brushed-metal iPod Classic Desktop Chassis
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = spec.outerHorizontalPaddingDp.dp, vertical = spec.outerVerticalPaddingDp.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = enclosureMaxW)
+                        .heightIn(max = enclosureMaxH)
+                        .fillMaxSize()
+                        .shadow(28.dp, RoundedCornerShape(30.dp))
+                        .clip(RoundedCornerShape(30.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(bodyColor.copy(alpha = 0.98f), bodyColor, bezelColor),
+                            ),
+                        )
+                        .border(1.8.dp, Color.White.copy(alpha = if (ipodTheme.isDarkBody) 0.14f else 0.55f), RoundedCornerShape(30.dp))
+                        .padding(if (isCompact) 22.dp else 30.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 22.dp else 32.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // Left: Glossy Backlit LCD Window
+                    Box(
+                        modifier = Modifier
+                            .weight(1.26f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF0A0A0D))
+                            .border(4.dp, Color(0xFF141518), RoundedCornerShape(16.dp))
+                            .padding(4.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFFF6F7FB)),
+                    ) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Brush.verticalGradient(listOf(Color(0xFFECEFF4), Color(0xFFD2D8E0))))
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (showQueueMenu) "Up Next Queue" else "Now Playing",
+                                    color = Color(0xFF1B1D22),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = if (params.isPlaying) "▶" else "⏸",
+                                        color = Color(0xFF2873D8),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .width(22.dp)
+                                            .height(11.dp)
+                                            .border(1.dp, Color(0xFF4F5561), RoundedCornerShape(2.dp))
+                                            .padding(1.5.dp)
+                                            .background(Color(0xFF4CAF50)),
+                                    )
+                                }
+                            }
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFB5BCC7)))
+
+                            if (showQueueMenu) {
+                                IpodQueueLcdContent(
+                                    queue = params.queue,
+                                    currentIndex = params.queueIndex,
+                                    selectedIndex = selectedMenuIdx,
+                                    onSelectItem = { index ->
+                                        haptics.play(Haptic.Tap)
+                                        params.onJumpToQueueIndex(index)
+                                        onHideQueueMenu()
+                                    },
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                )
+                            } else {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .padding(if (isCompact) 16.dp else 22.dp),
+                                    verticalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = trackPos,
+                                        color = Color(0xFF6B7280),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                                    ) {
+                                        AsyncImage(
+                                            model = params.remoteArtUrl.artworkAt(PLAYER_ART_PX),
+                                            contentDescription = params.song.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(lcdArtSize)
+                                                .shadow(6.dp, RoundedCornerShape(6.dp))
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .border(1.dp, Color(0xFFD0D5DD), RoundedCornerShape(6.dp))
+                                                .background(Color(0xFFE5E7EB)),
+                                        )
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Text(
+                                                text = params.song.title,
+                                                color = Color(0xFF111827),
+                                                fontSize = if (isCompact) 18.sp else 21.sp,
+                                                lineHeight = if (isCompact) 22.sp else 26.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = params.song.artist,
+                                                color = Color(0xFF4B5563),
+                                                fontSize = if (isCompact) 14.sp else 16.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            params.song.albumName?.takeIf { it.isNotBlank() }?.let { album ->
+                                                Text(
+                                                    text = album,
+                                                    color = Color(0xFF6B7280),
+                                                    fontSize = 13.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // Interactive clickable & draggable aqua progress bar
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(22.dp)
+                                                .pointerInput(duration) {
+                                                    detectTapGestures { offset ->
+                                                        if (size.width > 0) {
+                                                            params.onSeekFraction((offset.x / size.width).coerceIn(0f, 1f))
+                                                        }
+                                                    }
+                                                }
+                                                .pointerInput(duration) {
+                                                    detectHorizontalDragGestures { change, _ ->
+                                                        change.consume()
+                                                        if (size.width > 0) {
+                                                            params.onSeekFraction((change.position.x / size.width).coerceIn(0f, 1f))
+                                                        }
+                                                    }
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(11.dp)
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .background(Color(0xFFE2E6EC))
+                                                    .border(0.8.dp, Color(0xFFBDC4D0), RoundedCornerShape(4.dp)),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxHeight()
+                                                        .fillMaxWidth(frac)
+                                                        .background(
+                                                            Brush.verticalGradient(listOf(Color(0xFF70B5F9), Color(0xFF2873D8))),
+                                                        ),
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                text = formatModernTime(params.positionMs),
+                                                color = Color(0xFF374151),
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                            Text(
+                                                text = "-${formatModernTime((duration - params.positionMs).coerceAtLeast(0L))}",
+                                                color = Color(0xFF374151),
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Right: Tactile Click Wheel
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .weight(0.74f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val wheelSize = minOf(maxWidth * 0.92f, maxHeight * 0.92f).coerceIn(210.dp, 300.dp)
+                        IpodInteractiveClickWheel(
+                            wheelFill = wheelFill,
+                            wheelInk = wheelInk,
+                            centerFill = centerFill,
+                            onMenu = {
+                                haptics.play(Haptic.Tap)
+                                onToggleQueueMenu()
+                            },
+                            onCenter = {
+                                haptics.play(Haptic.Select)
+                                if (showQueueMenu && params.queue.isNotEmpty()) {
+                                    params.onJumpToQueueIndex(selectedMenuIdx.coerceIn(0, params.queue.lastIndex))
+                                    onHideQueueMenu()
+                                } else {
+                                    params.onPlayPause()
+                                }
+                            },
+                            onPlayPause = {
+                                haptics.play(if (params.isPlaying) Haptic.Pause else Haptic.Resume)
+                                params.onPlayPause()
+                            },
+                            onPrevious = {
+                                haptics.play(Haptic.SkipPrevious)
+                                params.onPrevious()
+                            },
+                            onNext = {
+                                haptics.play(Haptic.SkipNext)
+                                params.onNext()
+                            },
+                            onRotateNotches = { delta ->
+                                if (showQueueMenu && params.queue.isNotEmpty()) {
+                                    onSelectMenuIndex((selectedMenuIdx + delta).coerceIn(0, params.queue.lastIndex))
+                                    haptics.play(Haptic.Tap)
+                                } else {
+                                    val nextMs = (params.positionMs + delta * 4_000L).coerceIn(0L, duration)
+                                    params.onSeekMs(nextMs)
+                                    haptics.play(Haptic.Tap)
+                                }
+                            },
+                            modifier = Modifier.size(wheelSize),
+                        )
+                    }
+                }
+            }
+        }
     }
 }

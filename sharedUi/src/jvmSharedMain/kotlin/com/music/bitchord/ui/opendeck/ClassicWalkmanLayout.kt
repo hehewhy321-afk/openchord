@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -36,8 +37,10 @@ import com.music.bitchord.data.appearance.DeckSkin
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.PlaybackPosition
+import com.music.bitchord.ui.components.LocalIsDesktopLayout
 import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.bitchord.ui.player.PlayerSettings
+import com.music.bitchord.ui.player.computeDesktopPlayerLayoutSpec
 import com.music.bitchord.ui.theme.stableStatusBarInsets
 
 /**
@@ -80,6 +83,7 @@ internal fun ClassicWalkmanLayout(
     onOpenMenu: () -> Unit,
     onOpenAppearance: () -> Unit,
     modifier: Modifier = Modifier,
+    onCollapse: (() -> Unit)? = null,
 ) {
     val fonts = rememberOpenDeckFonts()
     val reduceMotion by PlayerSettings.reduceAnimation.collectAsState()
@@ -111,31 +115,53 @@ internal fun ClassicWalkmanLayout(
             ?: "SPEAKER"
     }
 
+    val isDesktop = LocalIsDesktopLayout.current
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(pageBg)
-            .windowInsetsPadding(WindowInsets.safeDrawing.union(stableStatusBarInsets()))
-            .navigationBarsPadding(),
-        contentAlignment = Alignment.TopCenter,
+            .then(
+                if (isDesktop) Modifier
+                else Modifier
+                    .windowInsetsPadding(WindowInsets.safeDrawing.union(stableStatusBarInsets()))
+                    .navigationBarsPadding(),
+            ),
+        contentAlignment = if (isDesktop) Alignment.Center else Alignment.TopCenter,
     ) {
         val rootMaxHeight = maxHeight
         val isLandscape = maxWidth > rootMaxHeight && maxWidth >= 560.dp
         val isCompactHeight = rootMaxHeight < 660.dp
+        val desktopSpec = remember(maxWidth, rootMaxHeight) {
+            computeDesktopPlayerLayoutSpec(maxWidth.value, rootMaxHeight.value)
+        }
 
         if (isLandscape) {
             Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = OpenDeckMetrics.pageMargin, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    .then(
+                        if (isDesktop) {
+                            Modifier
+                                .widthIn(max = desktopSpec.maxContentWidthDp.dp)
+                                .heightIn(max = desktopSpec.maxDeckHeightDp.dp)
+                                .fillMaxSize()
+                                .padding(
+                                    horizontal = desktopSpec.outerHorizontalPaddingDp.dp,
+                                    vertical = desktopSpec.outerVerticalPaddingDp.dp,
+                                )
+                        } else {
+                            Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = OpenDeckMetrics.pageMargin, vertical = 8.dp)
+                        },
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(if (isDesktop) desktopSpec.columnGapDp.dp else 14.dp),
             ) {
                 // Left column: header, status row, scrubber, speaker + VU, timer + volume
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
-                    verticalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = if (isDesktop) Arrangement.spacedBy(12.dp) else Arrangement.SpaceBetween,
                 ) {
                     DeckHeaderBar(
                         skin = skin,
@@ -145,6 +171,7 @@ internal fun ClassicWalkmanLayout(
                         onToggleLike = onToggleLike,
                         onAppearanceTap = onOpenAppearance,
                         onMenuTap = onOpenMenu,
+                        onCollapse = onCollapse,
                     )
 
                     Row(
@@ -182,8 +209,12 @@ internal fun ClassicWalkmanLayout(
                         fonts = fonts,
                         leftLevel = { motion.leftLevel },
                         rightLevel = { motion.rightLevel },
-                        height = if (rootMaxHeight < 400.dp) 118.dp else 146.dp,
-                        modifier = Modifier.weight(1f, fill = false),
+                        height = when {
+                            isDesktop -> desktopSpec.speakerPanelHeightDp.dp
+                            rootMaxHeight < 400.dp -> 118.dp
+                            else -> 146.dp
+                        },
+                        modifier = if (isDesktop) Modifier.weight(1f) else Modifier.weight(1f, fill = false),
                     )
 
                     Row(
@@ -275,6 +306,7 @@ internal fun ClassicWalkmanLayout(
                     onToggleLike = onToggleLike,
                     onAppearanceTap = onOpenAppearance,
                     onMenuTap = onOpenMenu,
+                    onCollapse = onCollapse,
                 )
 
                 Row(

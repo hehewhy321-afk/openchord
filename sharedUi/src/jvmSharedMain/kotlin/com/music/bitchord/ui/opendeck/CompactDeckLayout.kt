@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -82,8 +83,10 @@ import com.music.bitchord.data.appearance.DeckSkin
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.PlaybackPosition
+import com.music.bitchord.ui.components.LocalIsDesktopLayout
 import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.bitchord.ui.player.PlayerSettings
+import com.music.bitchord.ui.player.computeDesktopPlayerLayoutSpec
 import com.music.bitchord.ui.player.playerCoverRequest
 import com.music.bitchord.ui.theme.stableStatusBarInsets
 import kotlinx.coroutines.delay
@@ -134,6 +137,7 @@ internal fun CompactDeckLayout(
     onOpenMenu: () -> Unit,
     onOpenAppearance: () -> Unit,
     modifier: Modifier = Modifier,
+    onCollapse: (() -> Unit)? = null,
 ) {
     val fonts = rememberOpenDeckFonts()
     val reduceMotion by PlayerSettings.reduceAnimation.collectAsState()
@@ -164,23 +168,45 @@ internal fun CompactDeckLayout(
             ?: "SPEAKER"
     }
 
+    val isDesktop = LocalIsDesktopLayout.current
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(pageBg)
-            .windowInsetsPadding(WindowInsets.safeDrawing.union(stableStatusBarInsets()))
-            .navigationBarsPadding(),
-        contentAlignment = Alignment.TopCenter,
+            .then(
+                if (isDesktop) Modifier
+                else Modifier
+                    .windowInsetsPadding(WindowInsets.safeDrawing.union(stableStatusBarInsets()))
+                    .navigationBarsPadding(),
+            ),
+        contentAlignment = if (isDesktop) Alignment.Center else Alignment.TopCenter,
     ) {
         val rootMaxHeight = maxHeight
         val isLandscape = maxWidth > rootMaxHeight && maxWidth >= 560.dp
+        val desktopSpec = remember(maxWidth, rootMaxHeight) {
+            computeDesktopPlayerLayoutSpec(maxWidth.value, rootMaxHeight.value)
+        }
 
         if (isLandscape) {
             Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    .then(
+                        if (isDesktop) {
+                            Modifier
+                                .widthIn(max = desktopSpec.maxContentWidthDp.dp)
+                                .heightIn(max = desktopSpec.maxDeckHeightDp.dp)
+                                .fillMaxSize()
+                                .padding(
+                                    horizontal = desktopSpec.outerHorizontalPaddingDp.dp,
+                                    vertical = desktopSpec.outerVerticalPaddingDp.dp,
+                                )
+                        } else {
+                            Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        },
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(if (isDesktop) desktopSpec.columnGapDp.dp else 12.dp),
             ) {
                 CompactCdAcrylicLidBay(
                     skin = skin,
@@ -194,15 +220,15 @@ internal fun CompactDeckLayout(
                     onToggleFlip = { showCase = !showCase },
                     onOpenLyrics = onOpenLyrics,
                     modifier = Modifier
-                        .weight(0.46f)
+                        .weight(0.48f)
                         .fillMaxHeight(),
                 )
 
                 Column(
                     modifier = Modifier
-                        .weight(0.54f)
+                        .weight(0.52f)
                         .fillMaxHeight(),
-                    verticalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = if (isDesktop) Arrangement.spacedBy(12.dp) else Arrangement.SpaceBetween,
                 ) {
                     DeckHeaderBar(
                         skin = skin,
@@ -212,6 +238,7 @@ internal fun CompactDeckLayout(
                         onToggleLike = onToggleLike,
                         onAppearanceTap = onOpenAppearance,
                         onMenuTap = onOpenMenu,
+                        onCollapse = onCollapse,
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -222,6 +249,89 @@ internal fun CompactDeckLayout(
                         NextStatusBar(skin, fonts, nextLabel, onOpenQueue, onOpenLyrics, Modifier.weight(1f))
                     }
                     DeckPositionScrubberRule(skin, position, durationMs, !controlsLocked, onSeekFraction)
+                    if (isDesktop) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = "COMPACT DISC  \u00B7  STEREO",
+                                    style = fonts.monoChip(
+                                        size = 9.5.sp,
+                                        color = skin.statusMutedInk.toComposeColor(),
+                                        letterSpacing = 0.8.sp,
+                                    ),
+                                    maxLines = 1,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 4.dp)
+                                        .width(126.dp)
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(1.5.dp))
+                                        .background(skin.colors.accent.toComposeColor()),
+                                )
+                            }
+                            SevenSegTimer(
+                                skin = skin,
+                                fonts = fonts,
+                                position = position,
+                                durationMs = durationMs,
+                                initialShowRemaining = !showTotalDuration,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(skin.colors.bayBg.toComposeColor().copy(alpha = 0.22f))
+                                .border(1.dp, Color.Black.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                TwinVuMeters(
+                                    skin = skin,
+                                    fonts = fonts,
+                                    leftLevel = { motion.leftLevel },
+                                    rightLevel = { motion.rightLevel },
+                                )
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = song.title.ifBlank { "Untitled Track" },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = fonts.uiBody(
+                                            size = 15.sp,
+                                            weight = FontWeight.Bold,
+                                            color = skin.statusPrimaryInk.toComposeColor(),
+                                        ),
+                                    )
+                                    Text(
+                                        text = song.artist.ifBlank { "Unknown Artist" },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = fonts.uiBody(
+                                            size = 12.sp,
+                                            weight = FontWeight.Medium,
+                                            color = skin.statusMutedInk.toComposeColor(),
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
                     CompactControlDeckRow(
                         skin = skin,
                         fonts = fonts,
@@ -241,17 +351,25 @@ internal fun CompactDeckLayout(
                         onSeek = onSeek,
                         onEject = onOpenQueue,
                         onScanningChanged = { isScanning = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
+                        modifier = if (isDesktop) {
+                            Modifier
+                                .fillMaxWidth()
+                                .height(desktopSpec.compactDeckControlHeightDp.dp)
+                        } else {
+                            Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        },
                     )
-                    SevenSegTimer(
-                        skin = skin,
-                        fonts = fonts,
-                        position = position,
-                        durationMs = durationMs,
-                        initialShowRemaining = !showTotalDuration,
-                    )
+                    if (!isDesktop) {
+                        SevenSegTimer(
+                            skin = skin,
+                            fonts = fonts,
+                            position = position,
+                            durationMs = durationMs,
+                            initialShowRemaining = !showTotalDuration,
+                        )
+                    }
                 }
             }
         } else {
@@ -270,6 +388,7 @@ internal fun CompactDeckLayout(
                     onToggleLike = onToggleLike,
                     onAppearanceTap = onOpenAppearance,
                     onMenuTap = onOpenMenu,
+                    onCollapse = onCollapse,
                 )
 
                 Row(
@@ -515,11 +634,18 @@ private fun CompactOpticalCdDisc(
     val resolvedArt = artworkUrl?.takeIf { it.isNotBlank() } ?: song.thumbnailUrl
     val durationText = remember(durationMs) { formatDeckDuration(durationMs) }
 
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        BoxWithConstraints(
-            modifier = Modifier
+    val isDesktop = LocalIsDesktopLayout.current
+    BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
+        val discSize = minOf(maxWidth, maxHeight)
+        val discBoxModifier = if (isDesktop) {
+            Modifier.size(discSize)
+        } else {
+            Modifier
                 .fillMaxSize()
-                .aspectRatio(1f, matchHeightConstraintsFirst = true),
+                .aspectRatio(1f, matchHeightConstraintsFirst = true)
+        }
+        BoxWithConstraints(
+            modifier = discBoxModifier,
             contentAlignment = Alignment.Center,
         ) {
             // Optional circular album art label tinted subtly inside CD center-outer ring

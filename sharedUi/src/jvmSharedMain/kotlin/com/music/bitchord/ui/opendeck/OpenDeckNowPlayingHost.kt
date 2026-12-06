@@ -34,6 +34,7 @@ import com.music.bitchord.data.appearance.DeckSkin
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.PlaybackPosition
+import com.music.bitchord.ui.components.LocalIsDesktopLayout
 import com.music.bitchord.ui.theme.stableStatusBarInsets
 
 /**
@@ -80,6 +81,8 @@ internal fun OpenDeckNowPlayingHost(
     onRequestCollapse: (() -> Unit)? = null,
 ) {
     val pageBg = skin.colors.pageBg.toComposeColor()
+    val isDesktop = LocalIsDesktopLayout.current
+    val desktopCollapse = if (isDesktop) onRequestCollapse else null
 
     Box(
         modifier = modifier
@@ -92,8 +95,12 @@ internal fun OpenDeckNowPlayingHost(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color(0xEE101012))
-                    .windowInsetsPadding(WindowInsets.safeDrawing.union(stableStatusBarInsets()))
-                    .navigationBarsPadding(),
+                    .then(
+                        if (isDesktop) Modifier.padding(horizontal = 24.dp, vertical = 14.dp)
+                        else Modifier
+                            .windowInsetsPadding(WindowInsets.safeDrawing.union(stableStatusBarInsets()))
+                            .navigationBarsPadding(),
+                    ),
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     Row(
@@ -161,6 +168,7 @@ internal fun OpenDeckNowPlayingHost(
                     onOpenOutput = onOpenOutput,
                     onOpenMenu = onOpenMenu,
                     onOpenAppearance = onOpenAppearance,
+                    onCollapse = desktopCollapse,
                 )
 
                 DeckLayoutId.SOUND_MAN_III -> SoundManLayout(
@@ -191,6 +199,7 @@ internal fun OpenDeckNowPlayingHost(
                     onOpenOutput = onOpenOutput,
                     onOpenMenu = onOpenMenu,
                     onOpenAppearance = onOpenAppearance,
+                    onCollapse = desktopCollapse,
                 )
 
                 DeckLayoutId.COMPACT_DECK -> CompactDeckLayout(
@@ -221,6 +230,7 @@ internal fun OpenDeckNowPlayingHost(
                     onOpenOutput = onOpenOutput,
                     onOpenMenu = onOpenMenu,
                     onOpenAppearance = onOpenAppearance,
+                    onCollapse = desktopCollapse,
                 )
 
                 DeckLayoutId.VINYL_DECK -> VinylDeckLayout(
@@ -251,6 +261,7 @@ internal fun OpenDeckNowPlayingHost(
                     onOpenOutput = onOpenOutput,
                     onOpenMenu = onOpenMenu,
                     onOpenAppearance = onOpenAppearance,
+                    onCollapse = desktopCollapse,
                 )
 
                 DeckLayoutId.FLOPPY_DECK -> FloppyDeckLayout(
@@ -281,6 +292,7 @@ internal fun OpenDeckNowPlayingHost(
                     onOpenOutput = onOpenOutput,
                     onOpenMenu = onOpenMenu,
                     onOpenAppearance = onOpenAppearance,
+                    onCollapse = desktopCollapse,
                 )
 
                 DeckLayoutId.REEL_DECK -> ReelDeckLayout(
@@ -311,6 +323,7 @@ internal fun OpenDeckNowPlayingHost(
                     onOpenOutput = onOpenOutput,
                     onOpenMenu = onOpenMenu,
                     onOpenAppearance = onOpenAppearance,
+                    onCollapse = desktopCollapse,
                 )
 
                 DeckLayoutId.BOOM_BOX -> BoomBoxLayout(
@@ -341,6 +354,7 @@ internal fun OpenDeckNowPlayingHost(
                     onOpenOutput = onOpenOutput,
                     onOpenMenu = onOpenMenu,
                     onOpenAppearance = onOpenAppearance,
+                    onCollapse = desktopCollapse,
                 )
 
                 DeckLayoutId.HIFI_RACK -> HiFiRackLayout(
@@ -371,6 +385,7 @@ internal fun OpenDeckNowPlayingHost(
                     onOpenOutput = onOpenOutput,
                     onOpenMenu = onOpenMenu,
                     onOpenAppearance = onOpenAppearance,
+                    onCollapse = desktopCollapse,
                 )
 
                 DeckLayoutId.DECK_SHELL -> DeckShellLayout(
@@ -401,9 +416,10 @@ internal fun OpenDeckNowPlayingHost(
                     onOpenOutput = onOpenOutput,
                     onOpenMenu = onOpenMenu,
                     onOpenAppearance = onOpenAppearance,
+                    onCollapse = desktopCollapse,
                 )
             }
-            if (onRequestCollapse != null) {
+            if (!isDesktop && onRequestCollapse != null) {
                 IconButton(
                     onClick = onRequestCollapse,
                     modifier = Modifier
