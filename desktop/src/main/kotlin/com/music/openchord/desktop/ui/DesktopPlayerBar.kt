@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
@@ -84,6 +85,8 @@ fun DesktopPlayerBar(
     onToggleDownload: () -> Unit = {},
     minimalPlayerMode: Boolean = false,
     onToggleMinimalMode: () -> Unit = {},
+    floatingLyricsEnabled: Boolean = false,
+    onToggleFloatingLyrics: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val artShape = coverCornerShape(8.dp)
@@ -402,6 +405,22 @@ fun DesktopPlayerBar(
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
+                        }
+
+                        IconButton(
+                            onClick = onToggleFloatingLyrics,
+                            modifier = Modifier.size(actionButtonSize),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PictureInPictureAlt,
+                                contentDescription = if (floatingLyricsEnabled) "Disable Floating Lyrics" else "Enable Floating Lyrics",
+                                tint = if (floatingLyricsEnabled) {
+                                    MaterialTheme.colorScheme.secondary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
 
                         IconButton(

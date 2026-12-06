@@ -50,6 +50,7 @@ import com.music.openchord.desktop.platform.DesktopPlayerHost
 import com.music.openchord.desktop.platform.DesktopSettingsStore
 import com.music.openchord.desktop.platform.DesktopStreamHooks
 import com.music.openchord.desktop.platform.DesktopThemeMode
+import com.music.openchord.desktop.ui.DesktopFloatingLyricsWindow
 import com.music.openchord.desktop.ui.DesktopShell
 import com.sun.jna.Library
 import com.sun.jna.Native
@@ -357,5 +358,15 @@ fun main() {
                 )
             }
         }
+
+        DesktopFloatingLyricsWindow(
+            viewModel = viewModel,
+            mainWindowVisible = windowVisible,
+            mainWindowMinimized = windowState.isMinimized,
+            onRestoreMainWindow = {
+                windowVisible = true
+                windowState.isMinimized = false
+            },
+        )
     }
 }

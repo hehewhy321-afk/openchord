@@ -58,6 +58,7 @@ import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
@@ -345,6 +346,7 @@ fun DesktopShell(
 
     val themeMode by viewModel.settings.themeMode.collectAsStateWithLifecycle()
     val minimalPlayerMode by viewModel.settings.minimalPlayerMode.collectAsStateWithLifecycle()
+    val floatingLyricsEnabled by viewModel.settings.floatingLyricsEnabled.collectAsStateWithLifecycle()
     val borderEffect by viewModel.settings.borderEffect.collectAsStateWithLifecycle()
     val borderEffectThicknessDp by viewModel.settings.borderEffectThicknessDp.collectAsStateWithLifecycle()
     val borderEffectIntensity by viewModel.settings.borderEffectIntensity.collectAsStateWithLifecycle()
@@ -1167,6 +1169,10 @@ fun DesktopShell(
                                 onToggleMinimalMode = {
                                     viewModel.settings.setMinimalPlayerMode(!minimalPlayerMode)
                                 },
+                                floatingLyricsEnabled = floatingLyricsEnabled,
+                                onToggleFloatingLyrics = {
+                                    viewModel.settings.setFloatingLyricsEnabled(!floatingLyricsEnabled)
+                                },
                             )
                         }
                     }
@@ -1301,6 +1307,11 @@ fun DesktopShell(
                         canDownload = !isDeviceLocal,
                         canSwitchAudioVideo = viewModel.canSwitchAudioVideo(playingSong),
                         videoModeEnabled = videoModeEnabled,
+                        floatingLyricsEnabled = floatingLyricsEnabled,
+                        onToggleFloatingLyrics = {
+                            viewModel.settings.setFloatingLyricsEnabled(!floatingLyricsEnabled)
+                            playerMenuOpen = false
+                        },
                         onSwitchAudioVideo = {
                             playerMenuOpen = false
                             viewModel.toggleAudioVideoVersion(playingSong)
@@ -2364,6 +2375,8 @@ private fun DesktopNowPlayingMenuDialog(
     canDownload: Boolean,
     canSwitchAudioVideo: Boolean,
     videoModeEnabled: Boolean,
+    floatingLyricsEnabled: Boolean,
+    onToggleFloatingLyrics: () -> Unit,
     onSwitchAudioVideo: () -> Unit,
     onToggleVideoMode: () -> Unit,
     onDownload: () -> Unit,
@@ -2416,6 +2429,11 @@ private fun DesktopNowPlayingMenuDialog(
                     )
                 }
                 MenuDialogRow("Appearance & Skins", Icons.Rounded.Palette, onOpenAppearance)
+                MenuDialogRow(
+                    label = if (floatingLyricsEnabled) "Floating Lyrics: On" else "Floating Lyrics: Off",
+                    icon = Icons.Rounded.PictureInPictureAlt,
+                    onClick = onToggleFloatingLyrics,
+                )
                 MenuDialogRow("Lyrics Timing Offset", Icons.AutoMirrored.Rounded.PlaylistAdd, onOpenLyricsOffset)
                 MenuDialogRow("Go to Artist", Icons.Rounded.AccountCircle, onOpenArtist)
                 if (onOpenAlbum != null) {

@@ -1500,4 +1500,17 @@
     <string name="replay_year_unmute">Unmute the story</string>
     <string name="player_appearance_settings" translatable="false">Now Playing deck</string>
     <string name="player_appearance_settings_subtitle" translatable="false">Switch between OpenChord Classic and OpenDeck hardware players, themes, and colors</string>
+    <string name="floating_lyrics_title" translatable="false">Floating lyrics</string>
+    <string name="floating_lyrics_subtitle" translatable="false">Show a draggable synced lyrics pill over other apps</string>
+    <string name="floating_lyrics_permission" translatable="false">Allow OpenChord to display over other apps to show floating lyrics</string>
+    <string name="floating_lyrics_permission_needed" translatable="false">Overlay permission needed — tap to grant</string>
+    <string name="floating_lyrics_auto_minimize" translatable="false">Auto-show on minimize</string>
+    <string name="floating_lyrics_auto_minimize_subtitle" translatable="false">Appear automatically when leaving OpenChord</string>
+    <string name="floating_lyrics_lock" translatable="false">Lock position</string>
+    <string name="floating_lyrics_lock_subtitle" translatable="false">Keep the floating pill pinned in place</string>
+    <string name="floating_lyrics_show_thumbnail" translatable="false">Show album thumbnail</string>
+    <string name="floating_lyrics_show_controls" translatable="false">Show quick controls</string>
+    <string name="floating_lyrics_close" translatable="false">Close</string>
+    <string name="floating_lyrics_never" translatable="false">Don\'t show again</string>
+    <string name="floating_lyrics_turned_off" translatable="false">Floating lyrics turned off</string>
 </resources>

@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
@@ -100,6 +101,7 @@ import com.music.bitchord.playback.EqualizerPreset
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.player.LyricsWordAnimationEffects
+import com.music.bitchord.ui.player.FloatingLyricsPreferences
 import com.music.bitchord.ui.player.MAX_LYRICS_OFFSET_MS
 import com.music.bitchord.ui.player.MIN_LYRICS_OFFSET_MS
 import com.music.openchord.desktop.DesktopAppInfo
@@ -117,6 +119,7 @@ import com.music.openchord.desktop.platform.DesktopUpdateInfo
 import java.nio.file.Path
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -1157,6 +1160,15 @@ private fun LyricsAndVisualsSection(
     val translationLanguage by settings.translationLanguage.collectAsStateWithLifecycle()
     val animatedCanvas by settings.animatedCanvas.collectAsStateWithLifecycle()
     val spotifyCanvasAutoHide by settings.spotifyCanvasAutoHide.collectAsStateWithLifecycle()
+    val floatingLyricsEnabled by settings.floatingLyricsEnabled.collectAsStateWithLifecycle()
+    val floatingLyricsAutoOnMinimize by settings.floatingLyricsAutoOnMinimize.collectAsStateWithLifecycle()
+    val floatingLyricsLocked by settings.floatingLyricsLocked.collectAsStateWithLifecycle()
+    val floatingLyricsFontSize by settings.floatingLyricsFontSize.collectAsStateWithLifecycle()
+    val floatingLyricsOpacity by settings.floatingLyricsOpacity.collectAsStateWithLifecycle()
+    val floatingLyricsWidthScale by settings.floatingLyricsWidthScale.collectAsStateWithLifecycle()
+    val floatingLyricsCornerDp by settings.floatingLyricsCornerDp.collectAsStateWithLifecycle()
+    val floatingLyricsShowThumbnail by settings.floatingLyricsShowThumbnail.collectAsStateWithLifecycle()
+    val floatingLyricsShowControls by settings.floatingLyricsShowControls.collectAsStateWithLifecycle()
 
     var langInput by remember(translationLanguage) { mutableStateOf(translationLanguage) }
 
@@ -1266,6 +1278,71 @@ private fun LyricsAndVisualsSection(
             subtitle = "Fade lower player chrome after motion artwork settles",
             checked = spotifyCanvasAutoHide,
             onCheckedChange = settings::setSpotifyCanvasAutoHide,
+        )
+    }
+
+    SettingsSectionCard(
+        icon = Icons.Rounded.PictureInPictureAlt,
+        title = "Floating Lyrics",
+        subtitle = "Mochy-style always-on-top synced lyrics pill when minimized or playing",
+    ) {
+        SettingsSwitchRow(
+            title = "Enable Floating Lyrics",
+            subtitle = "Show a floating synced lyrics pill over other desktop windows",
+            checked = floatingLyricsEnabled,
+            onCheckedChange = settings::setFloatingLyricsEnabled,
+        )
+        SettingsSwitchRow(
+            title = "Auto-Show on Minimize",
+            subtitle = "Show automatically when minimized or hidden to the system tray",
+            checked = floatingLyricsAutoOnMinimize,
+            onCheckedChange = settings::setFloatingLyricsAutoOnMinimize,
+        )
+        SettingsSwitchRow(
+            title = "Lock Position",
+            subtitle = "Pin the floating lyrics pill in place and disable dragging",
+            checked = floatingLyricsLocked,
+            onCheckedChange = settings::setFloatingLyricsLocked,
+        )
+        SettingsSwitchRow(
+            title = "Show Album Thumbnail",
+            subtitle = "Display the circular artwork disc and progress ring beside the bubble",
+            checked = floatingLyricsShowThumbnail,
+            onCheckedChange = settings::setFloatingLyricsShowThumbnail,
+        )
+        SettingsSwitchRow(
+            title = "Show Quick Controls",
+            subtitle = "Reveal transport, lock, restore, and close actions on tap or hover",
+            checked = floatingLyricsShowControls,
+            onCheckedChange = settings::setFloatingLyricsShowControls,
+        )
+        SettingsSliderRow(
+            label = "Font Size",
+            valueText = "${floatingLyricsFontSize.roundToInt()} sp",
+            value = floatingLyricsFontSize,
+            valueRange = FloatingLyricsPreferences.MIN_FONT_SIZE_SP..FloatingLyricsPreferences.MAX_FONT_SIZE_SP,
+            onValueChange = settings::setFloatingLyricsFontSize,
+        )
+        SettingsSliderRow(
+            label = "Bubble Opacity",
+            valueText = "${(floatingLyricsOpacity * 100f).roundToInt()}%",
+            value = floatingLyricsOpacity,
+            valueRange = FloatingLyricsPreferences.MIN_OPACITY..FloatingLyricsPreferences.MAX_OPACITY,
+            onValueChange = settings::setFloatingLyricsOpacity,
+        )
+        SettingsSliderRow(
+            label = "Bubble Width",
+            valueText = "${(floatingLyricsWidthScale * 100f).roundToInt()}%",
+            value = floatingLyricsWidthScale,
+            valueRange = FloatingLyricsPreferences.MIN_WIDTH_SCALE..FloatingLyricsPreferences.MAX_WIDTH_SCALE,
+            onValueChange = settings::setFloatingLyricsWidthScale,
+        )
+        SettingsSliderRow(
+            label = "Corner Radius",
+            valueText = "${floatingLyricsCornerDp} dp",
+            value = floatingLyricsCornerDp.toFloat(),
+            valueRange = FloatingLyricsPreferences.MIN_CORNER_DP.toFloat()..FloatingLyricsPreferences.MAX_CORNER_DP.toFloat(),
+            onValueChange = { settings.setFloatingLyricsCornerDp(it.roundToInt()) },
         )
     }
 }

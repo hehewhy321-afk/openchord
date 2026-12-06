@@ -636,7 +636,10 @@ private fun BitChordApp(
     // Top Picks turns over each hour; coming back to the app after a
     // turn-over is an open too.
     LaunchedEffect(appForeground) {
-        if (appForeground) viewModel.refreshTopPicksIfStale()
+        if (appForeground) {
+            viewModel.refreshTopPicksIfStale()
+            com.music.bitchord.floating.FloatingLyricsPermission.onHostResumed(context)
+        }
     }
     // Where the two ends of opening and closing the player meet: the mini
     // player's cover reports itself here, the sheet its offset, and the player
@@ -4981,6 +4984,22 @@ private fun BitChordApp(
                 } else {
                     null
                 },
+                onToggleFloatingLyrics = if (fromPlayer && !fromQueue) {
+                    {
+                        val currentOn = AppSettings.floatingLyricsEnabled.value &&
+                            com.music.bitchord.floating.FloatingLyricsPermission.canDrawOverlays(context)
+                        com.music.bitchord.floating.FloatingLyricsPermission.setEnabledWithPermissionCheck(
+                            context,
+                            !currentOn,
+                        )
+                        songActions = null
+                    }
+                } else {
+                    null
+                },
+                floatingLyricsEnabled = fromPlayer && !fromQueue &&
+                    AppSettings.floatingLyricsEnabled.collectAsStateWithLifecycle().value &&
+                    com.music.bitchord.floating.FloatingLyricsPermission.canDrawOverlays(context),
                 // The popup lives in the player, so the menu only has to close
                 // and ask for it; it lays the next transition out on its own.
                 onAutomixOverview = if (fromPlayer && !fromQueue && automixOn) {

@@ -42,6 +42,19 @@ import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.FormatSize
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Opacity
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.RoundedCorner
+import androidx.compose.material.icons.rounded.WidthNormal
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.music.bitchord.floating.FloatingLyricsPermission
+import com.music.bitchord.ui.player.FloatingLyricsPreferences
 import androidx.compose.material.icons.rounded.BlurOff
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Brightness4
@@ -282,6 +295,27 @@ fun SettingsScreen(
     val hideLyricsPreview by AppSettings.hideLyricsPreview.collectAsStateWithLifecycle()
     val lyricsSources by AppSettings.lyricsSources.collectAsStateWithLifecycle()
     val translationLanguage by AppSettings.translationLanguage.collectAsStateWithLifecycle()
+    val floatingLyricsEnabled by AppSettings.floatingLyricsEnabled.collectAsStateWithLifecycle()
+    val floatingLyricsAutoOnMinimize by AppSettings.floatingLyricsAutoOnMinimize.collectAsStateWithLifecycle()
+    val floatingLyricsLocked by AppSettings.floatingLyricsLocked.collectAsStateWithLifecycle()
+    val floatingLyricsFontSize by AppSettings.floatingLyricsFontSize.collectAsStateWithLifecycle()
+    val floatingLyricsOpacity by AppSettings.floatingLyricsOpacity.collectAsStateWithLifecycle()
+    val floatingLyricsWidthScale by AppSettings.floatingLyricsWidthScale.collectAsStateWithLifecycle()
+    val floatingLyricsCornerDp by AppSettings.floatingLyricsCornerDp.collectAsStateWithLifecycle()
+    val floatingLyricsShowThumbnail by AppSettings.floatingLyricsShowThumbnail.collectAsStateWithLifecycle()
+    val floatingLyricsShowControls by AppSettings.floatingLyricsShowControls.collectAsStateWithLifecycle()
+    var hasOverlayPermission by remember { mutableStateOf(FloatingLyricsPermission.canDrawOverlays(context)) }
+    val settingsLifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(settingsLifecycle, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                FloatingLyricsPermission.onHostResumed(context)
+                hasOverlayPermission = FloatingLyricsPermission.canDrawOverlays(context)
+            }
+        }
+        settingsLifecycle.addObserver(observer)
+        onDispose { settingsLifecycle.removeObserver(observer) }
+    }
     val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
     val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
     val sessionId by AppSettings.audioSessionId.collectAsStateWithLifecycle()
@@ -1535,6 +1569,128 @@ fun SettingsScreen(
                         },
                         trailing = { Chevron() },
                         onClick = onTranslationLanguage,
+                    )
+                }
+            }
+        }
+
+        if (shows(SettingsCategory.APPEARANCE)) SearchableSettingsGroup(
+            search,
+            header = stringResource(R.string.floating_lyrics_title),
+        ) {
+            val floatingTitle = stringResource(R.string.floating_lyrics_title)
+            val floatingEffective = floatingLyricsEnabled && hasOverlayPermission
+            val toggleFloating: (Boolean) -> Unit = { want ->
+                FloatingLyricsPermission.setEnabledWithPermissionCheck(context, want)
+                hasOverlayPermission = FloatingLyricsPermission.canDrawOverlays(context)
+            }
+            row(floatingTitle, "floating", "lyrics", "overlay", "pill", "bubble", "minimize") {
+                SettingsRow(
+                    icon = Icons.Rounded.PictureInPictureAlt,
+                    title = floatingTitle,
+                    subtitle = if (floatingLyricsEnabled && !hasOverlayPermission) {
+                        stringResource(R.string.floating_lyrics_permission_needed)
+                    } else {
+                        stringResource(R.string.floating_lyrics_subtitle)
+                    },
+                    trailing = {
+                        IosSwitch(
+                            checked = floatingEffective,
+                            onCheckedChange = toggleFloating,
+                        )
+                    },
+                    onClick = { toggleFloating(!floatingEffective) },
+                )
+            }
+            if (floatingEffective) {
+                val autoMinimizeTitle = stringResource(R.string.floating_lyrics_auto_minimize)
+                row(autoMinimizeTitle, "floating", "minimize", "background", "auto") {
+                    SettingsRow(
+                        icon = Icons.Rounded.Lyrics,
+                        title = autoMinimizeTitle,
+                        subtitle = stringResource(R.string.floating_lyrics_auto_minimize_subtitle),
+                        trailing = {
+                            IosSwitch(
+                                checked = floatingLyricsAutoOnMinimize,
+                                onCheckedChange = AppSettings::setFloatingLyricsAutoOnMinimize,
+                            )
+                        },
+                        onClick = { AppSettings.setFloatingLyricsAutoOnMinimize(!floatingLyricsAutoOnMinimize) },
+                    )
+                }
+                val lockTitle = stringResource(R.string.floating_lyrics_lock)
+                row(lockTitle, "floating", "lock", "pin", "drag") {
+                    SettingsRow(
+                        icon = Icons.Rounded.Lock,
+                        title = lockTitle,
+                        subtitle = stringResource(R.string.floating_lyrics_lock_subtitle),
+                        trailing = {
+                            IosSwitch(
+                                checked = floatingLyricsLocked,
+                                onCheckedChange = AppSettings::setFloatingLyricsLocked,
+                            )
+                        },
+                        onClick = { AppSettings.setFloatingLyricsLocked(!floatingLyricsLocked) },
+                    )
+                }
+                val thumbTitle = stringResource(R.string.floating_lyrics_show_thumbnail)
+                row(thumbTitle, "floating", "thumbnail", "cover", "art") {
+                    SettingsSubRow(
+                        title = thumbTitle,
+                        checked = floatingLyricsShowThumbnail,
+                        onCheckedChange = AppSettings::setFloatingLyricsShowThumbnail,
+                    )
+                }
+                val controlsTitle = stringResource(R.string.floating_lyrics_show_controls)
+                row(controlsTitle, "floating", "controls", "buttons") {
+                    SettingsSubRow(
+                        title = controlsTitle,
+                        checked = floatingLyricsShowControls,
+                        onCheckedChange = AppSettings::setFloatingLyricsShowControls,
+                    )
+                }
+                row("Floating lyric size", "floating", "font", "size") {
+                    SliderRow(
+                        icon = Icons.Rounded.FormatSize,
+                        title = "Font size",
+                        value = "${floatingLyricsFontSize.roundToInt()} sp",
+                        sliderValue = floatingLyricsFontSize,
+                        onSliderValue = AppSettings::setFloatingLyricsFontSize,
+                        valueRange = FloatingLyricsPreferences.MIN_FONT_SIZE_SP..FloatingLyricsPreferences.MAX_FONT_SIZE_SP,
+                        steps = 8,
+                    )
+                }
+                row("Floating opacity", "floating", "opacity", "alpha", "transparency") {
+                    SliderRow(
+                        icon = Icons.Rounded.Opacity,
+                        title = "Opacity",
+                        value = "${(floatingLyricsOpacity * 100f).roundToInt()}%",
+                        sliderValue = floatingLyricsOpacity,
+                        onSliderValue = AppSettings::setFloatingLyricsOpacity,
+                        valueRange = FloatingLyricsPreferences.MIN_OPACITY..FloatingLyricsPreferences.MAX_OPACITY,
+                        steps = 10,
+                    )
+                }
+                row("Floating width", "floating", "width", "scale", "size") {
+                    SliderRow(
+                        icon = Icons.Rounded.WidthNormal,
+                        title = "Bubble width",
+                        value = "${(floatingLyricsWidthScale * 100f).roundToInt()}%",
+                        sliderValue = floatingLyricsWidthScale,
+                        onSliderValue = AppSettings::setFloatingLyricsWidthScale,
+                        valueRange = FloatingLyricsPreferences.MIN_WIDTH_SCALE..FloatingLyricsPreferences.MAX_WIDTH_SCALE,
+                        steps = 10,
+                    )
+                }
+                row("Floating corner radius", "floating", "corner", "shape", "pill") {
+                    SliderRow(
+                        icon = Icons.Rounded.RoundedCorner,
+                        title = "Corner radius",
+                        value = "${floatingLyricsCornerDp} dp",
+                        sliderValue = floatingLyricsCornerDp.toFloat(),
+                        onSliderValue = { AppSettings.setFloatingLyricsCornerDp(it.roundToInt()) },
+                        valueRange = FloatingLyricsPreferences.MIN_CORNER_DP.toFloat()..FloatingLyricsPreferences.MAX_CORNER_DP.toFloat(),
+                        steps = 17,
                     )
                 }
             }
