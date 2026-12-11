@@ -23,6 +23,7 @@ import com.music.bitchord.data.appearance.IpodTheme
 import com.music.bitchord.data.appearance.IpodWheelColor
 import com.music.bitchord.data.appearance.LyricsMotionStyle
 import com.music.bitchord.data.appearance.PlayerAppearanceLayout
+import com.music.bitchord.data.appearance.PlayerSliderStyle
 import com.music.bitchord.data.appearance.PlaylistStyle
 import com.music.bitchord.data.appearance.SongSwipeAction
 import com.music.bitchord.data.scrobbling.ScrobbleRetry
@@ -737,6 +738,9 @@ object AppSettings {
     /** Album / playlist detail header style. */
     val playlistStyle = MutableStateFlow(PlaylistStyle.CLASSIC)
 
+    /** Progress bar / seek scrubber visual style. */
+    val playerSliderStyle = MutableStateFlow(PlayerSliderStyle.CLASSIC)
+
     /** Home feed top-section style. */
     val homeStyle = MutableStateFlow(HomeStyle.LISTEN_NOW)
 
@@ -1332,6 +1336,7 @@ object AppSettings {
             prefs.getFloat(KEY_COVER_CORNER_RADIUS_DP, CustomizationDefaults.COVER_CORNER_RADIUS_DP),
         )
         playlistStyle.value = PlaylistStyle.fromWireName(prefs.getString(KEY_PLAYLIST_STYLE, null))
+        playerSliderStyle.value = PlayerSliderStyle.fromWireName(prefs.getString(KEY_PLAYER_SLIDER_STYLE, null))
         homeStyle.value = HomeStyle.fromWireName(prefs.getString(KEY_HOME_STYLE, null))
         blurStrengthDp.value = CustomizationDefaults.clampBlurStrength(
             prefs.getFloat(KEY_BLUR_STRENGTH_DP, CustomizationDefaults.BLUR_STRENGTH_DP),
@@ -2275,6 +2280,13 @@ object AppSettings {
         }
     }
 
+    fun setPlayerSliderStyle(value: PlayerSliderStyle) {
+        playerSliderStyle.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putString(KEY_PLAYER_SLIDER_STYLE, value.wireName).apply()
+        }
+    }
+
     fun setHomeStyle(value: HomeStyle) {
         homeStyle.value = value
         if (::prefs.isInitialized) {
@@ -3081,6 +3093,7 @@ object AppSettings {
     private const val KEY_CUSTOM_FONT_NAME = "custom_font_name"
     private const val KEY_COVER_CORNER_RADIUS_DP = "cover_corner_radius_dp"
     private const val KEY_PLAYLIST_STYLE = "playlist_style"
+    private const val KEY_PLAYER_SLIDER_STYLE = "player_slider_style"
     private const val KEY_HOME_STYLE = "home_style"
     private const val KEY_BLUR_STRENGTH_DP = "blur_strength_dp"
     private const val KEY_BLUR_QUALITY = "blur_quality"

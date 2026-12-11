@@ -990,6 +990,7 @@ private fun DesktopBedsideClockContent(
                             ink = ink,
                             accentColor = ink,
                             inactiveTrackColor = ink.copy(alpha = 0.20f),
+                            isPlaying = params.isPlaying,
                         )
                         ModernTransportStrip(
                             params = params,
@@ -1140,6 +1141,7 @@ private fun DesktopBedsideTilesContent(
                     ink = ink,
                     accentColor = ink,
                     inactiveTrackColor = ink.copy(alpha = 0.18f),
+                    isPlaying = params.isPlaying,
                 )
                 ModernTransportStrip(
                     params = params,

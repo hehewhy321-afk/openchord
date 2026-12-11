@@ -11,6 +11,7 @@ import com.music.bitchord.data.appearance.BlurQuality
 import com.music.bitchord.data.appearance.CustomizationDefaults
 import com.music.bitchord.data.appearance.HomeStyle
 import com.music.bitchord.data.appearance.LyricsWordAnimation
+import com.music.bitchord.data.appearance.PlayerSliderStyle
 import com.music.bitchord.data.appearance.PlaylistStyle
 
 /**
@@ -24,6 +25,7 @@ val LocalElementBlurEnabled = compositionLocalOf { true }
 val LocalAnimationSpeed = compositionLocalOf { CustomizationDefaults.ANIMATION_SPEED }
 val LocalHomeStyle = compositionLocalOf { HomeStyle.LISTEN_NOW }
 val LocalPlaylistStyle = compositionLocalOf { PlaylistStyle.CLASSIC }
+val LocalPlayerSliderStyle = compositionLocalOf { PlayerSliderStyle.CLASSIC }
 val LocalLyricsWordAnimation = compositionLocalOf { LyricsWordAnimation.DEFAULT }
 val LocalMinimalPlayerMode = compositionLocalOf { false }
 

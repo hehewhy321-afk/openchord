@@ -1261,6 +1261,9 @@ fun SettingsScreen(
             row("Playlist & Album Style", "playlist style", "flow", "minimal", "classic", "header") {
                 PlaylistStyleCustomizationRow()
             }
+            row("Player Slider Style", "slider", "progress bar", "scrubber", "seekbar", "wavy", "equalizer", "neon", "vu", "dot matrix", "segmented", "dual ribbon") {
+                PlayerSliderStyleCustomizationRow()
+            }
             row("Cover Rounding", "corner", "radius", "rounding", "artwork", "squircle") {
                 CoverRoundingCustomizationRow()
             }

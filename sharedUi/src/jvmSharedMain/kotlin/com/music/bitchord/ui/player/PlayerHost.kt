@@ -18,6 +18,7 @@ import com.music.bitchord.data.appearance.IpodTheme
 import com.music.bitchord.data.appearance.IpodWheelColor
 import com.music.bitchord.data.appearance.LyricsMotionStyle
 import com.music.bitchord.data.appearance.PlayerAppearanceLayout
+import com.music.bitchord.data.appearance.PlayerSliderStyle
 import com.music.bitchord.data.appearance.PlaylistStyle
 import com.music.bitchord.data.appearance.SongSwipeAction
 import com.music.bitchord.data.canvas.CanvasArtwork
@@ -306,6 +307,7 @@ interface PlayerSettingsSource {
     val coverCornerRadiusDp: StateFlow<Float> get() = defaultCoverCornerRadiusDp
     val homeStyle: StateFlow<HomeStyle> get() = defaultHomeStyle
     val playlistStyle: StateFlow<PlaylistStyle> get() = defaultPlaylistStyle
+    val playerSliderStyle: StateFlow<PlayerSliderStyle> get() = defaultPlayerSliderStyle
     val blurStrengthDp: StateFlow<Float> get() = defaultBlurStrengthDp
     val blurQuality: StateFlow<BlurQuality> get() = defaultBlurQuality
     val elementBlur: StateFlow<Boolean> get() = defaultTrueState
@@ -384,6 +386,7 @@ interface PlayerSettingsSource {
     fun setLyricsMotionStyle(value: LyricsMotionStyle) = Unit
     fun setLyricsGlow(value: Boolean) = Unit
     fun setLyricsTinted(value: Boolean) = Unit
+    fun setPlayerSliderStyle(value: PlayerSliderStyle) = Unit
 }
 
 /** The player's name for the installed host's settings, read where AppSettings used to be. */
@@ -404,6 +407,7 @@ private val defaultLyricsLineSpacingScale: StateFlow<Float> = MutableStateFlow(C
 private val defaultCoverCornerRadiusDp: StateFlow<Float> = MutableStateFlow(CustomizationDefaults.COVER_CORNER_RADIUS_DP)
 private val defaultHomeStyle: StateFlow<HomeStyle> = MutableStateFlow(HomeStyle.LISTEN_NOW)
 private val defaultPlaylistStyle: StateFlow<PlaylistStyle> = MutableStateFlow(PlaylistStyle.CLASSIC)
+private val defaultPlayerSliderStyle: StateFlow<PlayerSliderStyle> = MutableStateFlow(PlayerSliderStyle.CLASSIC)
 private val defaultBlurStrengthDp: StateFlow<Float> = MutableStateFlow(CustomizationDefaults.BLUR_STRENGTH_DP)
 private val defaultBlurQuality: StateFlow<BlurQuality> = MutableStateFlow(BlurQuality.HIGH)
 private val defaultAnimationSpeed: StateFlow<Float> = MutableStateFlow(CustomizationDefaults.ANIMATION_SPEED)

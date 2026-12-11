@@ -32,8 +32,6 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,12 +50,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import com.music.bitchord.ui.icons.OpenChordLikeFilled
+import com.music.bitchord.ui.icons.OpenChordLikeOutlined
+import com.music.bitchord.ui.icons.rememberLikePopScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -131,11 +133,16 @@ internal fun DeckHeaderBar(
                 .semantics { heading() },
         )
         if (showLike) {
+            val likePop = rememberLikePopScale(liked)
             TactileRoundButton(
                 skin = skin,
-                icon = if (liked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                icon = if (liked) OpenChordLikeFilled else OpenChordLikeOutlined,
                 contentDescription = if (liked) "Remove from liked" else "Like song",
                 onClick = onToggleLike,
+                iconModifier = Modifier.graphicsLayer {
+                    scaleX = likePop
+                    scaleY = likePop
+                },
             )
         }
         TactileRoundButton(
@@ -161,6 +168,7 @@ internal fun TactileRoundButton(
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    iconModifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -207,7 +215,7 @@ internal fun TactileRoundButton(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = skin.accentIconInk.toComposeColor(),
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(20.dp).then(iconModifier),
             )
         }
     }

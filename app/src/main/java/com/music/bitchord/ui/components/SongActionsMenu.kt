@@ -1,10 +1,13 @@
 package com.music.bitchord.ui.components
 
 import com.music.bitchord.ui.icons.BrokenHeart
+import com.music.bitchord.ui.icons.OpenChordLikeFilled
+import com.music.bitchord.ui.icons.OpenChordLikeOutlined
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.components.trackArtSize
 import androidx.compose.ui.layout.ContentScale
 import com.music.bitchord.R
+import com.music.bitchord.data.appearance.PlayerSliderStyle
 
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -227,7 +230,7 @@ fun SongActionsMenu(
             IosMenuQuickActions {
                 if (canRate) {
                     IosMenuQuickAction(
-                        icon = if (liked) SfIcons.StarFill else SfIcons.Star,
+                        icon = if (liked) OpenChordLikeFilled else OpenChordLikeOutlined,
                         label = stringResource(R.string.like),
                         tint = if (liked) palette.accent else null,
                         onClick = onToggleLike,
@@ -807,6 +810,7 @@ private fun CustomSleepTimerPage(
             ThinSlider(
                 value = SleepTimer.fractionOf(minutes),
                 onValueChange = { minutes = SleepTimer.minutesAt(it) },
+                style = PlayerSliderStyle.CLASSIC,
                 idleHeight = 6.dp,
                 activeHeight = 10.dp,
                 activeColor = foreground.copy(alpha = 0.92f),

@@ -31,8 +31,8 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FileUpload
+import com.music.bitchord.ui.icons.OpenChordLikeFilled
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MusicNote
@@ -665,7 +665,7 @@ private fun LocalGroup.coverArt(): String? {
 }
 
 private fun LocalGroup.placeholderIcon(): ImageVector = when {
-    OfflinePlaylists.isLikedPage(browseId) -> Icons.Rounded.Favorite
+    OfflinePlaylists.isLikedPage(browseId) -> OpenChordLikeFilled
     LocalGroups.isDirectory(browseId) -> Icons.Rounded.Folder
     type == BrowseType.PLAYLIST -> Icons.AutoMirrored.Rounded.QueueMusic
     else -> Icons.Rounded.Album

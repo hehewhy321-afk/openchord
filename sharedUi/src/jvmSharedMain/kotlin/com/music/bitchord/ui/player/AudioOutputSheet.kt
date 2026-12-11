@@ -52,6 +52,7 @@ import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.music.bitchord.data.appearance.PlayerSliderStyle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.sharedui.resources.*
 import com.music.bitchord.ui.haptics.Haptic
@@ -477,6 +478,7 @@ private fun VolumeRow(routeKey: Any) {
                 system.set(it)
             },
             onValueChangeFinished = { dragging = false },
+            style = PlayerSliderStyle.CLASSIC,
             idleHeight = 6.dp,
             activeHeight = 10.dp,
             modifier = Modifier.weight(1f),

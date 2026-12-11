@@ -165,6 +165,9 @@ import com.music.bitchord.ui.LyricsProviderState
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.ui.icons.OpenChordLikeFilled
+import com.music.bitchord.ui.icons.OpenChordLikeOutlined
+import com.music.bitchord.ui.icons.rememberLikePopScale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.appearance.DeckColorContrast
 import com.music.bitchord.data.appearance.DeckColorMode
@@ -2365,6 +2368,7 @@ fun NowPlayingScreen(
                         PlayerScrubber(
                             shown = shown,
                             durationMs = durationMs,
+                            isPlaying = isPlaying,
                             loading = versionAligning || audioVersionSwitching,
                             mixing = mixing && !scrub.scrubbing,
                             transitionWindow = transitionWindow
@@ -2837,6 +2841,7 @@ fun NowPlayingScreen(
                                 PlayerScrubber(
                                     shown = shown,
                                     durationMs = durationMs,
+                                    isPlaying = isPlaying,
                                     loading = versionAligning || audioVersionSwitching,
                                     mixing = mixing && !scrub.scrubbing,
                                     transitionWindow = transitionWindow
@@ -4552,12 +4557,13 @@ fun NowPlayingScreen(
                             ) {
                                 val liked = likeStatus == LikeStatus.LIKE
                                 CircleGlyph(
-                                    icon = if (liked) BitChordIcons.StarFilled else BitChordIcons.Star,
+                                    icon = if (liked) OpenChordLikeFilled else OpenChordLikeOutlined,
                                     contentDescription = stringResource(
                                         if (liked) Res.string.remove_from_liked else Res.string.like,
                                     ),
                                     onClick = onToggleLike,
                                     active = liked,
+                                    popScale = rememberLikePopScale(liked),
                                     haptic = if (liked) Haptic.ToggleOff else Haptic.ToggleOn,
                                 )
                                 Spacer(Modifier.width(8.dp))
@@ -4904,6 +4910,7 @@ fun NowPlayingScreen(
                     PlayerScrubber(
                         shown = shown,
                         durationMs = durationMs,
+                        isPlaying = isPlaying,
                         loading = versionSwitching,
                         mixing = mixing && !scrub.scrubbing,
                         // Hidden while scrubbing: the planner is still describing

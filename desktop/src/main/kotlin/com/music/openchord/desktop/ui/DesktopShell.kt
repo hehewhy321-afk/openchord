@@ -151,6 +151,7 @@ import com.music.bitchord.ui.components.LocalHomeStyle
 import com.music.bitchord.ui.components.LocalIsDesktopLayout
 import com.music.bitchord.ui.components.LocalLyricsWordAnimation
 import com.music.bitchord.ui.components.LocalMinimalPlayerMode
+import com.music.bitchord.ui.components.LocalPlayerSliderStyle
 import com.music.bitchord.ui.components.LocalPlaylistStyle
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
@@ -158,10 +159,14 @@ import com.music.bitchord.ui.components.SearchField
 import com.music.bitchord.ui.components.VideoThumbnails
 import com.music.bitchord.ui.components.coverCornerShape
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.ui.icons.OpenChordLikeFilled
+import com.music.bitchord.ui.icons.OpenChordLikeIcon
+import com.music.bitchord.ui.icons.OpenChordLikeOutlined
 import com.music.bitchord.ui.opendeck.AppearancePickerRequest
 import com.music.bitchord.ui.player.NowPlayingScreen
 import com.music.bitchord.ui.player.RepeatModes
 import com.music.bitchord.ui.player.SyncedLyricsPanel
+import com.music.bitchord.ui.player.ThinSlider
 import com.music.bitchord.ui.screens.ExploreScreen
 import com.music.bitchord.ui.screens.HomeScreen
 import com.music.bitchord.ui.screens.LibraryLink
@@ -360,6 +365,7 @@ fun DesktopShell(
     val animationSpeed by viewModel.settings.animationSpeed.collectAsStateWithLifecycle()
     val homeStyle by viewModel.settings.homeStyle.collectAsStateWithLifecycle()
     val playlistStyle by viewModel.settings.playlistStyle.collectAsStateWithLifecycle()
+    val playerSliderStyle by viewModel.settings.playerSliderStyle.collectAsStateWithLifecycle()
     val desktopLyricsPreset by viewModel.settings.desktopLyricsPreset.collectAsStateWithLifecycle()
     val hideRecents by viewModel.settings.hideRecents.collectAsStateWithLifecycle()
     val hideHomeVideos by viewModel.settings.hideHomeVideos.collectAsStateWithLifecycle()
@@ -439,6 +445,7 @@ fun DesktopShell(
             LocalAnimationSpeed provides animationSpeed,
             LocalHomeStyle provides homeStyle,
             LocalPlaylistStyle provides playlistStyle,
+            LocalPlayerSliderStyle provides playerSliderStyle,
             LocalMinimalPlayerMode provides minimalPlayerMode,
             LocalLyricsWordAnimation provides wordAnimation,
             LocalIsDesktopLayout provides true,
@@ -804,7 +811,7 @@ fun DesktopShell(
                                                                     videoId = null,
                                                                     browseId = YtMusicRepository.LIKED_MUSIC,
                                                                 ),
-                                                                icon = BitChordIcons.HeartFilled,
+                                                                icon = OpenChordLikeFilled,
                                                             ),
                                                         )
                                                     }
@@ -1904,7 +1911,7 @@ private fun DesktopVideoNowPlaying(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Slider(
+                    ThinSlider(
                         value = shownFraction,
                         onValueChange = { next ->
                             scrubbing = true
@@ -1915,6 +1922,13 @@ private fun DesktopVideoNowPlaying(
                             scrubbing = false
                         },
                         enabled = durationMs > 0L,
+                        isPlaying = playbackState.isPlaying,
+                        idleHeight = 5.dp,
+                        activeHeight = 9.dp,
+                        touchHeight = 24.dp,
+                        activeColor = MaterialTheme.colorScheme.primary,
+                        inactiveColor = MaterialTheme.colorScheme.surfaceVariant,
+                        thumbColor = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f).height(24.dp),
                     )
                     Text(
@@ -1924,10 +1938,11 @@ private fun DesktopVideoNowPlaying(
                     )
 
                     IconButton(onClick = { viewModel.toggleLike(song) }, modifier = Modifier.size(34.dp)) {
-                        Icon(
-                            imageVector = if (isLiked) BitChordIcons.HeartFilled else BitChordIcons.Heart,
+                        OpenChordLikeIcon(
+                            isLiked = isLiked,
                             contentDescription = if (isLiked) "Unlike" else "Like",
                             tint = if (isLiked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                     val vol = playbackState.volume.coerceIn(0f, 1f)
@@ -2327,8 +2342,8 @@ private fun LocalTrackRow(
             )
         }
         IconButton(onClick = onToggleLike, modifier = Modifier.size(32.dp)) {
-            Icon(
-                imageVector = if (isLiked) BitChordIcons.HeartFilled else BitChordIcons.Heart,
+            OpenChordLikeIcon(
+                isLiked = isLiked,
                 contentDescription = if (isLiked) "Unlike" else "Like",
                 tint = if (isLiked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp),
@@ -3108,6 +3123,12 @@ private fun ReplayTrackRow(
                 )
                 DropdownMenuItem(
                     text = { Text(if (isLiked) "Unlike" else "Like") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (isLiked) OpenChordLikeFilled else OpenChordLikeOutlined,
+                            contentDescription = null,
+                        )
+                    },
                     onClick = {
                         menuExpanded = false
                         onToggleLike()

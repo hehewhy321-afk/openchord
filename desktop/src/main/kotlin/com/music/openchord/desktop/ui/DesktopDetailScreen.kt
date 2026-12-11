@@ -86,6 +86,9 @@ import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.coverCornerShape
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.ui.icons.OpenChordLikeFilled
+import com.music.bitchord.ui.icons.OpenChordLikeIcon
+import com.music.bitchord.ui.icons.OpenChordLikeOutlined
 import com.music.bitchord.ui.screens.MoodGenrePlaylistsScreen
 import com.music.openchord.desktop.DesktopDetailPage
 
@@ -764,8 +767,8 @@ private fun DetailTrackRow(
         }
 
         IconButton(onClick = onToggleLike, modifier = Modifier.size(32.dp)) {
-            Icon(
-                imageVector = if (isLiked) BitChordIcons.HeartFilled else BitChordIcons.Heart,
+            OpenChordLikeIcon(
+                isLiked = isLiked,
                 contentDescription = if (isLiked) "Unlike" else "Like",
                 tint = if (isLiked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp),
@@ -841,7 +844,7 @@ private fun DetailTrackRow(
                     text = { Text(if (isLiked) "Remove Like" else "Like") },
                     leadingIcon = {
                         Icon(
-                            if (isLiked) BitChordIcons.HeartFilled else BitChordIcons.Heart,
+                            if (isLiked) OpenChordLikeFilled else OpenChordLikeOutlined,
                             contentDescription = null,
                         )
                     },

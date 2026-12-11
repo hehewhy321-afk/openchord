@@ -740,6 +740,7 @@ fun LyricsStagePlayerStyle(
                     durationMs = params.durationMs,
                     onSeekFraction = params.onSeekFraction,
                     accentColor = Color.White,
+                    isPlaying = params.isPlaying,
                 )
                 Spacer(Modifier.height(if (compactHeight) 4.dp else 8.dp))
                 ModernTransportStrip(
@@ -928,6 +929,7 @@ private fun DesktopPosterContent(
                     fraction = fraction,
                     onSeekFraction = params.onSeekFraction,
                     accentColor = Color.White,
+                    isPlaying = params.isPlaying,
                 )
 
                 ModernTransportStrip(
@@ -1202,6 +1204,7 @@ private fun DesktopLyricsStageContent(
                     fraction = stageFraction,
                     onSeekFraction = params.onSeekFraction,
                     accentColor = Color.White,
+                    isPlaying = params.isPlaying,
                 )
 
                 ModernTransportStrip(

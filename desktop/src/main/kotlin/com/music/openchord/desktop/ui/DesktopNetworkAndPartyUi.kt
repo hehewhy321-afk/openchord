@@ -63,6 +63,7 @@ import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.ui.icons.OpenChordLikeIcon
 import com.music.bitchord.ui.player.PartyUi
 import com.music.openchord.desktop.platform.ListenTogetherConnectionState
 
@@ -832,8 +833,8 @@ private fun SourceTrackList(
                     )
                 }
                 IconButton(onClick = { onToggleLike(song) }, modifier = Modifier.size(30.dp)) {
-                    Icon(
-                        imageVector = if (isLiked) BitChordIcons.HeartFilled else BitChordIcons.Heart,
+                    OpenChordLikeIcon(
+                        isLiked = isLiked,
                         contentDescription = if (isLiked) "Unlike" else "Like",
                         tint = if (isLiked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),

@@ -152,7 +152,9 @@ import com.music.bitchord.ui.mochy.makeTimeString
 import com.music.bitchord.ui.mochy.mochyFontFamily
 import com.music.bitchord.ui.mochy.rememberLivePosition
 import com.music.bitchord.ui.mochy.unlockThen
+import com.music.bitchord.ui.icons.OpenChordLikeIcon
 import com.music.bitchord.ui.mochy.withLyricsOffset
+import com.music.bitchord.ui.player.ThinSlider
 import com.music.bitchord.ui.player.styles.ModernPlayerParams
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -692,8 +694,8 @@ private fun MusicCoverTile(
                         }
                     }
                 }
-                Icon(
-                    painter = painterResource(if (params.likeStatus?.name == "LIKE") R.drawable.mochy_favorite else R.drawable.mochy_favorite_border),
+                OpenChordLikeIcon(
+                    isLiked = params.likeStatus?.name == "LIKE",
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(32.dp).clickable { params.onToggleLike() }.padding(5.dp),
@@ -939,76 +941,41 @@ private fun ProgressBarLine(params: ModernPlayerParams, color: () -> Color, modi
     val haptic = LocalHapticFeedback.current
     val duration = params.durationMs.coerceAtLeast(1L)
     val enabled = !params.controlsLocked && params.durationMs > 0L
-    val currentEnabled by rememberUpdatedState(enabled)
     val currentDuration by rememberUpdatedState(duration)
     val currentOnSeekMs by rememberUpdatedState(params.onSeekMs)
     var draggingFraction by remember { mutableFloatStateOf(-1f) }
+    val frac = if (draggingFraction >= 0f) {
+        draggingFraction.coerceIn(0f, 1f)
+    } else {
+        (position.positionMs().toFloat() / duration).coerceIn(0f, 1f)
+    }
+    val ink = color()
 
-    Spacer(
-        modifier
-            .defaultMinSize(minHeight = 28.dp)
-            .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    if (!currentEnabled || size.width <= 0) return@detectTapGestures
-                    val frac = (offset.x / size.width).coerceIn(0f, 1f)
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    currentOnSeekMs((frac * currentDuration).roundToLong())
-                }
+    ThinSlider(
+        value = frac,
+        onValueChange = { next ->
+            if (draggingFraction < 0f) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             }
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        if (!currentEnabled || size.width <= 0) return@detectHorizontalDragGestures
-                        draggingFraction = (offset.x / size.width).coerceIn(0f, 1f)
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    },
-                    onHorizontalDrag = { change, _ ->
-                        if (draggingFraction >= 0f && size.width > 0) {
-                            draggingFraction = (change.position.x / size.width).coerceIn(0f, 1f)
-                            change.consume()
-                        }
-                    },
-                    onDragEnd = {
-                        if (draggingFraction >= 0f) {
-                            val target = (draggingFraction * currentDuration).roundToLong()
-                            draggingFraction = -1f
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            currentOnSeekMs(target)
-                        }
-                    },
-                    onDragCancel = { draggingFraction = -1f },
-                )
+            draggingFraction = next.coerceIn(0f, 1f)
+        },
+        onValueChangeFinished = {
+            if (draggingFraction >= 0f) {
+                val target = (draggingFraction * currentDuration).roundToLong()
+                draggingFraction = -1f
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                currentOnSeekMs(target)
             }
-            .drawBehind {
-                if (size.width <= 0f || size.height <= 0f) return@drawBehind
-                val ink = color()
-                val dragging = draggingFraction >= 0f
-                val trackH = if (dragging) 6.dp.toPx() else 4.dp.toPx()
-                val top = (size.height - trackH) / 2f
-                val radius = CornerRadius(trackH / 2f)
-                drawRoundRect(
-                    color = ink.copy(alpha = 0.22f),
-                    topLeft = Offset(0f, top),
-                    size = Size(size.width, trackH),
-                    cornerRadius = radius,
-                )
-                val frac = if (dragging) draggingFraction.coerceIn(0f, 1f) else (position.positionMs().toFloat() / duration).coerceIn(0f, 1f)
-                val fillW = (size.width * frac).coerceIn(0f, size.width)
-                if (fillW > 0f) {
-                    drawRoundRect(
-                        color = ink,
-                        topLeft = Offset(0f, top),
-                        size = Size(fillW, trackH),
-                        cornerRadius = radius,
-                    )
-                }
-                val thumbR = if (dragging) 7.dp.toPx() else 4.5.dp.toPx()
-                drawCircle(
-                    color = ink,
-                    radius = thumbR,
-                    center = Offset(fillW.coerceIn(thumbR, (size.width - thumbR).coerceAtLeast(thumbR)), size.height / 2f),
-                )
-            },
+        },
+        enabled = enabled,
+        isPlaying = params.isPlaying,
+        idleHeight = 4.dp,
+        activeHeight = 6.dp,
+        touchHeight = 28.dp,
+        activeColor = ink,
+        inactiveColor = ink.copy(alpha = 0.22f),
+        thumbColor = ink,
+        modifier = modifier,
     )
 }
 

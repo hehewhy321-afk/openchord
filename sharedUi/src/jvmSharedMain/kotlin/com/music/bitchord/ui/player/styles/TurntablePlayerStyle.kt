@@ -403,6 +403,7 @@ fun TurntablePlayerStyle(
                     durationMs = duration,
                     onSeekFraction = { f -> currentOnSeekFraction(f) },
                     accentColor = Color(0xFFFFB74D),
+                    isPlaying = params.isPlaying,
                 )
                 Spacer(Modifier.height(if (compactHeight) 6.dp else 10.dp))
                 ModernTransportStrip(params = params, compact = compactHeight)
@@ -703,6 +704,7 @@ private fun DesktopTurntableContent(
                     onSeekFraction = onSeekFraction,
                     accentColor = Color(0xFFFFB74D),
                     centerHint = "Drag tonearm or scrub bar",
+                    isPlaying = params.isPlaying,
                 )
 
                 ModernTransportStrip(

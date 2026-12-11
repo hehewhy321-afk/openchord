@@ -9,6 +9,7 @@ import com.music.bitchord.ui.components.LocalBlurStrengthDp
 import com.music.bitchord.ui.components.LocalCoverCornerRadiusDp
 import com.music.bitchord.ui.components.LocalElementBlurEnabled
 import com.music.bitchord.ui.components.LocalHomeStyle
+import com.music.bitchord.ui.components.LocalPlayerSliderStyle
 import com.music.bitchord.ui.components.LocalPlaylistStyle
 import android.content.Context
 import android.content.Intent
@@ -463,6 +464,7 @@ class MainActivity : AppCompatActivity() {
             val animationSpeed by AppSettings.animationSpeed.collectAsStateWithLifecycle()
             val homeStyle by AppSettings.homeStyle.collectAsStateWithLifecycle()
             val playlistStyle by AppSettings.playlistStyle.collectAsStateWithLifecycle()
+            val playerSliderStyle by AppSettings.playerSliderStyle.collectAsStateWithLifecycle()
             val highPerformance by AppSettings.highPerformanceMode.collectAsStateWithLifecycle()
             val liquidGlassEnabled by AppSettings.liquidGlass.collectAsStateWithLifecycle()
             val iosOverscrollFactory = rememberIosOverscrollFactory()
@@ -505,6 +507,7 @@ class MainActivity : AppCompatActivity() {
                     LocalAnimationSpeed provides animationSpeed,
                     LocalHomeStyle provides homeStyle,
                     LocalPlaylistStyle provides playlistStyle,
+                    LocalPlayerSliderStyle provides playerSliderStyle,
                     LocalModernPlayerRenderer provides { p, mod -> MochyModernPlayerHost(p, mod) },
                 ) {
                 // The window's width, measured rather than asked for.

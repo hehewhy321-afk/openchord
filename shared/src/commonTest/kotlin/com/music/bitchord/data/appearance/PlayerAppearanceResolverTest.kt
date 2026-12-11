@@ -134,4 +134,34 @@ class PlayerAppearanceResolverTest {
         assertEquals(0.4f, CustomizationDefaults.clampAnimationSpeed(0f))
         assertEquals(2.0f, CustomizationDefaults.clampAnimationSpeed(5f))
     }
+
+    @Test
+    fun playerSliderStyleRoundTripsAllEightEntriesAndFallsBackToClassic() {
+        assertEquals(8, PlayerSliderStyle.entries.size)
+        assertEquals(
+            setOf(
+                PlayerSliderStyle.CLASSIC,
+                PlayerSliderStyle.WAVY,
+                PlayerSliderStyle.EQUALIZER_BARS,
+                PlayerSliderStyle.NEON_GLOW,
+                PlayerSliderStyle.SEGMENTED_PILLS,
+                PlayerSliderStyle.DOT_MATRIX,
+                PlayerSliderStyle.DUAL_RIBBON,
+                PlayerSliderStyle.STEPPED_VU,
+            ),
+            PlayerSliderStyle.entries.toSet(),
+        )
+        assertEquals(8, PlayerSliderStyle.entries.map { it.wireName }.toSet().size)
+        assertEquals(PlayerSliderStyle.CLASSIC, PlayerSliderStyle.fromWireName(null))
+        assertEquals(PlayerSliderStyle.CLASSIC, PlayerSliderStyle.fromWireName(""))
+        assertEquals(PlayerSliderStyle.CLASSIC, PlayerSliderStyle.fromWireName("does_not_exist"))
+
+        for (style in PlayerSliderStyle.entries) {
+            kotlin.test.assertTrue(style.displayName.isNotBlank())
+            kotlin.test.assertTrue(style.subtitle.isNotBlank())
+            assertEquals(style, PlayerSliderStyle.fromWireName(style.wireName))
+            assertEquals(style, PlayerSliderStyle.fromWireName(style.wireName.uppercase()))
+            assertEquals(style, PlayerSliderStyle.fromWireName(style.name))
+        }
+    }
 }

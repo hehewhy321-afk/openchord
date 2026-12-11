@@ -66,6 +66,7 @@ import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.coverCornerShape
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.ui.icons.OpenChordLikeIcon
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -464,8 +465,8 @@ private fun DownloadedTrackRow(
         }
 
         IconButton(onClick = onToggleLike, modifier = Modifier.size(32.dp)) {
-            Icon(
-                imageVector = if (isLiked) BitChordIcons.HeartFilled else BitChordIcons.Heart,
+            OpenChordLikeIcon(
+                isLiked = isLiked,
                 contentDescription = if (isLiked) "Unlike" else "Like",
                 tint = if (isLiked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp),

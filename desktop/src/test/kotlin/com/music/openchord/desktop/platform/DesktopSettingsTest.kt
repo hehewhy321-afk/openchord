@@ -9,6 +9,7 @@ import com.music.bitchord.data.appearance.IpodTheme
 import com.music.bitchord.data.appearance.IpodWheelColor
 import com.music.bitchord.data.appearance.LyricsMotionStyle
 import com.music.bitchord.data.appearance.PlayerAppearanceLayout
+import com.music.bitchord.data.appearance.PlayerSliderStyle
 import com.music.bitchord.data.appearance.PlaylistStyle
 import com.music.bitchord.data.appearance.SongSwipeAction
 import com.music.bitchord.data.lyrics.LyricsSource
@@ -127,6 +128,7 @@ class DesktopSettingsTest {
             store.setCoverCornerRadiusDp(20f)
             store.setHomeStyle(HomeStyle.HOP_IN)
             store.setPlaylistStyle(PlaylistStyle.FLOW)
+            store.setPlayerSliderStyle(PlayerSliderStyle.NEON_GLOW)
             store.setBlurStrengthDp(32f)
             store.setBlurQuality(BlurQuality.LOW)
             store.setElementBlur(false)
@@ -194,6 +196,8 @@ class DesktopSettingsTest {
             assertEquals(20f, reloaded.coverCornerRadiusDp.value, 0.001f)
             assertEquals(HomeStyle.HOP_IN, reloaded.homeStyle.value)
             assertEquals(PlaylistStyle.FLOW, reloaded.playlistStyle.value)
+            assertEquals(PlayerSliderStyle.NEON_GLOW, reloaded.playerSliderStyle.value)
+            assertEquals(PlayerSliderStyle.NEON_GLOW.wireName, exported["player_slider_style"]?.value)
             assertEquals(32f, reloaded.blurStrengthDp.value, 0.001f)
             assertEquals(BlurQuality.LOW, reloaded.blurQuality.value)
             assertFalse(reloaded.elementBlur.value)

@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.ui.icons.OpenChordLikeIcon
+import com.music.bitchord.ui.player.ThinSlider
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.components.coverCornerShape
 import com.music.bitchord.ui.icons.BitChordIcons
@@ -184,8 +186,8 @@ fun DesktopPlayerBar(
                             enabled = currentSong != null,
                             modifier = Modifier.size(actionButtonSize),
                         ) {
-                            Icon(
-                                imageVector = if (isLiked) BitChordIcons.HeartFilled else BitChordIcons.Heart,
+                            OpenChordLikeIcon(
+                                isLiked = isLiked,
                                 contentDescription = if (isLiked) "Unlike" else "Like",
                                 tint = if (isLiked) {
                                     MaterialTheme.colorScheme.secondary
@@ -289,7 +291,7 @@ fun DesktopPlayerBar(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Slider(
+                            ThinSlider(
                                 value = displayedFraction,
                                 onValueChange = { nextFrac ->
                                     scrubbing = true
@@ -302,14 +304,16 @@ fun DesktopPlayerBar(
                                     scrubbing = false
                                 },
                                 enabled = currentSong != null && durationMs > 0L,
+                                isPlaying = playbackState.isPlaying,
+                                idleHeight = 5.dp,
+                                activeHeight = 9.dp,
+                                touchHeight = 24.dp,
+                                activeColor = MaterialTheme.colorScheme.primary,
+                                inactiveColor = MaterialTheme.colorScheme.surfaceVariant,
+                                thumbColor = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(22.dp),
-                                colors = SliderDefaults.colors(
-                                    thumbColor = MaterialTheme.colorScheme.primary,
-                                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                ),
+                                    .height(24.dp),
                             )
                             Text(
                                 text = formatDurationMs(durationMs),
