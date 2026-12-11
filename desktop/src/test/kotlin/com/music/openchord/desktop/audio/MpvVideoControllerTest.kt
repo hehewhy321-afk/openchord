@@ -1,6 +1,9 @@
 package com.music.openchord.desktop.audio
 
 import com.music.bitchord.data.model.Song
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
@@ -17,6 +20,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -391,4 +395,54 @@ class MpvVideoControllerTest {
                 audioEngine.shutdown()
             }
         }
+
+    @Test
+    fun `audio and video MpvProcessSupervisor instances allocate distinct IPC endpoints`() {
+        val root = tempFolder.newFolder("mpv-distinct-ipc").toPath()
+        val fakeExe = root.resolve("bin/mpv.exe").also {
+            Files.createDirectories(it.parent)
+            Files.writeString(it, "fake")
+        }
+        val stubProcess: (List<String>) -> Process = {
+            object : Process() {
+                @Volatile var destroyed = false
+                override fun getOutputStream() = ByteArrayOutputStream()
+                override fun getInputStream() = ByteArrayInputStream(ByteArray(0))
+                override fun getErrorStream() = ByteArrayInputStream(ByteArray(0))
+                override fun waitFor() = 0
+                override fun exitValue() = 0
+                override fun destroy() { destroyed = true }
+                override fun isAlive() = !destroyed
+            }
+        }
+
+        val audioSupervisor = MpvProcessSupervisor(
+            dataDir = root.resolve("data"),
+            overridePath = { fakeExe.toString() },
+            appDir = null,
+            pathEnv = "",
+            isWindows = true,
+            noAudio = false,
+            processStarter = stubProcess,
+        )
+        val videoSupervisor = MpvProcessSupervisor(
+            dataDir = root.resolve("data"),
+            overridePath = { fakeExe.toString() },
+            appDir = null,
+            pathEnv = "",
+            isWindows = true,
+            noAudio = true,
+            processStarter = stubProcess,
+        )
+        try {
+            val audioLaunch = audioSupervisor.start()
+            val videoLaunch = videoSupervisor.start(123456L)
+            assertNotEquals(audioLaunch.endpoint, videoLaunch.endpoint)
+            assertTrue(audioLaunch.endpoint.startsWith("""\\.\pipe\openchord-mpv-audio-"""))
+            assertTrue(videoLaunch.endpoint.startsWith("""\\.\pipe\openchord-mpv-video-"""))
+        } finally {
+            audioSupervisor.close()
+            videoSupervisor.close()
+        }
+    }
 }

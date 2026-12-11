@@ -150,7 +150,6 @@ class MpvProcessSupervisor(
     private val noAudio: Boolean = false,
 ) : Closeable {
     private val lock = Any()
-    private val instanceSeq = AtomicLong(0L)
 
     @Volatile
     private var activeProcess: Process? = null
@@ -213,13 +212,14 @@ class MpvProcessSupervisor(
 
         Files.createDirectories(dataDir)
 
-        val seq = instanceSeq.incrementAndGet()
+        val seq = globalInstanceSeq.incrementAndGet()
         val pid = ProcessHandle.current().pid()
+        val role = if (noAudio) "video" else "audio"
         val endpoint = if (isWindows) {
             unixSocketPath = null
-            """\\.\pipe\openchord-mpv-$pid-$seq"""
+            """\\.\pipe\openchord-mpv-$role-$pid-$seq"""
         } else {
-            val sock = dataDir.resolve("mpv-$pid-$seq.sock")
+            val sock = dataDir.resolve("mpv-$role-$pid-$seq.sock")
             Files.deleteIfExists(sock)
             unixSocketPath = sock
             sock.toAbsolutePath().toString()
@@ -372,6 +372,10 @@ class MpvProcessSupervisor(
                 }
             }
         }
+    }
+    companion object {
+        // Process-global counter so concurrent audio + video supervisors never collide on IPC pipes/sockets.
+        private val globalInstanceSeq = AtomicLong(0L)
     }
 }
 
