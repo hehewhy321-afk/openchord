@@ -117,7 +117,10 @@ data class DesktopReplaySnapshot(
  * File-backed monthly listening stats store compatible with Android's `ListeningStats`
  * `StoredBucket` JSON schema (`YYYY-MM.json`), supporting lossless raw JSON import/export.
  */
-class DesktopListeningStats(private val dir: Path) {
+class DesktopListeningStats(
+    private val dir: Path,
+    deferLoad: Boolean = false,
+) {
     private val lock = Any()
     private val json = Json {
         ignoreUnknownKeys = true
@@ -127,12 +130,31 @@ class DesktopListeningStats(private val dir: Path) {
 
     private val _snapshot = MutableStateFlow(DesktopReplaySnapshot())
     val snapshot: StateFlow<DesktopReplaySnapshot> = _snapshot.asStateFlow()
+    private var loaded: Boolean = !deferLoad
 
     init {
-        reloadSnapshot()
+        if (!deferLoad) {
+            reloadSnapshot()
+        }
     }
 
-    fun months(): List<YearMonth> = synchronized(lock) { monthsLocked() }
+    /** Hydrates monthly listening stats from disk once (safe on background IO thread). */
+    fun hydrate(): DesktopReplaySnapshot = synchronized(lock) {
+        if (loaded) {
+            _snapshot.value
+        } else {
+            loaded = true
+            buildSnapshotLocked().also { _snapshot.value = it }
+        }
+    }
+
+    internal val isHydrated: Boolean
+        get() = synchronized(lock) { loaded }
+
+    fun months(): List<YearMonth> = synchronized(lock) {
+        ensureLoadedLocked()
+        monthsLocked()
+    }
 
     fun recordPlay(
         song: Song,
@@ -148,6 +170,7 @@ class DesktopListeningStats(private val dir: Path) {
         val dayKey = "%04d-%02d-%02d".format(Locale.ROOT, at.year, at.monthValue, at.dayOfMonth)
 
         synchronized(lock) {
+            ensureLoadedLocked()
             val file = dir.resolve("$monthKey.json")
             val existingRawObj = readRawObjectLocked(file)
             val existing = existingRawObj?.let { raw ->
@@ -260,6 +283,7 @@ class DesktopListeningStats(private val dir: Path) {
 
     /** Returns every stored month bucket as raw [JsonElement]s, preserving unknown fields verbatim. */
     fun exportAllRaw(): List<JsonElement> = synchronized(lock) {
+        ensureLoadedLocked()
         monthsLocked().mapNotNull { month ->
             val file = dir.resolve("$month.json")
             readRawElementLocked(file)
@@ -276,6 +300,7 @@ class DesktopListeningStats(private val dir: Path) {
         }
 
         synchronized(lock) {
+            loaded = true
             if (Files.isDirectory(dir)) {
                 Files.list(dir).use { stream ->
                     stream.filter { Files.isRegularFile(it) && it.fileName.toString().endsWith(".json") }
@@ -292,7 +317,15 @@ class DesktopListeningStats(private val dir: Path) {
 
     /** Re-reads all monthly bucket files on disk and updates [snapshot]. */
     fun reloadSnapshot(): DesktopReplaySnapshot = synchronized(lock) {
+        loaded = true
         buildSnapshotLocked().also { _snapshot.value = it }
+    }
+
+    private fun ensureLoadedLocked() {
+        if (!loaded) {
+            loaded = true
+            _snapshot.value = buildSnapshotLocked()
+        }
     }
 
     private fun buildSnapshotLocked(): DesktopReplaySnapshot {

@@ -34,6 +34,14 @@ data class DesktopVideoStream(
     val width: Int = 0,
     val height: Int = 0,
     val headers: Map<String, String> = emptyMap(),
+    val mimeType: String = "",
+    val codecs: String = "",
+    val fps: Int = 0,
+)
+
+internal data class VideoSyncAdjustment(
+    val speed: Float,
+    val seekToMs: Long?,
 )
 
 enum class DesktopVideoStatus {
@@ -293,9 +301,10 @@ class MpvVideoController(
 
     private fun startSyncLoopLocked(videoId: String, wid: Long) {
         syncJob?.cancel()
-        syncJob = scope.launch(ioDispatcher) {
+        syncJob = scope.launch(controlDispatcher) {
             var lastPaused: Boolean? = null
             var lastSpeed: Float? = null
+            var lastPausedCheckAudioPosMs: Long = Long.MIN_VALUE
             while (isActive && !isShutdown.get() && enabled && targetSong?.videoId == videoId && _attachedWid.value == wid) {
                 val session = activeSession ?: break
                 val audioSnap = audioEngine.state.value
@@ -309,43 +318,108 @@ class MpvVideoController(
                         )
                     }
                     lastPaused = shouldPause
-                }
-                if (lastSpeed != audioSnap.speed) {
-                    runCatching {
-                        session.sendCommand(
-                            JsonPrimitive("set_property"),
-                            JsonPrimitive("speed"),
-                            JsonPrimitive(audioSnap.speed.toDouble()),
-                        )
+                    if (shouldPause) {
+                        lastPausedCheckAudioPosMs = audioSnap.positionMs
                     }
-                    lastSpeed = audioSnap.speed
                 }
+
+                val baseSpeed = audioSnap.speed.takeIf { it.isFinite() && it > 0f } ?: 1f
+                if (shouldPause) {
+                    if (lastSpeed == null || abs(lastSpeed - baseSpeed) > SPEED_EPSILON) {
+                        runCatching {
+                            session.sendCommand(
+                                JsonPrimitive("set_property"),
+                                JsonPrimitive("speed"),
+                                JsonPrimitive(baseSpeed.toDouble()),
+                            )
+                        }
+                        lastSpeed = baseSpeed
+                    }
+                    // While paused, avoid periodic IPC polling unless the audio seek bar moved.
+                    if (audioSnap.positionMs >= 0L && audioSnap.positionMs != lastPausedCheckAudioPosMs) {
+                        lastPausedCheckAudioPosMs = audioSnap.positionMs
+                        val videoPosSec = queryTimePosSec(session)
+                        if (videoPosSec != null) {
+                            val videoPosMs = (videoPosSec * 1000.0).toLong()
+                            val now = System.currentTimeMillis()
+                            val adj = computeVideoSyncAdjustment(
+                                audioPositionMs = audioSnap.positionMs,
+                                videoPositionMs = videoPosMs,
+                                baseSpeed = baseSpeed,
+                                isPlaying = false,
+                                canSeekNow = now - lastSeekSentAtMs >= SEEK_COOLDOWN_MS,
+                            )
+                            if (adj.seekToMs != null) {
+                                lastSeekSentAtMs = now
+                                runCatching {
+                                    session.sendCommand(
+                                        JsonPrimitive("seek"),
+                                        JsonPrimitive(adj.seekToMs / 1000.0),
+                                        JsonPrimitive("absolute"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    delay(SYNC_INTERVAL_MS)
+                    continue
+                }
+
                 val now = System.currentTimeMillis()
-                if (now - lastSeekSentAtMs >= SEEK_COOLDOWN_MS && audioSnap.positionMs >= 0L) {
-                    val videoPosSec = runCatching<Double?> {
-                        session.sendCommand(
-                            JsonPrimitive("get_property"),
-                            JsonPrimitive("time-pos"),
-                        ).jsonPrimitive.doubleOrNull
-                    }.getOrNull()
+                if (audioSnap.positionMs >= 0L) {
+                    val videoPosSec = queryTimePosSec(session)
                     if (videoPosSec != null) {
                         val videoPosMs = (videoPosSec * 1000.0).toLong()
-                        if (abs(videoPosMs - audioSnap.positionMs) > SEEK_DRIFT_MS) {
+                        val adj = computeVideoSyncAdjustment(
+                            audioPositionMs = audioSnap.positionMs,
+                            videoPositionMs = videoPosMs,
+                            baseSpeed = baseSpeed,
+                            isPlaying = true,
+                            canSeekNow = now - lastSeekSentAtMs >= SEEK_COOLDOWN_MS,
+                        )
+                        if (adj.seekToMs != null) {
                             lastSeekSentAtMs = now
                             runCatching {
                                 session.sendCommand(
                                     JsonPrimitive("seek"),
-                                    JsonPrimitive(audioSnap.positionMs / 1000.0),
+                                    JsonPrimitive(adj.seekToMs / 1000.0),
                                     JsonPrimitive("absolute"),
                                 )
                             }
                         }
+                        if (lastSpeed == null || abs(lastSpeed - adj.speed) > SPEED_EPSILON) {
+                            runCatching {
+                                session.sendCommand(
+                                    JsonPrimitive("set_property"),
+                                    JsonPrimitive("speed"),
+                                    JsonPrimitive(adj.speed.toDouble()),
+                                )
+                            }
+                            lastSpeed = adj.speed
+                        }
+                    } else if (lastSpeed == null || abs(lastSpeed - baseSpeed) > SPEED_EPSILON) {
+                        runCatching {
+                            session.sendCommand(
+                                JsonPrimitive("set_property"),
+                                JsonPrimitive("speed"),
+                                JsonPrimitive(baseSpeed.toDouble()),
+                            )
+                        }
+                        lastSpeed = baseSpeed
                     }
                 }
                 delay(SYNC_INTERVAL_MS)
             }
         }
     }
+
+    private suspend fun queryTimePosSec(session: MpvIpcSession): Double? =
+        runCatching<Double?> {
+            session.sendCommand(
+                JsonPrimitive("get_property"),
+                JsonPrimitive("time-pos"),
+            ).jsonPrimitive.doubleOrNull
+        }.getOrNull()
 
     private suspend fun loadVideoFile(
         session: MpvIpcSession,
@@ -398,23 +472,114 @@ class MpvVideoController(
     private fun headersJson(entries: List<String>) = entries.map(::JsonPrimitive)
 
     companion object {
-        private const val SYNC_INTERVAL_MS = 300L
-        private const val SEEK_DRIFT_MS = 500L
-        private const val SEEK_COOLDOWN_MS = 1_200L
+        internal const val SYNC_INTERVAL_MS = 500L
+        internal const val DRIFT_DEADBAND_MS = 150L
+        internal const val DRIFT_HARD_SEEK_MS = 1_500L
+        internal const val SEEK_COOLDOWN_MS = 1_500L
+        internal const val MIN_NUDGE_FACTOR = 0.96f
+        internal const val MAX_NUDGE_FACTOR = 1.04f
+        private const val SPEED_EPSILON = 0.002f
         private const val DEFAULT_MAX_VIDEO_HEIGHT = 1080
+        private const val FALLBACK_SMOOTH_VIDEO_HEIGHT = 720
+        private const val DEFAULT_MAX_VIDEO_FPS = 60
+
+        internal fun computeVideoSyncAdjustment(
+            audioPositionMs: Long,
+            videoPositionMs: Long,
+            baseSpeed: Float,
+            isPlaying: Boolean,
+            canSeekNow: Boolean,
+        ): VideoSyncAdjustment {
+            val safeBase = baseSpeed.takeIf { it.isFinite() && it > 0f } ?: 1f
+            val driftMs = audioPositionMs - videoPositionMs
+            val absDrift = abs(driftMs)
+
+            if (absDrift > DRIFT_HARD_SEEK_MS) {
+                if (canSeekNow) {
+                    return VideoSyncAdjustment(speed = safeBase, seekToMs = audioPositionMs.coerceAtLeast(0L))
+                }
+                if (!isPlaying) {
+                    return VideoSyncAdjustment(speed = safeBase, seekToMs = null)
+                }
+                val edgeFactor = if (driftMs > 0L) MAX_NUDGE_FACTOR else MIN_NUDGE_FACTOR
+                return VideoSyncAdjustment(speed = safeBase * edgeFactor, seekToMs = null)
+            }
+
+            if (!isPlaying || absDrift <= DRIFT_DEADBAND_MS) {
+                return VideoSyncAdjustment(speed = safeBase, seekToMs = null)
+            }
+
+            val ratio = ((absDrift - DRIFT_DEADBAND_MS).toFloat() /
+                (DRIFT_HARD_SEEK_MS - DRIFT_DEADBAND_MS).toFloat()).coerceIn(0f, 1f)
+            val delta = 0.01f + ratio * 0.03f
+            val factor = (if (driftMs > 0L) 1f + delta else 1f - delta)
+                .coerceIn(MIN_NUDGE_FACTOR, MAX_NUDGE_FACTOR)
+            return VideoSyncAdjustment(speed = safeBase * factor, seekToMs = null)
+        }
+
+        internal fun codecSmoothnessRank(mimeType: String, codecs: String): Int {
+            val descriptor = "$mimeType $codecs".lowercase(Locale.ROOT)
+            return when {
+                "av01" in descriptor || "av1" in descriptor -> 0
+                "avc1" in descriptor || "h264" in descriptor -> 3
+                "vp9" in descriptor || "vp09" in descriptor -> 2
+                descriptor.isNotBlank() -> 1
+                else -> 1
+            }
+        }
+
+        internal fun selectPreferredVideoStream(
+            candidates: List<DesktopVideoStream>,
+            maxHeight: Int = DEFAULT_MAX_VIDEO_HEIGHT,
+            maxFps: Int = DEFAULT_MAX_VIDEO_FPS,
+        ): DesktopVideoStream? {
+            val valid = candidates.filter { it.url.isNotBlank() }
+            if (valid.isEmpty()) return null
+            return valid.maxWithOrNull(
+                compareBy<DesktopVideoStream> { it.height <= 0 || it.height <= maxHeight }
+                    .thenBy { it.fps <= 0 || it.fps <= maxFps }
+                    .thenBy { codecSmoothnessRank(it.mimeType, it.codecs) > 0 }
+                    .thenBy { codecSmoothnessRank(it.mimeType, it.codecs) }
+                    .thenBy { if (it.height in 1..maxHeight) it.height else -it.height }
+                    .thenBy { if (it.fps in 1..maxFps) it.fps else -it.fps },
+            )
+        }
 
         suspend fun defaultVideoStreamResolver(videoId: String): DesktopVideoStream? {
             if (videoId.isBlank()) return null
-            val stream = runCatching {
+            val primary = runCatching {
                 InnerTubeXResolver.extractVideo(videoId = videoId, maxHeight = DEFAULT_MAX_VIDEO_HEIGHT)
-            }.getOrNull() ?: return null
-            return DesktopVideoStream(
-                videoId = videoId,
-                url = stream.url,
-                width = stream.width,
-                height = stream.height,
-                headers = stream.headers,
-            )
+            }.getOrNull()?.toDesktopVideoStream(videoId)
+
+            val candidates = mutableListOf<DesktopVideoStream>()
+            if (primary != null) {
+                candidates += primary
+                val isHeavy = codecSmoothnessRank(primary.mimeType, primary.codecs) == 0 ||
+                    primary.height > DEFAULT_MAX_VIDEO_HEIGHT ||
+                    primary.fps > DEFAULT_MAX_VIDEO_FPS
+                if (isHeavy) {
+                    runCatching {
+                        InnerTubeXResolver.extractVideo(videoId = videoId, maxHeight = FALLBACK_SMOOTH_VIDEO_HEIGHT)
+                    }.getOrNull()?.toDesktopVideoStream(videoId)?.let { candidates += it }
+                }
+            } else {
+                runCatching {
+                    InnerTubeXResolver.extractVideo(videoId = videoId, maxHeight = FALLBACK_SMOOTH_VIDEO_HEIGHT)
+                }.getOrNull()?.toDesktopVideoStream(videoId)?.let { candidates += it }
+            }
+
+            return selectPreferredVideoStream(candidates)
         }
+
+        private fun InnerTubeXResolver.VideoStream.toDesktopVideoStream(videoId: String): DesktopVideoStream =
+            DesktopVideoStream(
+                videoId = videoId,
+                url = url,
+                width = width,
+                height = height,
+                headers = headers,
+                mimeType = mimeType,
+                codecs = codecs,
+            )
     }
 }

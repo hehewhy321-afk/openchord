@@ -73,7 +73,8 @@ private data class LikedSongsSnapshot(
  */
 class DesktopLikesStore(
     private val file: Path,
-    seedLikeStateOnInit: Boolean = true,
+    private val seedLikeStateOnInit: Boolean = true,
+    deferLoad: Boolean = false,
 ) {
     private val lock = Any()
     private val syncMutex = Mutex()
@@ -94,13 +95,34 @@ class DesktopLikesStore(
     private var songsState: List<StoredLikedSong> = emptyList()
     private var ratingsState: LinkedHashMap<String, LikeStatus> = linkedMapOf()
     private var pendingState: LinkedHashMap<String, LikeStatus> = linkedMapOf()
+    private var loaded: Boolean = !deferLoad
 
     init {
-        load()
-        if (seedLikeStateOnInit) {
+        if (!deferLoad) {
+            load()
+            if (seedLikeStateOnInit) {
+                seedToLikeState(onlyPending = false)
+            }
+        }
+    }
+
+    /** Hydrates liked songs and ratings from disk once (safe on background IO thread). */
+    fun hydrate(seedLikeState: Boolean = seedLikeStateOnInit) {
+        val loadedNow = synchronized(lock) {
+            if (loaded) {
+                false
+            } else {
+                loadLocked()
+                true
+            }
+        }
+        if (loadedNow && seedLikeState) {
             seedToLikeState(onlyPending = false)
         }
     }
+
+    internal val isHydrated: Boolean
+        get() = synchronized(lock) { loaded }
 
     /** Seeds [LikeState] from stored local ratings (or only pending ratings when [onlyPending] is true). */
     fun seedToLikeState(onlyPending: Boolean = false) {
@@ -120,6 +142,7 @@ class DesktopLikesStore(
     ) {
         if (videoId.isBlank()) return
         synchronized(lock) {
+            ensureLoadedLocked()
             ratingsState[videoId] = status
             if (status == LikeStatus.LIKE) {
                 val existing = songsState.firstOrNull { it.videoId == videoId }
@@ -142,6 +165,7 @@ class DesktopLikesStore(
 
     fun markSynced(videoId: String, status: LikeStatus) {
         synchronized(lock) {
+            ensureLoadedLocked()
             if (pendingState[videoId] == status) {
                 pendingState.remove(videoId)
                 publishAndPersistLocked()
@@ -155,6 +179,7 @@ class DesktopLikesStore(
      */
     fun clearSyncedOnAccountChange() {
         synchronized(lock) {
+            ensureLoadedLocked()
             if (pendingState.isEmpty()) {
                 songsState = emptyList()
                 ratingsState.clear()
@@ -179,7 +204,10 @@ class DesktopLikesStore(
         if (!canSyncRemote()) return 0
         return syncMutex.withLock {
             if (!canSyncRemote()) return@withLock 0
-            val snapshot = synchronized(lock) { pendingState.entries.map { it.key to it.value } }
+            val snapshot = synchronized(lock) {
+                ensureLoadedLocked()
+                pendingState.entries.map { it.key to it.value }
+            }
             if (snapshot.isEmpty()) return@withLock 0
             var syncedCount = 0
             for ((videoId, status) in snapshot) {
@@ -197,7 +225,20 @@ class DesktopLikesStore(
         }
     }
 
+    private fun ensureLoadedLocked() {
+        if (!loaded) {
+            loadLocked()
+        }
+    }
+
     private fun load() {
+        synchronized(lock) {
+            loadLocked()
+        }
+    }
+
+    private fun loadLocked() {
+        loaded = true
         if (!Files.isRegularFile(file)) return
         val raw = runCatching { Files.readString(file) }.getOrNull() ?: return
         if (raw.isBlank()) return
@@ -205,20 +246,18 @@ class DesktopLikesStore(
             json.decodeFromString(LikedSongsSnapshot.serializer(), raw)
         }.getOrNull() ?: return
 
-        synchronized(lock) {
-            songsState = snapshot.likedSongs.distinctBy { it.videoId }
-            ratingsState = LinkedHashMap<String, LikeStatus>().apply {
-                snapshot.localRatings.forEach { (id, name) ->
-                    parseStatus(name)?.let { put(id, it) }
-                }
+        songsState = snapshot.likedSongs.distinctBy { it.videoId }
+        ratingsState = LinkedHashMap<String, LikeStatus>().apply {
+            snapshot.localRatings.forEach { (id, name) ->
+                parseStatus(name)?.let { put(id, it) }
             }
-            pendingState = LinkedHashMap<String, LikeStatus>().apply {
-                snapshot.pendingSync.forEach { (id, name) ->
-                    parseStatus(name)?.let { put(id, it) }
-                }
-            }
-            publishLocked()
         }
+        pendingState = LinkedHashMap<String, LikeStatus>().apply {
+            snapshot.pendingSync.forEach { (id, name) ->
+                parseStatus(name)?.let { put(id, it) }
+            }
+        }
+        publishLocked()
     }
 
     private fun publishLocked() {

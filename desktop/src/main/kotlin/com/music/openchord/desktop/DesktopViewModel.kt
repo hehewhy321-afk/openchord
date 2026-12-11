@@ -250,6 +250,7 @@ class DesktopViewModel(
     private val resolveVideoStream: suspend (String) -> DesktopVideoStream? =
         MpvVideoController.Companion::defaultVideoStreamResolver,
     private val deferredStartupDelayMs: Long = 0L,
+    private val mediaKeysBridgeFactory: (() -> MediaKeysBridge)? = null,
 ) {
     interface DiscordPresenceBridge : Closeable {
         fun updatePresence(song: Song?, isPlaying: Boolean, positionMs: Long, durationMs: Long)
@@ -491,9 +492,19 @@ class DesktopViewModel(
         downloadsManager?.downloadedIds ?: MutableStateFlow<Set<String>>(emptySet()).asStateFlow()
     val downloadProgress: StateFlow<Map<String, Float>> =
         downloadsManager?.activeProgress ?: MutableStateFlow<Map<String, Float>>(emptyMap()).asStateFlow()
+    @Volatile
+    private var activeMediaKeysBridge: MediaKeysBridge? = mediaKeysBridge
+
     val downloadedSongs: StateFlow<List<Song>> = downloadedEntries
         .map { map -> map.values.sortedByDescending { it.addedAtMs }.map(DownloadedTrackEntry::toSong) }
-        .stateIn(scope, SharingStarted.Eagerly, downloadsManager?.downloadedSongs().orEmpty())
+        .stateIn(
+            scope,
+            SharingStarted.Eagerly,
+            downloadsManager?.entries?.value?.values
+                ?.sortedByDescending { it.addedAtMs }
+                ?.map(DownloadedTrackEntry::toSong)
+                .orEmpty(),
+        )
     val likedSongs: StateFlow<List<Song>> =
         likesStore?.likedSongs ?: MutableStateFlow<List<Song>>(emptyList()).asStateFlow()
     val replaySnapshot: StateFlow<DesktopReplaySnapshot> =
@@ -586,15 +597,26 @@ class DesktopViewModel(
         if (initialAudioLab.shapesSound || !initialAudioLab.playback.isNormal || initialAudioLab.volume.enabled) {
             engine.applyAudioLab(initialAudioLab)
         }
-        authStore?.applyToInnertube()
-        likesStore?.seedToLikeState(onlyPending = false)
+        if (authStore?.isHydrated == true) {
+            authStore.applyToInnertube()
+        }
+        if (likesStore?.isHydrated == true) {
+            likesStore.seedToLikeState(onlyPending = false)
+        }
 
         if (autoLoadHome) {
             loadHome()
         }
 
         val runSecondaryStartup: () -> Unit = {
-            mediaKeysBridge?.start(
+            val bridge = activeMediaKeysBridge ?: mediaKeysBridgeFactory?.invoke()?.also {
+                if (!closed.get()) {
+                    activeMediaKeysBridge = it
+                } else {
+                    runCatching { it.close() }
+                }
+            }
+            bridge?.start(
                 MediaTransportCallbacks(
                     onPlay = { engine.setPlaying(true) },
                     onPause = { engine.setPlaying(false) },
@@ -709,8 +731,34 @@ class DesktopViewModel(
                 updateListeningStats(isPlaying = snap.isPlaying)
                 publishMediaKeysMetadata(_currentSong.value, snap)
                 publishDiscordPresence(_currentSong.value, snap)
-                mediaKeysBridge?.updatePosition(snap.positionMs.coerceAtLeast(0L) * 1_000L)
+                activeMediaKeysBridge?.updatePosition(snap.positionMs.coerceAtLeast(0L) * 1_000L)
             }
+        }
+    }
+
+    /**
+     * Completes post-hydration startup work (account refresh, library playlists, local scan,
+     * liked-song download sync, and update check) once deferred disk stores are ready.
+     */
+    fun runPostFrameAccountRefreshAndScan(checkUpdates: Boolean = true) {
+        if (closed.get()) return
+        if (settings.downloadLikedSongs.value && likesStore != null && downloadsManager != null) {
+            val initialLiked = likesStore.likedSongs.value
+            if (initialLiked.isNotEmpty()) {
+                scope.launch {
+                    downloadsManager.syncLikedSongs(initialLiked)
+                }
+            }
+        }
+        if (authStore?.signedIn?.value == true) {
+            refreshAccount()
+            loadLibraryPlaylists()
+        }
+        if (settings.localFolders.value.isNotEmpty()) {
+            scanLocalLibrary()
+        }
+        if (checkUpdates) {
+            checkForUpdates(userInitiated = false)
         }
     }
 
@@ -2584,7 +2632,7 @@ class DesktopViewModel(
     }
 
     private fun publishMediaKeysMetadata(song: Song?, snap: PlaybackStateSnapshot) {
-        val bridge = mediaKeysBridge ?: return
+        val bridge = activeMediaKeysBridge ?: return
         if (song == null) return
         val durationMs = snap.durationMs.coerceAtLeast(0L)
         if (
@@ -2743,7 +2791,8 @@ class DesktopViewModel(
         lyricsController.close()
         discordActions.close()
         discordWorkerJob?.cancel()
-        runCatching { mediaKeysBridge?.close() }
+        runCatching { activeMediaKeysBridge?.close() }
+        activeMediaKeysBridge = null
         runCatching { discordPresence?.clearPresence() }
         runCatching { discordPresence?.close() }
         runCatching { smbProxy.close() }

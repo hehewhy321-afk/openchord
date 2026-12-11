@@ -66,6 +66,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.SwingUtilities
 import kotlin.concurrent.thread
 import kotlin.system.exitProcess
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private interface DwmapiBridge : Library {
     fun DwmSetWindowAttribute(
@@ -124,20 +127,22 @@ fun main() {
     }
 
     val settings = DesktopSettingsStore(dirs.settingsFile())
-    val authStore = DesktopAuthStore(dirs.configDir.resolve("auth.json"))
-    authStore.applyToInnertube()
-    DesktopStreamHooks.install(dirs = dirs, settings = settings)
     DesktopImageLoader.install(cacheDir = dirs.cacheDir)
     LyricsTranslation.cacheDir = dirs.cacheDir.toFile()
 
-    val likesStore = DesktopLikesStore(dirs.dataDir.resolve("likes.json"))
+    val authStore = DesktopAuthStore(dirs.configDir.resolve("auth.json"), deferLoad = true)
+    val likesStore = DesktopLikesStore(
+        file = dirs.dataDir.resolve("likes.json"),
+        seedLikeStateOnInit = false,
+        deferLoad = true,
+    )
     val downloadsDir = dirs.dataDir.resolve("downloads")
     val downloadsManager = DesktopDownloadsManager(
         downloadsDir = downloadsDir,
         indexFile = downloadsDir.resolve("index.json"),
+        deferLoad = true,
     )
-    val listeningStats = DesktopListeningStats(dirs.dataDir.resolve("listening"))
-    val mediaKeysBridge = PlatformMediaKeysBridge.create()
+    val listeningStats = DesktopListeningStats(dirs.dataDir.resolve("listening"), deferLoad = true)
 
     val engine = MpvAudioEngine(
         dataDir = dirs.dataDir,
@@ -146,12 +151,15 @@ fun main() {
     val viewModel = DesktopViewModel(
         settings = settings,
         engine = engine,
+        autoLoadHome = false,
         authStore = authStore,
+        sourceManager = com.music.openchord.desktop.platform.DesktopSourceRuntime.attach(settings, deferLoad = true),
         likesStore = likesStore,
         downloadsManager = downloadsManager,
         listeningStats = listeningStats,
-        mediaKeysBridge = mediaKeysBridge,
-        deferredStartupDelayMs = 800L,
+        checkUpdatesOnStartup = false,
+        deferredStartupDelayMs = 150L,
+        mediaKeysBridgeFactory = PlatformMediaKeysBridge::create,
     )
 
     AppUi.install(
@@ -179,14 +187,48 @@ fun main() {
         var isTextInputFocused by remember { mutableStateOf(false) }
         var windowVisible by remember { mutableStateOf(true) }
         var trayReady by remember { mutableStateOf(false) }
+        var mainAwtWindow by remember { mutableStateOf<java.awt.Window?>(null) }
         val shutdownStarted = remember { AtomicBoolean(false) }
 
+        val restoreAndFocusWindow = {
+            windowVisible = true
+            windowState.isMinimized = false
+            SwingUtilities.invokeLater {
+                mainAwtWindow?.let { win ->
+                    (win as? java.awt.Frame)?.let { frame ->
+                        if ((frame.extendedState and java.awt.Frame.ICONIFIED) != 0) {
+                            frame.extendedState = frame.extendedState and java.awt.Frame.ICONIFIED.inv()
+                        }
+                    }
+                    if (!win.isVisible) {
+                        win.isVisible = true
+                    }
+                    win.toFront()
+                    win.requestFocus()
+                }
+            }
+        }
+
         LaunchedEffect(Unit) {
-            trayReady = true
             instanceLock.setFocusHandler {
                 SwingUtilities.invokeLater {
-                    windowVisible = true
-                    windowState.isMinimized = false
+                    restoreAndFocusWindow()
+                }
+            }
+            launch(Dispatchers.IO) {
+                authStore.hydrate()
+                DesktopStreamHooks.install(dirs = dirs, settings = settings)
+                authStore.applyToInnertube()
+                viewModel.loadHome()
+                likesStore.hydrate(seedLikeState = true)
+                downloadsManager.hydrate()
+                listeningStats.hydrate()
+                viewModel.runPostFrameAccountRefreshAndScan(checkUpdates = true)
+            }
+            launch(Dispatchers.IO) {
+                TrayController.createTrayIconPainter()
+                withContext(Dispatchers.Main) {
+                    trayReady = true
                 }
             }
         }
@@ -242,6 +284,7 @@ fun main() {
         }
 
         val shutdownAndExit = {
+            windowVisible = false
             val worker = thread(isDaemon = true, name = "openchord-shutdown") {
                 performShutdown()
             }
@@ -260,10 +303,7 @@ fun main() {
                 onPlayPause = viewModel::togglePlayPause,
                 onNext = viewModel::next,
                 onPrevious = viewModel::previous,
-                onShowWindow = {
-                    windowVisible = true
-                    windowState.isMinimized = false
-                },
+                onShowWindow = restoreAndFocusWindow,
                 onQuit = shutdownAndExit,
             )
         }
@@ -339,9 +379,12 @@ fun main() {
                 }
             },
         ) {
-            LaunchedEffect(window, useDarkTitleBar, minimalPlayerMode) {
+            LaunchedEffect(window, windowVisible, useDarkTitleBar, minimalPlayerMode) {
+                mainAwtWindow = window
                 window.minimumSize = java.awt.Dimension(820, 560)
-                applyWindowsDarkTitleBar(window, isDark = useDarkTitleBar)
+                if (windowVisible) {
+                    applyWindowsDarkTitleBar(window, isDark = useDarkTitleBar)
+                }
             }
             CompositionLocalProvider(LocalLifecycleOwner provides desktopLifecycleOwner) {
                 val focusManager = LocalFocusManager.current
@@ -363,10 +406,7 @@ fun main() {
             viewModel = viewModel,
             mainWindowVisible = windowVisible,
             mainWindowMinimized = windowState.isMinimized,
-            onRestoreMainWindow = {
-                windowVisible = true
-                windowState.isMinimized = false
-            },
+            onRestoreMainWindow = restoreAndFocusWindow,
         )
     }
 }

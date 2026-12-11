@@ -82,6 +82,7 @@ class DesktopDownloadsManager(
     private val maxConcurrent: Int = DEFAULT_MAX_CONCURRENT,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clockMs: () -> Long = System::currentTimeMillis,
+    deferLoad: Boolean = false,
 ) {
     private val indexLock = Any()
     private val perTrackLocks = ConcurrentHashMap<String, Mutex>()
@@ -94,6 +95,7 @@ class DesktopDownloadsManager(
     private val indexSerializer = ListSerializer(DownloadedTrackEntry.serializer())
 
     private val entriesMap = LinkedHashMap<String, DownloadedTrackEntry>()
+    private var loaded: Boolean = !deferLoad
 
     private val _entries = MutableStateFlow<Map<String, DownloadedTrackEntry>>(emptyMap())
     val entries: StateFlow<Map<String, DownloadedTrackEntry>> = _entries.asStateFlow()
@@ -105,16 +107,33 @@ class DesktopDownloadsManager(
     val activeProgress: StateFlow<Map<String, Float>> = _activeProgress.asStateFlow()
 
     init {
-        loadIndex()
+        if (!deferLoad) {
+            loadIndex()
+        }
     }
 
-    fun downloadedSongs(): List<Song> =
-        _entries.value.values
+    /** Hydrates the downloads index and prunes missing files on a background IO thread. */
+    fun hydrate() {
+        synchronized(indexLock) {
+            ensureIndexLoadedLocked()
+        }
+    }
+
+    internal val isHydrated: Boolean
+        get() = synchronized(indexLock) { loaded }
+
+    fun downloadedSongs(): List<Song> {
+        hydrate()
+        return _entries.value.values
             .sortedByDescending { it.addedAtMs }
             .map(DownloadedTrackEntry::toSong)
+    }
 
     fun localFileUriFor(videoId: String): String? {
-        val entry = synchronized(indexLock) { entriesMap[videoId] } ?: return null
+        val entry = synchronized(indexLock) {
+            ensureIndexLoadedLocked()
+            entriesMap[videoId]
+        } ?: return null
         val path = runCatching { Path.of(entry.filePath) }.getOrNull() ?: return null
         if (!Files.isRegularFile(path)) {
             synchronized(indexLock) {
@@ -180,6 +199,7 @@ class DesktopDownloadsManager(
 
     fun deleteDownload(videoId: String) {
         val removed = synchronized(indexLock) {
+            ensureIndexLoadedLocked()
             entriesMap.remove(videoId)?.also {
                 publishAndPersistIndexLocked()
             }
@@ -194,7 +214,10 @@ class DesktopDownloadsManager(
     }
 
     private fun existingValidEntry(videoId: String): DownloadedTrackEntry? {
-        val entry = synchronized(indexLock) { entriesMap[videoId] } ?: return null
+        val entry = synchronized(indexLock) {
+            ensureIndexLoadedLocked()
+            entriesMap[videoId]
+        } ?: return null
         val path = runCatching { Path.of(entry.filePath) }.getOrNull()
         if (path != null && Files.isRegularFile(path)) {
             return entry
@@ -430,28 +453,39 @@ class DesktopDownloadsManager(
     private fun isGooglevideoUrl(url: String): Boolean =
         url.toHttpUrlOrNull()?.host?.endsWith("googlevideo.com", ignoreCase = true) == true
 
+    private fun ensureIndexLoadedLocked() {
+        if (!loaded) {
+            loadIndexLocked()
+        }
+    }
+
     private fun loadIndex() {
+        synchronized(indexLock) {
+            loadIndexLocked()
+        }
+    }
+
+    private fun loadIndexLocked() {
+        loaded = true
         if (!Files.isRegularFile(indexFile)) return
         val raw = runCatching { Files.readString(indexFile) }.getOrNull() ?: return
         if (raw.isBlank()) return
-        val loaded = runCatching { json.decodeFromString(indexSerializer, raw) }.getOrNull() ?: return
+        val loadedEntries = runCatching { json.decodeFromString(indexSerializer, raw) }.getOrNull() ?: return
 
-        synchronized(indexLock) {
-            entriesMap.clear()
-            var pruned = false
-            for (entry in loaded) {
-                val path = runCatching { Path.of(entry.filePath) }.getOrNull()
-                if (path != null && Files.isRegularFile(path)) {
-                    entriesMap[entry.videoId] = entry
-                } else {
-                    pruned = true
-                }
-            }
-            if (pruned) {
-                publishAndPersistIndexLocked()
+        entriesMap.clear()
+        var pruned = false
+        for (entry in loadedEntries) {
+            val path = runCatching { Path.of(entry.filePath) }.getOrNull()
+            if (path != null && Files.isRegularFile(path)) {
+                entriesMap[entry.videoId] = entry
             } else {
-                publishLocked()
+                pruned = true
             }
+        }
+        if (pruned) {
+            publishAndPersistIndexLocked()
+        } else {
+            publishLocked()
         }
     }
 

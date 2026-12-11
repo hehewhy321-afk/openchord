@@ -297,13 +297,24 @@ class MpvProcessSupervisor(
                 add("--wid=$videoWid")
                 if (isWindows) {
                     add("--vo=gpu,direct3d")
+                    add("--gpu-api=d3d11,auto")
+                } else {
+                    add("--vo=gpu,x11")
                 }
                 add("--hwdec=auto-safe")
+                add("--profile=fast")
+                add("--framedrop=vo")
+                add("--cache=yes")
+                add("--demuxer-max-bytes=48MiB")
+                add("--demuxer-readahead-secs=15")
+                add("--vd-lavc-fast")
+                add("--hr-seek=no")
+                add("--interpolation=no")
+                add("--video-sync=audio")
                 if (noAudio) {
                     add("--no-audio")
                     add("--mute=yes")
                     add("--keep-open=yes")
-                    add("--hr-seek=yes")
                     add("--osc=no")
                     add("--osd-level=0")
                     add("--input-default-bindings=no")
