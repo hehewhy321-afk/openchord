@@ -109,14 +109,11 @@ compose.desktop {
             description = "OpenChord Desktop Music Player"
             vendor = "OpenChord"
             modules(
-                "java.instrument",
                 "java.management",
                 "java.naming",
                 "java.net.http",
                 "java.scripting",
                 "java.security.jgss",
-                "java.sql",
-                "jdk.dynalink",
                 "jdk.httpserver",
                 "jdk.jfr",
                 "jdk.jsobject",
@@ -127,6 +124,11 @@ compose.desktop {
             )
 
             windows {
+                console = false
+                shortcut = true
+                menu = true
+                perUserInstall = true
+                dirChooser = true
                 menuGroup = "OpenChord"
                 upgradeUuid = "b8c4e7a2-5c31-4f9e-8b1a-7d3e9f2a1c40"
                 iconFile.set(file("packaging/windows/openchord.ico"))

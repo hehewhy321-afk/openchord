@@ -142,6 +142,7 @@ import com.music.bitchord.data.model.withoutVideos
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.ui.LocalPullToRefreshEnabled
 import com.music.bitchord.ui.LyricsProviderState
+import com.music.bitchord.ui.components.DesktopShelfRowChrome
 import com.music.bitchord.ui.components.LocalAnimationSpeed
 import com.music.bitchord.ui.components.LocalBlurQuality
 import com.music.bitchord.ui.components.LocalBlurStrengthDp
@@ -152,6 +153,7 @@ import com.music.bitchord.ui.components.LocalIsDesktopLayout
 import com.music.bitchord.ui.components.LocalLyricsWordAnimation
 import com.music.bitchord.ui.components.LocalMinimalPlayerMode
 import com.music.bitchord.ui.components.LocalPlaylistStyle
+import com.music.bitchord.ui.components.LocalShelfRowChrome
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.SearchField
@@ -442,6 +444,7 @@ fun DesktopShell(
             LocalMinimalPlayerMode provides minimalPlayerMode,
             LocalLyricsWordAnimation provides wordAnimation,
             LocalIsDesktopLayout provides true,
+            LocalShelfRowChrome provides DesktopShelfRowChrome,
         ) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val windowWidth = maxWidth

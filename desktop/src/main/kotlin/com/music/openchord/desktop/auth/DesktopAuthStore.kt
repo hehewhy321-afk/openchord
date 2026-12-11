@@ -100,7 +100,10 @@ data class DesktopAccountSession(
  * File-backed multi-account YouTube Music credential store for Desktop.
  * Writes `auth.json` atomically and restricts permissions to POSIX `0600` on Linux/macOS.
  */
-class DesktopAuthStore(private val file: Path) {
+class DesktopAuthStore(
+    private val file: Path,
+    deferLoad: Boolean = false,
+) {
 
     @Serializable
     private data class AuthSnapshot(
@@ -125,14 +128,28 @@ class DesktopAuthStore(private val file: Path) {
     val signedIn: StateFlow<Boolean> = _signedIn.asStateFlow()
 
     private var activeAccountId: String? = null
+    private var loaded: Boolean = !deferLoad
 
     init {
-        load()
+        if (!deferLoad) {
+            load()
+        }
     }
+
+    /** Loads persisted credentials from disk once (safe to call from background IO thread). */
+    fun hydrate() {
+        synchronized(lock) {
+            ensureLoadedLocked()
+        }
+    }
+
+    internal val isHydrated: Boolean
+        get() = synchronized(lock) { loaded }
 
     /** Adds or updates [session], activates it, and persists the updated account list. */
     fun saveAndActivate(session: DesktopAccountSession) {
         synchronized(lock) {
+            ensureLoadedLocked()
             val normalized = session.copy(cookie = normalizeCookieHeader(session.cookie))
             val current = _sessions.value.toMutableList()
             val idx = current.indexOfFirst { it.accountId == normalized.accountId }
@@ -148,6 +165,7 @@ class DesktopAuthStore(private val file: Path) {
 
     /** Switches the active session to [accountId]; returns `false` if no such account exists. */
     fun switchAccount(accountId: String): Boolean = synchronized(lock) {
+        ensureLoadedLocked()
         if (_sessions.value.none { it.accountId == accountId }) return false
         activeAccountId = accountId
         publishAndPersistLocked(_sessions.value)
@@ -156,6 +174,7 @@ class DesktopAuthStore(private val file: Path) {
 
     /** Removes [accountId] and falls back to the first remaining session if it was active. */
     fun removeAccount(accountId: String): DesktopAccountSession? = synchronized(lock) {
+        ensureLoadedLocked()
         val remaining = _sessions.value.filterNot { it.accountId == accountId }
         if (activeAccountId == accountId) {
             activeAccountId = remaining.firstOrNull()?.accountId
@@ -167,6 +186,7 @@ class DesktopAuthStore(private val file: Path) {
     /** Clears all stored desktop sessions and resets the active signed-in state. */
     fun signOut() {
         synchronized(lock) {
+            ensureLoadedLocked()
             activeAccountId = null
             publishAndPersistLocked(emptyList())
         }
@@ -177,7 +197,10 @@ class DesktopAuthStore(private val file: Path) {
      * with the current active session, or clears both when signed out.
      */
     fun applyToInnertube() {
-        val active = synchronized(lock) { _activeSession.value }
+        val active = synchronized(lock) {
+            ensureLoadedLocked()
+            _activeSession.value
+        }
         if (active != null && hasRequiredYoutubeAuthCookies(active.cookie)) {
             // Setting cookie clears channelOverride when changed, so selectChannel must come after.
             Innertube.cookie = active.cookie
@@ -192,8 +215,14 @@ class DesktopAuthStore(private val file: Path) {
         }
     }
 
+    private fun ensureLoadedLocked() {
+        if (loaded) return
+        load()
+    }
+
     private fun load() {
         synchronized(lock) {
+            loaded = true
             if (!Files.isRegularFile(file)) {
                 updateFlowsLocked(emptyList())
                 return

@@ -109,19 +109,23 @@ class KtorPartyTransport : PartyTransport {
         explicitNulls = false
     }
 
-    private val client = HttpClient(OkHttp) {
-        engine {
-            config {
-                readTimeout(0, TimeUnit.MILLISECONDS)
-                connectTimeout(15, TimeUnit.SECONDS)
-                pingInterval(20, TimeUnit.SECONDS)
-                retryOnConnectionFailure(true)
+    private val clientLazy = lazy {
+        HttpClient(OkHttp) {
+            engine {
+                config {
+                    readTimeout(0, TimeUnit.MILLISECONDS)
+                    connectTimeout(15, TimeUnit.SECONDS)
+                    pingInterval(20, TimeUnit.SECONDS)
+                    retryOnConnectionFailure(true)
+                }
             }
+            install(ContentNegotiation) { json(json) }
+            install(WebSockets)
+            expectSuccess = false
         }
-        install(ContentNegotiation) { json(json) }
-        install(WebSockets)
-        expectSuccess = false
     }
+    private val client: HttpClient
+        get() = clientLazy.value
 
     override suspend fun createParty(httpBase: String, request: JoinRequest): PartyMembership {
         val response = client.post("$httpBase/api/parties") {
@@ -185,7 +189,9 @@ class KtorPartyTransport : PartyTransport {
     }
 
     override fun close() {
-        client.close()
+        if (clientLazy.isInitialized()) {
+            client.close()
+        }
     }
 
     private suspend fun HttpResponse.toPartyException(): ListenTogetherException {

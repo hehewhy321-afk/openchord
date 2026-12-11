@@ -44,19 +44,28 @@ object DesktopSourceRuntime {
     fun attach(
         settings: DesktopSettingsStore,
         http: ModuleHttpClient = KtorModuleHttpClient,
+        deferLoad: Boolean = false,
     ): SharedSourceManager {
         if (attachedSettings === settings && http === KtorModuleHttpClient) {
+            if (!deferLoad) {
+                hydrate(settings)
+            }
             return manager
         }
-        val created = createManager(settings, http)
+        val created = createManager(settings, http, deferLoad = deferLoad)
         attachedSettings = settings
         manager = created
         return created
     }
 
+    fun hydrate(settings: DesktopSettingsStore) {
+        manager.loadFromJson(settings.getRawString(DesktopSettingsStore.KEY_SOURCE_MODULES))
+    }
+
     fun createManager(
         settings: DesktopSettingsStore,
         http: ModuleHttpClient = KtorModuleHttpClient,
+        deferLoad: Boolean = false,
     ): SharedSourceManager {
         lateinit var mgr: SharedSourceManager
         mgr = SharedSourceManager(
@@ -68,7 +77,9 @@ object DesktopSourceRuntime {
                 settings.setRawString(DesktopSettingsStore.KEY_SOURCE_MODULES, mgr.exportToJson())
             },
         )
-        mgr.loadFromJson(settings.getRawString(DesktopSettingsStore.KEY_SOURCE_MODULES))
+        if (!deferLoad) {
+            mgr.loadFromJson(settings.getRawString(DesktopSettingsStore.KEY_SOURCE_MODULES))
+        }
         return mgr
     }
 

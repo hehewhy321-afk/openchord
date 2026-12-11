@@ -2,6 +2,7 @@ package com.music.openchord.desktop
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
@@ -178,5 +179,22 @@ class DesktopPackagingMetadataTest {
         assertTrue("nativeDistributions must declare modules(...)", content.contains("modules("))
         assertTrue("JavaFX WebView requires jdk.jsobject to avoid JNI FindClass crash", content.contains("\"jdk.jsobject\""))
         assertTrue("Desktop JS/network stack requires java.scripting and java.net.http", content.contains("\"java.scripting\"") && content.contains("\"java.net.http\""))
+        assertTrue("Desktop SMB proxy requires jdk.httpserver", content.contains("\"jdk.httpserver\""))
+        assertFalse("Unused java.instrument should be omitted from runtime image", content.contains("\"java.instrument\""))
+        assertFalse("Unused java.sql should be omitted from runtime image", content.contains("\"java.sql\""))
+        assertFalse("Unused jdk.dynalink should be omitted from runtime image", content.contains("\"jdk.dynalink\""))
+    }
+
+    @Test
+    fun `windows nativeDistributions enables desktop shortcut, start menu, and GUI-only install options`() {
+        val content = readRepoFile("desktop/build.gradle.kts")
+        val windowsBlock = content.substringAfter("windows {", "").substringBefore("}", "")
+        assertTrue("Expected windows { ... } block in desktop/build.gradle.kts", windowsBlock.isNotBlank())
+        assertTrue("Windows installer must enable desktop shortcut by default", windowsBlock.contains("shortcut = true"))
+        assertTrue("Windows installer must enable Start Menu entry", windowsBlock.contains("menu = true"))
+        assertTrue("Windows installer must use per-user install", windowsBlock.contains("perUserInstall = true"))
+        assertTrue("Windows installer must allow directory chooser", windowsBlock.contains("dirChooser = true"))
+        assertTrue("Windows installer must set menuGroup = \"OpenChord\"", windowsBlock.contains("menuGroup = \"OpenChord\""))
+        assertTrue("Windows app must disable console window (console = false)", windowsBlock.contains("console = false"))
     }
 }
