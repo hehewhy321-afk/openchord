@@ -65,6 +65,9 @@ import com.music.bitchord.ui.components.ExplicitBadge
 import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.ui.icons.OpenChordLikeFilled
+import com.music.bitchord.ui.icons.OpenChordLikeOutlined
+import com.music.bitchord.ui.icons.rememberLikePopScale
 import com.music.bitchord.ui.theme.stableStatusBarInsets
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.canvas.CanvasSource
@@ -537,12 +540,13 @@ internal fun LandscapeCredits(
         GlassDiscPair(hazeState = hazeState, overlayOpen = overlayOpen) {
             val liked = likeStatus == LikeStatus.LIKE
             CircleGlyph(
-                icon = if (liked) BitChordIcons.StarFilled else BitChordIcons.Star,
+                icon = if (liked) OpenChordLikeFilled else OpenChordLikeOutlined,
                 contentDescription = stringResource(
                     if (liked) Res.string.remove_from_liked else Res.string.like,
                 ),
                 onClick = onToggleLike,
                 active = liked,
+                popScale = rememberLikePopScale(liked),
                 haptic = if (liked) Haptic.ToggleOff else Haptic.ToggleOn,
             )
             Spacer(Modifier.width(8.dp))

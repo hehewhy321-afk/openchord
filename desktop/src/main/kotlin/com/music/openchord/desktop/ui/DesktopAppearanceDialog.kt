@@ -75,10 +75,12 @@ import com.music.bitchord.data.appearance.IpodTheme
 import com.music.bitchord.data.appearance.IpodWheelColor
 import com.music.bitchord.data.appearance.LyricsMotionStyle
 import com.music.bitchord.data.appearance.PlayerAppearanceLayout
+import com.music.bitchord.data.appearance.PlayerSliderStyle
 import com.music.bitchord.data.appearance.PlayerStyleFamily
 import com.music.bitchord.data.appearance.PlaylistStyle
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.ui.opendeck.rememberOpenDeckThemeCatalog
+import com.music.bitchord.ui.player.PlayerSliderStyleCard
 import com.music.openchord.desktop.os.DesktopFilePicker
 import com.music.openchord.desktop.platform.AppFont
 import com.music.openchord.desktop.platform.DesktopBorderEffect
@@ -230,6 +232,7 @@ fun DesktopAppearanceStudioContent(
 
     val homeStyle by settings.homeStyle.collectAsStateWithLifecycle()
     val playlistStyle by settings.playlistStyle.collectAsStateWithLifecycle()
+    val playerSliderStyle by settings.playerSliderStyle.collectAsStateWithLifecycle()
     val coverCornerRadiusDp by settings.coverCornerRadiusDp.collectAsStateWithLifecycle()
     val blurStrengthDp by settings.blurStrengthDp.collectAsStateWithLifecycle()
     val blurQuality by settings.blurQuality.collectAsStateWithLifecycle()
@@ -607,6 +610,21 @@ fun DesktopAppearanceStudioContent(
                         subtitle = style.subtitle,
                         selected = playlistStyle == style,
                         onClick = { settings.setPlaylistStyle(style) },
+                        modifier = itemMod,
+                    )
+                },
+            )
+            Spacer(Modifier.height(12.dp))
+            Text("Player Slider Style", style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(6.dp))
+            StudioResponsiveGrid(
+                items = PlayerSliderStyle.entries,
+                columnsWide = 4,
+                itemContent = { style, itemMod ->
+                    PlayerSliderStyleCard(
+                        style = style,
+                        selected = playerSliderStyle == style,
+                        onClick = { settings.setPlayerSliderStyle(style) },
                         modifier = itemMod,
                     )
                 },

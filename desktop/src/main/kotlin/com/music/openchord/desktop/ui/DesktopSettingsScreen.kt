@@ -97,6 +97,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.appearance.LyricsWordAnimation
+import com.music.bitchord.data.appearance.PlayerSliderStyle
 import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.AutomixPerformanceMode
 import com.music.bitchord.playback.EqLayout
@@ -107,6 +108,7 @@ import com.music.bitchord.ui.audiolab.AudioLabHostBridge
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.player.LyricsWordAnimationEffects
+import com.music.bitchord.ui.player.PlayerSliderStyleCard
 import com.music.bitchord.ui.player.FloatingLyricsPreferences
 import com.music.bitchord.ui.player.MAX_LYRICS_OFFSET_MS
 import com.music.bitchord.ui.player.MIN_LYRICS_OFFSET_MS
@@ -522,7 +524,7 @@ fun DesktopSettingsScreen(
                     ) {
                         val showAppearance = shouldShowSection(
                             isSearching, normalizedQuery, selectedCategory, SettingsCategory.APPEARANCE,
-                            "appearance theme dark light system minimal zen border light neon prism aurora mochy studio deck skin font typography blur corner radius",
+                            "appearance theme dark light system minimal zen border light neon prism aurora mochy studio deck skin font typography blur corner radius slider progress bar scrubber seekbar wavy equalizer neon glow segmented dot matrix dual ribbon stepped vu",
                         )
                         val showPlayback = shouldShowSection(
                             isSearching, normalizedQuery, selectedCategory, SettingsCategory.PLAYBACK,
@@ -793,6 +795,7 @@ private fun AppearanceAndStudioSection(
     val borderEffect by settings.borderEffect.collectAsStateWithLifecycle()
     val minimizeToTray by settings.minimizeToTray.collectAsStateWithLifecycle()
     val deckLayout by settings.deckLayout.collectAsStateWithLifecycle()
+    val playerSliderStyle by settings.playerSliderStyle.collectAsStateWithLifecycle()
     var inlineStudioExpanded by remember { mutableStateOf(false) }
 
     // Mochy Customise Studio hero card
@@ -938,6 +941,40 @@ private fun AppearanceAndStudioSection(
             onCheckedChange = onMinimizeToTrayChange,
             enabled = traySupported,
         )
+    }
+
+    SettingsSectionCard(
+        icon = Icons.Rounded.Tune,
+        title = "Player Slider & Progress Bar Style",
+        subtitle = "Active: ${playerSliderStyle.displayName} · Live animated progress bars across player layouts",
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val cols = when {
+                maxWidth >= 760.dp -> 4
+                maxWidth >= 460.dp -> 2
+                else -> 1
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PlayerSliderStyle.entries.chunked(cols).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        rowItems.forEach { style ->
+                            PlayerSliderStyleCard(
+                                style = style,
+                                selected = playerSliderStyle == style,
+                                onClick = { settings.setPlayerSliderStyle(style) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(cols - rowItems.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
     }
 
     AnimatedVisibility(visible = inlineStudioExpanded) {

@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
 import com.music.bitchord.R
+import com.music.bitchord.ui.icons.OpenChordLikeIcon
 import com.music.bitchord.ui.mochy.AnimatedPlayGlyph
 import com.music.bitchord.ui.mochy.AnimatedSkipGlyph
 import com.music.bitchord.ui.mochy.LocalMochyArtworkColor
@@ -202,8 +203,9 @@ private val ActiveFill = Color.White.copy(alpha = 0.32f)
 
 private class MenuItem(
     val label: String,
-    @DrawableRes val icon: Int,
+    @DrawableRes val icon: Int = 0,
     val active: Boolean = false,
+    val glyph: (@Composable (Color) -> Unit)? = null,
     val onClick: () -> Unit,
 )
 
@@ -372,8 +374,15 @@ internal fun BoxScope.StyleMenu(
             listOf(
                 MenuItem(
                     label = if (liked) MochyStrings.LIKED else MochyStrings.LIKE,
-                    icon = if (liked) R.drawable.mochy_heart else R.drawable.mochy_heart_unfill,
                     active = liked,
+                    glyph = { tint ->
+                        OpenChordLikeIcon(
+                            isLiked = liked,
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(if (pill) 20.dp else (buttonSize + 6.dp) * 0.5f),
+                        )
+                    },
                 ) { params.onToggleLike() },
                 MenuItem(MochyStrings.SHUFFLE, R.drawable.mochy_shuffle, active = params.shuffleEnabled) {
                     params.onToggleShuffle()
@@ -446,7 +455,7 @@ internal fun BoxScope.StyleMenu(
                         )
                     }
                     if (!atStart) label()
-                    StyleCircle(icon = item.icon, tones = tones, size = buttonSize + 6.dp, onClick = item.onClick, pill = pill, active = item.active)
+                    StyleCircle(icon = item.icon, tones = tones, size = buttonSize + 6.dp, onClick = item.onClick, pill = pill, active = item.active, glyph = item.glyph)
                     if (atStart) label()
                 }
             }

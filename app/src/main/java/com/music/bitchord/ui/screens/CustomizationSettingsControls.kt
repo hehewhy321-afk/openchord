@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.RoundedCorner
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Swipe
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,10 +67,12 @@ import com.music.bitchord.data.appearance.CustomizationDefaults
 import com.music.bitchord.data.appearance.HomeStyle
 import com.music.bitchord.data.appearance.LyricsMotionStyle
 import com.music.bitchord.data.appearance.PlayerAppearanceLayout
+import com.music.bitchord.data.appearance.PlayerSliderStyle
 import com.music.bitchord.data.appearance.PlaylistStyle
 import com.music.bitchord.data.appearance.SongSwipeAction
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.IosSwitch
+import com.music.bitchord.ui.player.PlayerSliderStyleCard
 import com.music.bitchord.ui.theme.FontManager
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -164,6 +167,40 @@ internal fun CoverRoundingCustomizationRow() {
                 .fillMaxWidth()
                 .padding(start = ROW_INSET, end = ROW_INSET, bottom = 8.dp),
         )
+    }
+}
+
+@Composable
+internal fun PlayerSliderStyleCustomizationRow() {
+    val selected by AppSettings.playerSliderStyle.collectAsStateWithLifecycle()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 10.dp),
+    ) {
+        CustomizationHeaderRow(
+            icon = Icons.Rounded.Tune,
+            title = "Player Slider Style",
+            subtitle = selected.subtitle,
+            value = selected.displayName,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = ROW_INSET),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            PlayerSliderStyle.entries.forEach { style ->
+                PlayerSliderStyleCard(
+                    style = style,
+                    selected = style == selected,
+                    onClick = { AppSettings.setPlayerSliderStyle(style) },
+                    modifier = Modifier.width(156.dp),
+                )
+            }
+        }
     }
 }
 

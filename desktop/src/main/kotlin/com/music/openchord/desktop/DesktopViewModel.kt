@@ -6,6 +6,7 @@ import com.music.bitchord.data.innertube.InnerTubeXResolver
 import com.music.bitchord.data.innertube.Innertube
 import com.music.bitchord.data.innertube.InnertubeParser
 import com.music.bitchord.data.TrackLog
+import com.music.bitchord.data.appearance.PlayerSliderStyle
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.sources.builtin.SharedSourceManager
 import com.music.openchord.desktop.platform.DesktopSourceRuntime
@@ -2350,6 +2351,10 @@ class DesktopViewModel(
 
     fun setMinimizeToTray(enabled: Boolean) {
         settings.setMinimizeToTray(enabled)
+    }
+
+    fun setPlayerSliderStyle(style: PlayerSliderStyle) {
+        settings.setPlayerSliderStyle(style)
     }
 
     fun exportBackup(destination: Path): Result<Int> {

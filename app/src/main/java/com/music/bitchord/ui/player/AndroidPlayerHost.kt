@@ -23,6 +23,7 @@ import com.music.bitchord.data.appearance.IpodTheme
 import com.music.bitchord.data.appearance.IpodWheelColor
 import com.music.bitchord.data.appearance.LyricsMotionStyle
 import com.music.bitchord.data.appearance.PlayerAppearanceLayout
+import com.music.bitchord.data.appearance.PlayerSliderStyle
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.canvas.CanvasRepository
 import com.music.bitchord.data.listentogether.ListenTogether
@@ -111,6 +112,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val coverCornerRadiusDp get() = AppSettings.coverCornerRadiusDp
         override val homeStyle get() = AppSettings.homeStyle
         override val playlistStyle get() = AppSettings.playlistStyle
+        override val playerSliderStyle get() = AppSettings.playerSliderStyle
         override val blurStrengthDp get() = AppSettings.blurStrengthDp
         override val blurQuality get() = AppSettings.blurQuality
         override val elementBlur get() = AppSettings.elementBlur
@@ -163,6 +165,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override fun setDeckThemeId(value: String) = AppSettings.setPlayerDeckThemeId(value)
         override fun setDeckColorMode(value: DeckColorMode) = AppSettings.setPlayerDeckColorMode(value)
         override fun setDeckCustomAccent(value: Int?) = AppSettings.setPlayerDeckCustomAccent(value)
+        override fun setPlayerSliderStyle(value: PlayerSliderStyle) = AppSettings.setPlayerSliderStyle(value)
         override fun importDeckSkinJson(jsonText: String): DeckSkinParseResult =
             AppSettings.importCustomDeckSkin(jsonText)
         override fun removeCustomDeckSkin(skinId: String) = AppSettings.removeCustomDeckSkin(skinId)

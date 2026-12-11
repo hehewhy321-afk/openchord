@@ -24,8 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -74,8 +72,10 @@ import com.music.bitchord.ui.components.LocalIsDesktopLayout
 import com.music.bitchord.ui.components.LocalMinimalPlayerMode
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
+import com.music.bitchord.ui.icons.OpenChordLikeIcon
 import com.music.bitchord.ui.player.PlayerSettings
 import com.music.bitchord.ui.player.RepeatModes
+import com.music.bitchord.ui.player.ThinSlider
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -297,10 +297,11 @@ internal fun ModernTransportStrip(
             bg = pillFill,
             size = buttonSize,
         ) {
-            Icon(
-                imageVector = if (params.likeStatus == LikeStatus.LIKE) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                contentDescription = "Like",
-                tint = if (params.likeStatus == LikeStatus.LIKE) Color(0xFFFA2D48) else ink,
+            val liked = params.likeStatus == LikeStatus.LIKE
+            OpenChordLikeIcon(
+                isLiked = liked,
+                contentDescription = if (liked) "Unlike" else "Like",
+                tint = if (liked) Color(0xFFFA2D48) else ink,
                 modifier = Modifier.size(if (compact) 19.dp else 21.dp),
             )
         }
@@ -453,23 +454,14 @@ internal fun ModernSeekSlider(
     accentColor: Color = Color.White,
     inactiveTrackColor: Color = Color.White.copy(alpha = 0.22f),
     enabled: Boolean = durationMs > 0L,
+    isPlaying: Boolean = true,
 ) {
-    if (LocalIsDesktopLayout.current) {
-        DesktopSeekBar(
-            fraction = fraction,
-            enabled = enabled,
-            onSeekFraction = onSeekFraction,
-            accentColor = accentColor,
-            inactiveTrackColor = inactiveTrackColor,
-            modifier = modifier,
-        )
-        return
-    }
+    val isDesktop = LocalIsDesktopLayout.current
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
     val displayFraction = (if (dragging) dragFraction else fraction).coerceIn(0f, 1f)
 
-    Slider(
+    ThinSlider(
         value = displayFraction,
         onValueChange = { next ->
             dragging = true
@@ -482,21 +474,20 @@ internal fun ModernSeekSlider(
             }
         },
         enabled = enabled,
-        colors = SliderDefaults.colors(
-            thumbColor = accentColor,
-            activeTrackColor = accentColor,
-            inactiveTrackColor = inactiveTrackColor,
-            disabledThumbColor = accentColor.copy(alpha = 0.4f),
-            disabledActiveTrackColor = accentColor.copy(alpha = 0.4f),
-            disabledInactiveTrackColor = inactiveTrackColor.copy(alpha = 0.4f),
-        ),
+        isPlaying = isPlaying,
+        idleHeight = if (isDesktop) 5.dp else 6.dp,
+        activeHeight = if (isDesktop) 9.dp else 10.dp,
+        touchHeight = if (isDesktop) 26.dp else 30.dp,
+        activeColor = accentColor,
+        inactiveColor = inactiveTrackColor,
+        thumbColor = accentColor,
         modifier = modifier.fillMaxWidth(),
     )
 }
 
 /**
- * Precision desktop seekbar supporting instant click-to-seek and smooth horizontal dragging
- * without the bulky vertical touch padding of Material 3 mobile Slider.
+ * Precision seekbar supporting instant click-to-seek, smooth dragging, and all [PlayerSliderStyle]
+ * presets via [ThinSlider] without bulky Material 3 touch padding.
  */
 @Composable
 internal fun DesktopSeekBar(
@@ -506,86 +497,34 @@ internal fun DesktopSeekBar(
     modifier: Modifier = Modifier,
     accentColor: Color = Color.White,
     inactiveTrackColor: Color = Color.White.copy(alpha = 0.22f),
+    isPlaying: Boolean = true,
 ) {
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
-    val latestEnabled by rememberUpdatedState(enabled)
-    val latestSeek by rememberUpdatedState(onSeekFraction)
     val displayFraction = (if (dragging) dragFraction else fraction).coerceIn(0f, 1f)
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(26.dp)
-            .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    if (latestEnabled && size.width > 0) {
-                        latestSeek((offset.x / size.width).coerceIn(0f, 1f))
-                    }
-                }
-            }
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        if (latestEnabled && size.width > 0) {
-                            dragging = true
-                            dragFraction = (offset.x / size.width).coerceIn(0f, 1f)
-                        }
-                    },
-                    onHorizontalDrag = { change, _ ->
-                        if (latestEnabled && dragging && size.width > 0) {
-                            change.consume()
-                            dragFraction = (change.position.x / size.width).coerceIn(0f, 1f)
-                        }
-                    },
-                    onDragEnd = {
-                        if (dragging) {
-                            latestSeek(dragFraction.coerceIn(0f, 1f))
-                            dragging = false
-                        }
-                    },
-                    onDragCancel = { dragging = false },
-                )
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(modifier = Modifier.fillMaxWidth().height(18.dp)) {
-            val trackH = if (dragging) 5.5.dp.toPx() else 4.dp.toPx()
-            val trackTop = (size.height - trackH) / 2f
-            val corner = CornerRadius(trackH / 2f)
-            val activeAlpha = if (latestEnabled) 1f else 0.45f
-            drawRoundRect(
-                color = inactiveTrackColor,
-                topLeft = Offset(0f, trackTop),
-                size = Size(size.width, trackH),
-                cornerRadius = corner,
-            )
-            val fillW = (size.width * displayFraction).coerceIn(0f, size.width)
-            if (fillW > 0f) {
-                drawRoundRect(
-                    color = accentColor.copy(alpha = activeAlpha),
-                    topLeft = Offset(0f, trackTop),
-                    size = Size(fillW, trackH),
-                    cornerRadius = corner,
-                )
-            }
-            val thumbR = if (dragging) 7.5.dp.toPx() else 5.5.dp.toPx()
-            val thumbX = fillW.coerceIn(thumbR, (size.width - thumbR).coerceAtLeast(thumbR))
-            val center = Offset(thumbX, size.height / 2f)
+    ThinSlider(
+        value = displayFraction,
+        onValueChange = { next ->
+            dragging = true
+            dragFraction = next.coerceIn(0f, 1f)
+        },
+        onValueChangeFinished = {
             if (dragging) {
-                drawCircle(
-                    color = accentColor.copy(alpha = 0.25f),
-                    radius = thumbR + 4.dp.toPx(),
-                    center = center,
-                )
+                onSeekFraction(dragFraction.coerceIn(0f, 1f))
+                dragging = false
             }
-            drawCircle(
-                color = accentColor.copy(alpha = activeAlpha),
-                radius = thumbR,
-                center = center,
-            )
-        }
-    }
+        },
+        enabled = enabled,
+        isPlaying = isPlaying,
+        idleHeight = 5.dp,
+        activeHeight = 9.dp,
+        touchHeight = 26.dp,
+        activeColor = accentColor,
+        inactiveColor = inactiveTrackColor,
+        thumbColor = accentColor,
+        modifier = modifier.fillMaxWidth(),
+    )
 }
 
 @Composable
@@ -599,6 +538,7 @@ internal fun DesktopSeekBarWithTimestamps(
     accentColor: Color = Color.White,
     inactiveTrackColor: Color = ink.copy(alpha = 0.20f),
     centerHint: String? = null,
+    isPlaying: Boolean = true,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         DesktopSeekBar(
@@ -607,6 +547,7 @@ internal fun DesktopSeekBarWithTimestamps(
             onSeekFraction = onSeekFraction,
             accentColor = accentColor,
             inactiveTrackColor = inactiveTrackColor,
+            isPlaying = isPlaying,
         )
         Row(
             modifier = Modifier.fillMaxWidth(),

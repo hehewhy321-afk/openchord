@@ -133,6 +133,7 @@ import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.listentogether.PartyMember
 import com.music.bitchord.data.settings.TrackAnalysisState
 import com.music.bitchord.data.settings.AudioQuality
+import com.music.bitchord.data.appearance.PlayerSliderStyle
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.AutoMixVisualPhase
 import java.util.Locale
@@ -220,6 +221,7 @@ internal fun PlayerScrubber(
      */
     shown: () -> Float,
     durationMs: Long,
+    isPlaying: Boolean = true,
     /** A version switch's wait, drawn along the bar — see [ThinSlider.loading]. */
     loading: Boolean,
     /** An analysed Automix handoff, drawn as a travelling sheen. */
@@ -246,6 +248,7 @@ internal fun PlayerScrubber(
             value = shown,
             onValueChange = onScrub,
             onValueChangeFinished = onScrubFinished,
+            isPlaying = isPlaying,
             loading = loading,
             mixing = mixing,
             mixPulse = mixPulse,
@@ -746,6 +749,7 @@ internal fun VolumeRow(
             value = value(),
             onValueChange = onValueChange,
             onValueChangeFinished = onValueChangeFinished,
+            style = PlayerSliderStyle.CLASSIC,
             idleHeight = 6.dp,
             activeHeight = 10.dp,
             modifier = Modifier.weight(1f),
@@ -1008,6 +1012,7 @@ internal fun CircleGlyph(
     contentDescription: String,
     onClick: () -> Unit,
     active: Boolean = false,
+    popScale: Float = 1f,
     haptic: Haptic = Haptic.Tap,
     modifier: Modifier = Modifier,
 ) {
@@ -1050,7 +1055,12 @@ internal fun CircleGlyph(
                 imageVector = glyph,
                 contentDescription = contentDescription,
                 tint = Color.White,
-                modifier = Modifier.size(19.dp),
+                modifier = Modifier
+                    .size(19.dp)
+                    .graphicsLayer {
+                        scaleX = popScale
+                        scaleY = popScale
+                    },
             )
         }
     }

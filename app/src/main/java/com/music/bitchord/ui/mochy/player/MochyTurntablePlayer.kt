@@ -101,6 +101,7 @@ import coil3.request.crossfade
 import coil3.size.Precision
 import coil3.size.Size as CoilSize
 import com.music.bitchord.R
+import com.music.bitchord.ui.icons.OpenChordLikeIcon
 import com.music.bitchord.ui.mochy.AnimatedPlayGlyph
 import com.music.bitchord.ui.mochy.AnimatedSkipGlyph
 import com.music.bitchord.ui.mochy.LocalModernPlayerParams
@@ -695,11 +696,14 @@ internal fun TurntablePills(modifier: Modifier = Modifier, horizontal: Boolean =
 
     val pills: @Composable () -> Unit = {
         Pill {
-            PressScaleIcon(
-                icon = if (liked) R.drawable.mochy_heart else R.drawable.mochy_heart_unfill,
-                tint = if (liked) Color.White else Color.White.copy(alpha = 0.85f),
-                onClick = params.onToggleLike,
-            )
+            PressScaleGlyph(enabled = true, onClick = params.onToggleLike) {
+                OpenChordLikeIcon(
+                    isLiked = liked,
+                    contentDescription = if (liked) "Remove from liked" else "Like song",
+                    tint = if (liked) Color.White else Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
         Pill {
             PressScaleGlyph(enabled = params.hasPrevious && !params.controlsLocked, onClick = {

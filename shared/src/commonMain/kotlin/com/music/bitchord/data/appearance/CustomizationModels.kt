@@ -76,6 +76,63 @@ enum class PlaylistStyle(
     }
 }
 
+/**
+ * Creative progress bar / seek scrubber styles across Now Playing and Desktop player bars.
+ */
+enum class PlayerSliderStyle(
+    val wireName: String,
+    val displayName: String,
+    val subtitle: String,
+) {
+    CLASSIC(
+        wireName = "classic",
+        displayName = "Classic",
+        subtitle = "Crisp modern pill bar with subtle thumb",
+    ),
+    WAVY(
+        wireName = "wavy",
+        displayName = "Wavy",
+        subtitle = "Animated sine-wave ribbon that flattens when paused",
+    ),
+    EQUALIZER_BARS(
+        wireName = "equalizer_bars",
+        displayName = "Equalizer",
+        subtitle = "Rhythmic spectrum bar scrubber across the track",
+    ),
+    NEON_GLOW(
+        wireName = "neon_glow",
+        displayName = "Neon Glow",
+        subtitle = "Luminous neon progress beam with glowing orb thumb",
+    ),
+    SEGMENTED_PILLS(
+        wireName = "segmented_pills",
+        displayName = "Segmented",
+        subtitle = "Rounded pill-dash segments with active playhead pop",
+    ),
+    DOT_MATRIX(
+        wireName = "dot_matrix",
+        displayName = "Dot Matrix",
+        subtitle = "Retro-modern LED dot matrix track with pulsing playhead",
+    ),
+    DUAL_RIBBON(
+        wireName = "dual_ribbon",
+        displayName = "Dual Ribbon",
+        subtitle = "Dual-tone liquid gradient ribbon with vertical needle",
+    ),
+    STEPPED_VU(
+        wireName = "stepped_vu",
+        displayName = "Stepped VU",
+        subtitle = "Tactile audio-deck VU meter blocks with diamond thumb",
+    );
+
+    companion object {
+        fun fromWireName(raw: String?): PlayerSliderStyle =
+            entries.firstOrNull {
+                it.wireName.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true)
+            } ?: CLASSIC
+    }
+}
+
 /** Sampling quality for RenderEffect / Haze glass & backdrop blurs. */
 enum class BlurQuality(
     val wireName: String,
