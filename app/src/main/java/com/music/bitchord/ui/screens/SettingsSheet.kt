@@ -2120,7 +2120,7 @@ fun SettingsScreen(
                 )
             }
             val appIconTitle = stringResource(R.string.app_icon)
-            row(appIconTitle, "icon", "launcher", "logo", "glass", "samsung", "pixel", "neon", "monochrome", "cassette") {
+            row(appIconTitle, "icon", "launcher", "logo", "openchord", "cassette") {
                 var selectedIcon by remember { mutableStateOf(AppIcon.current(context)) }
                 SettingsRow(icon = SfIcons.Apps, title = appIconTitle)
                 Row(

@@ -2,6 +2,7 @@ package com.music.bitchord.ui.screens
 
 import com.music.bitchord.data.appearance.HomeStyle
 import com.music.bitchord.ui.components.LocalHomeStyle
+import com.music.bitchord.ui.components.LocalIsDesktopLayout
 import com.music.bitchord.ui.components.coverCornerShape
 import com.music.bitchord.ui.components.trackArtSize
 import com.music.bitchord.ui.components.contextClick
@@ -159,6 +160,12 @@ fun HomeScreen(
     artworkMotion: Boolean = true,
     /** The Replay year story's button beside the wordmark, or null for none. See [ReplayYearButton]. */
     replayYear: ReplayYearBadge? = null,
+    /** Whether Spotify is currently connected, used by Android Home's top pill action. */
+    spotifyConnected: Boolean = false,
+    /** Opens the Spotify connection flow when disconnected. */
+    onConnectSpotify: (() -> Unit)? = null,
+    /** Toggles play/pause from Android Home's hero transport bar. */
+    onTransportPlayPause: (() -> Unit)? = null,
 ) {
     // Top Picks' pictures and motion wait for the feed — see LocalArtworkImages.
     val feedReady = state !is UiState.Loading
@@ -171,6 +178,7 @@ fun HomeScreen(
     PausedWhileScrolling(listState) {
 
     val homeStyle = LocalHomeStyle.current
+    val isDesktopLayout = LocalIsDesktopLayout.current
     val heroPick = remember(topPicks, state) {
         topPicks?.firstOrNull() ?: (state as? UiState.Success)?.data?.firstOrNull()?.items?.firstOrNull()
     }
@@ -180,6 +188,15 @@ fun HomeScreen(
             ?.distinctBy { it.title + (it.browseId ?: it.videoId) }
             ?.take(4)
             .orEmpty()
+    }
+    val deckItems = remember(topPicks, state, onTopPickClick, isDesktopLayout) {
+        if (!shouldShowAndroidHomeFannedDeck(isDesktopLayout)) {
+            emptyList()
+        } else {
+            val shelves = (state as? UiState.Success)?.data.orEmpty()
+            val usableTopPicks = if (onTopPickClick != null) topPicks else null
+            buildHomeDeckItems(topPicks = usableTopPicks, shelves = shelves)
+        }
     }
     PullToRefresh(
         refreshing = refreshing,
@@ -212,6 +229,34 @@ fun HomeScreen(
                         onSignIn = onSignIn,
                         modifier = Modifier.padding(bottom = 8.dp),
                         motion = LocalArtworkMotion.current && !listState.isScrollInProgress,
+                    )
+                }
+            }
+            if (shouldShowAndroidHomeFannedDeck(isDesktopLayout)) {
+                item(key = "home-fanned-deck") {
+                    HomeFannedCardDeck(
+                        items = deckItems,
+                        isLoading = state is UiState.Loading || topPicksLoading,
+                        spotifyConnected = spotifyConnected,
+                        onConnectSpotify = onConnectSpotify,
+                        currentSong = currentSong,
+                        isPlaying = isPlaying,
+                        onCardClick = { deckItem ->
+                            deckItem.topPick?.let { pick ->
+                                onTopPickClick?.invoke(pick, deckItem.title)
+                            } ?: deckItem.shelfItem?.let { item ->
+                                onItemClick(item, deckItem.shelfTitle)
+                            }
+                        },
+                        onCardLongPress = if (onTopPickLongPress != null || onItemLongPress != null) {
+                            { deckItem ->
+                                deckItem.topPick?.let { pick -> onTopPickLongPress?.invoke(pick) }
+                                    ?: deckItem.shelfItem?.let { item -> onItemLongPress?.invoke(item) }
+                            }
+                        } else {
+                            null
+                        },
+                        onTransportPlayPause = onTransportPlayPause,
                     )
                 }
             }

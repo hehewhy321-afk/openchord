@@ -111,7 +111,7 @@ private val PageMaxWidth = 680.dp
 private val LandscapePageMaxWidth = 1080.dp
 
 private enum class CustomiseSection(val title: String, val words: String) {
-    ICONS(MochyStrings.ICONS_TITLE, "icon icons app launcher home screen monochrome liquid glass neon transparent"),
+    ICONS(MochyStrings.ICONS_TITLE, "icon icons app launcher home screen openchord cassette"),
     FONT(MochyStrings.FONT_TITLE, "font typeface ttf otf import system heading subheading outfit mono ibm bellota"),
     ROUNDING(MochyStrings.COVER_ROUNDING, "cover rounding corner radius square rounded art"),
     PLAYLIST(MochyStrings.PLAYLIST_STYLES, "playlist styles flow classic minimal header"),
@@ -543,7 +543,7 @@ private fun IconsSection() {
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = if (expanded) "Tap any icon to apply" else "OpenChord Launcher Pack",
+                        text = if (expanded) "Main OpenChord icon" else "OpenChord",
                         style = captionStyle(),
                         color = Color.White.copy(alpha = 0.5f),
                     )
