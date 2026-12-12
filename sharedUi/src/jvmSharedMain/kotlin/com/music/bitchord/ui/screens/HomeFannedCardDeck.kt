@@ -64,21 +64,14 @@ import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
-import com.music.bitchord.data.model.TopPick
-import com.music.bitchord.data.model.TopPickKind
 import com.music.bitchord.data.model.artworkAt
-import com.music.bitchord.sharedui.resources.Res
-import com.music.bitchord.sharedui.resources.spotify_logo
 import com.music.bitchord.ui.components.ShimmerBox
 import com.music.bitchord.ui.components.contextClick
 import com.music.bitchord.ui.components.coverCornerShape
 import com.music.bitchord.ui.components.longPressMenuClickable
-import com.music.bitchord.ui.icons.BitChordIcons
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.painterResource
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.random.Random
 
 private const val MAX_DECK_ITEMS = 12
 private const val FAN_RADIUS = 3
@@ -89,12 +82,13 @@ private val SUBTITLE_TYPE_TOKENS = setOf("song", "single", "album", "ep", "playl
 @Immutable
 internal data class HomeDeckItem(
     val key: String,
+    val videoId: String,
     val title: String,
     val artistLine: String,
     val metadataLine: String,
     val thumbnailUrl: String?,
-    val topPick: TopPick? = null,
-    val shelfItem: ShelfItem? = null,
+    val song: Song,
+    val shelfItem: ShelfItem,
     val shelfTitle: String = "",
 )
 
@@ -122,62 +116,43 @@ internal data class FanCardSlot(
 internal fun shouldShowAndroidHomeFannedDeck(isDesktopLayout: Boolean): Boolean = !isDesktopLayout
 
 /**
- * Builds the deck feed from top Home picks and shelf albums/tracks with artwork,
- * deduplicated so every fanned card is distinct.
+ * Builds the Home top deck exclusively from direct playable songs (`videoId != null` with cover art),
+ * excluding albums, playlists, mixes, and TopPicks collections.
  */
 internal fun buildHomeDeckItems(
-    topPicks: List<TopPick>?,
     shelves: List<HomeShelf>,
     maxItems: Int = MAX_DECK_ITEMS,
 ): List<HomeDeckItem> {
     if (maxItems <= 0) return emptyList()
     val result = ArrayList<HomeDeckItem>(maxItems)
-    val seenKeys = HashSet<String>()
+    val seenVideoIds = HashSet<String>()
 
-    topPicks.orEmpty().forEachIndexed { index, pick ->
-        if (result.size >= maxItems) return result
-        val thumb = pick.images.firstOrNull()?.takeIf { it.isNotBlank() } ?: return@forEachIndexed
-        val dedupeKey = pick.browseId ?: pick.watch?.playlistId ?: "${pick.kind}:${pick.title}:${pick.artistName}"
-        if (!seenKeys.add(dedupeKey)) return@forEachIndexed
-
-        val displayTitle = when {
-            pick.title.isNotBlank() -> pick.title
-            pick.kind == TopPickKind.ARTIST_AND_SIMILAR && !pick.artistName.isNullOrBlank() ->
-                "${pick.artistName} & Similar"
-            !pick.artistName.isNullOrBlank() -> pick.artistName!!
-            else -> "Top Pick"
-        }
-        val artistLine = pick.artistName?.takeIf { it.isNotBlank() }
-            ?: pick.subtitle.takeIf { it.isNotBlank() }
-            ?: "Top Pick"
-        val metadataLine = pick.subtitle.takeIf { it.isNotBlank() && it != artistLine }
-            ?: topPickMetaLabel(pick.kind)
-
-        result += HomeDeckItem(
-            key = "pick:$index:$dedupeKey",
-            title = displayTitle,
-            artistLine = artistLine,
-            metadataLine = metadataLine,
-            thumbnailUrl = thumb,
-            topPick = pick,
-        )
-    }
-
-    fun appendShelfItems(includeVideos: Boolean) {
+    fun appendDirectSongs(includeVideos: Boolean) {
         for (shelf in shelves) {
             for (item in shelf.items) {
                 if (result.size >= maxItems) return
                 if (!includeVideos && item.isVideo) continue
+                val vid = item.videoId?.takeIf { it.isNotBlank() } ?: continue
                 val thumb = item.thumbnailUrl?.takeIf { it.isNotBlank() } ?: continue
-                val dedupeKey = item.videoId ?: item.browseId ?: "${item.title}:${item.subtitle}"
-                if (!seenKeys.add(dedupeKey)) continue
+                if (!seenVideoIds.add(vid)) continue
                 val (artistLine, metadataLine) = parseShelfDeckLines(item.subtitle, shelf.title)
-                result += HomeDeckItem(
-                    key = "shelf:$dedupeKey",
+                val resolvedArtist = artistLine.ifBlank { item.subtitle.ifBlank { "OpenChord" } }
+                val playable = Song(
+                    videoId = vid,
                     title = item.title,
-                    artistLine = artistLine,
+                    artist = resolvedArtist,
+                    thumbnailUrl = thumb,
+                    isVideo = item.isVideo,
+                    playbackSource = shelf.title.ifBlank { null },
+                )
+                result += HomeDeckItem(
+                    key = "song:$vid",
+                    videoId = vid,
+                    title = item.title,
+                    artistLine = resolvedArtist,
                     metadataLine = metadataLine,
                     thumbnailUrl = thumb,
+                    song = playable,
                     shelfItem = item,
                     shelfTitle = shelf.title,
                 )
@@ -185,21 +160,11 @@ internal fun buildHomeDeckItems(
         }
     }
 
-    appendShelfItems(includeVideos = false)
+    appendDirectSongs(includeVideos = false)
     if (result.size < minOf(7, maxItems)) {
-        appendShelfItems(includeVideos = true)
+        appendDirectSongs(includeVideos = true)
     }
     return result
-}
-
-private fun topPickMetaLabel(kind: TopPickKind): String = when (kind) {
-    TopPickKind.LATEST_RELEASE -> "New Release"
-    TopPickKind.NEW_RELEASE_MIX -> "New Release Mix"
-    TopPickKind.FEATURED_ARTIST -> "Featured Artist"
-    TopPickKind.ARTIST_AND_SIMILAR -> "Artist Mix"
-    TopPickKind.PERSONAL_STATION -> "Personal Station"
-    TopPickKind.DISCOVERY_STATION -> "Discovery Station"
-    TopPickKind.MOOD -> "Mood Mix"
 }
 
 internal fun parseShelfDeckLines(subtitle: String, shelfTitle: String): Pair<String, String> {
@@ -243,6 +208,15 @@ internal fun resolveCenterDeckIndex(position: Float, count: Int): Int {
     if (count <= 0) return 0
     val rounded = position.roundToInt()
     return ((rounded % count) + count) % count
+}
+
+/**
+ * Computes the wrapped target deck song index when pressing Previous (`delta = -1`) or Next (`delta = +1`).
+ */
+internal fun adjacentDeckPlaybackIndex(currentIndex: Int, delta: Int, count: Int): Int {
+    if (count <= 0) return 0
+    val raw = (currentIndex + delta) % count
+    return if (raw < 0) raw + count else raw
 }
 
 /**
@@ -300,31 +274,26 @@ internal fun visibleFanSlots(
 
 private fun HomeDeckItem.matchesCurrentSong(song: Song?): Boolean {
     song ?: return false
-    val item = shelfItem ?: return false
-    if (item.videoId != null && item.videoId == song.videoId) return true
-    return item.title == song.title && item.subtitle.contains(song.artist, ignoreCase = true)
+    if (videoId == song.videoId) return true
+    return title == song.title && artistLine.contains(song.artist, ignoreCase = true)
 }
 
 @Composable
 internal fun HomeFannedCardDeck(
     items: List<HomeDeckItem>,
     isLoading: Boolean,
-    spotifyConnected: Boolean,
-    onConnectSpotify: (() -> Unit)?,
     currentSong: Song?,
     isPlaying: Boolean,
-    onCardClick: (HomeDeckItem) -> Unit,
+    onPlaySong: (HomeDeckItem, List<HomeDeckItem>, Int) -> Unit,
     onCardLongPress: ((HomeDeckItem) -> Unit)?,
     onTransportPlayPause: (() -> Unit)?,
+    onTransportPrevious: (() -> Unit)? = null,
+    onTransportNext: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (items.isEmpty()) {
         if (isLoading) {
-            HomeFannedDeckSkeleton(
-                spotifyConnected = spotifyConnected,
-                onConnectSpotify = onConnectSpotify,
-                modifier = modifier,
-            )
+            HomeFannedDeckSkeleton(modifier = modifier)
         }
         return
     }
@@ -333,7 +302,7 @@ internal fun HomeFannedCardDeck(
     val positionAnim = remember { Animatable(0f) }
     val itemCount by rememberUpdatedState(items.size)
 
-    // Keep position normalized around valid range when deck size shrinks.
+    // Keep position normalized around valid range when deck size changes.
     LaunchedEffect(items.size) {
         if (items.isNotEmpty() && !positionAnim.isRunning) {
             val clamped = resolveCenterDeckIndex(positionAnim.value, items.size).toFloat()
@@ -343,17 +312,15 @@ internal fun HomeFannedCardDeck(
         }
     }
 
-    val centerIndex = resolveCenterDeckIndex(positionAnim.value, items.size)
-    val activeItem = items[centerIndex]
-    val isCenterCurrent = activeItem.matchesCurrentSong(currentSong)
-    val isCenterPlaying = isCenterCurrent && isPlaying
-
-    val stepBy: (Int) -> Unit = { delta ->
-        if (items.size > 1) {
-            val target = positionAnim.value.roundToInt() + delta
-            scope.launch {
+    // Keep the fanned center card aligned when the active playing song changes from anywhere.
+    LaunchedEffect(currentSong?.videoId, items) {
+        val song = currentSong ?: return@LaunchedEffect
+        val matchedIndex = items.indexOfFirst { it.matchesCurrentSong(song) }
+        if (matchedIndex >= 0 && items.isNotEmpty()) {
+            val delta = shortestSignedOffset(matchedIndex, positionAnim.value, items.size)
+            if (abs(delta) > 0.1f) {
                 positionAnim.animateTo(
-                    targetValue = target.toFloat(),
+                    targetValue = (positionAnim.value + delta).roundToInt().toFloat(),
                     animationSpec = spring(
                         dampingRatio = 0.84f,
                         stiffness = Spring.StiffnessMediumLow,
@@ -363,43 +330,36 @@ internal fun HomeFannedCardDeck(
         }
     }
 
-    val shuffleDeck: () -> Unit = {
+    val centerIndex = resolveCenterDeckIndex(positionAnim.value, items.size)
+    val activeItem = items[centerIndex]
+    val isCenterCurrent = activeItem.matchesCurrentSong(currentSong)
+    val isCenterPlaying = isCenterCurrent && isPlaying
+
+    val stepAndPlaySong: (Int) -> Unit = { delta ->
         if (items.size > 1) {
-            val offset = Random.nextInt(1, items.size)
-            val targetIndex = (centerIndex + offset) % items.size
-            val targetPosition = positionAnim.value.roundToInt() + offset
+            val nextIndex = adjacentDeckPlaybackIndex(centerIndex, delta, items.size)
+            val targetAnim = positionAnim.value.roundToInt() + delta
             scope.launch {
                 positionAnim.animateTo(
-                    targetValue = targetPosition.toFloat(),
+                    targetValue = targetAnim.toFloat(),
                     animationSpec = spring(
                         dampingRatio = 0.84f,
                         stiffness = Spring.StiffnessMediumLow,
                     ),
                 )
             }
-            onCardClick(items[targetIndex])
+            onPlaySong(items[nextIndex], items, nextIndex)
         } else {
-            onCardClick(activeItem)
+            if (delta < 0) onTransportPrevious?.invoke() else onTransportNext?.invoke()
         }
     }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 24.dp),
+            .padding(top = 6.dp, bottom = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        TopActionPill(
-            spotifyConnected = spotifyConnected,
-            onClick = if (!spotifyConnected && onConnectSpotify != null) {
-                onConnectSpotify
-            } else {
-                shuffleDeck
-            },
-        )
-
-        Spacer(Modifier.height(18.dp))
-
         BoxWithConstraints(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.TopCenter,
@@ -475,7 +435,11 @@ internal fun HomeFannedCardDeck(
                         transform = transform,
                         onClick = {
                             if (isCenterSlot) {
-                                onCardClick(item)
+                                if (item.matchesCurrentSong(currentSong) && onTransportPlayPause != null) {
+                                    onTransportPlayPause()
+                                } else {
+                                    onPlaySong(item, items, slot.itemIndex)
+                                }
                             } else if (itemCount > 1) {
                                 val target = positionAnim.value + slot.relativeOffset
                                 scope.launch {
@@ -541,16 +505,16 @@ internal fun HomeFannedCardDeck(
 
         DeckTransportPill(
             isPlaying = isCenterPlaying,
-            canCycle = items.size > 1,
-            onPrevious = { stepBy(-1) },
+            canSkip = items.size > 1 || onTransportPrevious != null || onTransportNext != null,
+            onPrevious = { stepAndPlaySong(-1) },
             onPlayPause = {
                 if (isCenterCurrent && onTransportPlayPause != null) {
                     onTransportPlayPause()
                 } else {
-                    onCardClick(activeItem)
+                    onPlaySong(activeItem, items, centerIndex)
                 }
             },
-            onNext = { stepBy(1) },
+            onNext = { stepAndPlaySong(1) },
         )
     }
 }
@@ -602,71 +566,16 @@ private fun FanCoverCard(
 }
 
 @Composable
-private fun TopActionPill(
-    spotifyConnected: Boolean,
-    onClick: () -> Unit,
-) {
-    val pillColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)
-    val borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-    Row(
-        modifier = Modifier
-            .shadow(
-                elevation = 8.dp,
-                shape = CircleShape,
-                ambientColor = Color.Black.copy(alpha = 0.10f),
-                spotColor = Color.Black.copy(alpha = 0.14f),
-            )
-            .clip(CircleShape)
-            .background(pillColor)
-            .border(1.dp, borderColor, CircleShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        if (!spotifyConnected) {
-            Icon(
-                painter = painterResource(Res.drawable.spotify_logo),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "Connect Spotify",
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                maxLines = 1,
-            )
-        } else {
-            Icon(
-                imageVector = BitChordIcons.Shuffle,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "Shuffle Mix",
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-@Composable
 private fun DeckTransportPill(
     isPlaying: Boolean,
-    canCycle: Boolean,
+    canSkip: Boolean,
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
 ) {
     val pillColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
     val borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-    val controlTint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (canCycle) 0.56f else 0.26f)
+    val controlTint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (canSkip) 0.72f else 0.28f)
     val ringColor = MaterialTheme.colorScheme.primary
 
     Row(
@@ -688,12 +597,12 @@ private fun DeckTransportPill(
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .clickable(enabled = canCycle, onClick = onPrevious),
+                .clickable(enabled = canSkip, onClick = onPrevious),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Rounded.FastRewind,
-                contentDescription = "Previous",
+                contentDescription = "Previous song",
                 tint = controlTint,
                 modifier = Modifier.size(22.dp),
             )
@@ -732,12 +641,12 @@ private fun DeckTransportPill(
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .clickable(enabled = canCycle, onClick = onNext),
+                .clickable(enabled = canSkip, onClick = onNext),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Rounded.FastForward,
-                contentDescription = "Next",
+                contentDescription = "Next song",
                 tint = controlTint,
                 modifier = Modifier.size(22.dp),
             )
@@ -747,20 +656,14 @@ private fun DeckTransportPill(
 
 @Composable
 private fun HomeFannedDeckSkeleton(
-    spotifyConnected: Boolean,
-    onConnectSpotify: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 24.dp),
+            .padding(top = 6.dp, bottom = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (!spotifyConnected && onConnectSpotify != null) {
-            TopActionPill(spotifyConnected = false, onClick = onConnectSpotify)
-            Spacer(Modifier.height(18.dp))
-        }
         BoxWithConstraints(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.TopCenter,

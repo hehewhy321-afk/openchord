@@ -61,6 +61,9 @@ sealed interface AppRoute {
 
     /** Mochy Audio Lab: Parametric EQ, AutoEQ, 3D Sims, Mixer, Reverb, 8D, Loudness, Spatial & Volume Curve. */
     data object AudioLab : AppRoute
+
+    /** Live microphone song identification and voice search screen. */
+    data object Recognition : AppRoute
 }
 
 /**

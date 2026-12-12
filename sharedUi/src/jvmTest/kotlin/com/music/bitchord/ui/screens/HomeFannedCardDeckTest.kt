@@ -4,8 +4,6 @@ package com.music.bitchord.ui.screens
 
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
-import com.music.bitchord.data.model.TopPick
-import com.music.bitchord.data.model.TopPickKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -49,60 +47,65 @@ class HomeFannedCardDeckTest {
     fun `visible fan slots render at most 7 cards ordered back to front`() {
         val slots = visibleFanSlots(count = 10, centerPosition = 0f, cardSizeDp = 180f)
         assertEquals(7, slots.size)
-        // Center card is last in draw order so it sits on top of all flanking cards.
         assertEquals(0, slots.last().itemIndex)
         assertEquals(0f, slots.last().relativeOffset, 0.001f)
-        // Draw order is monotonic from outermost |offset| inward.
         val absOffsets = slots.map { abs(it.relativeOffset) }
         assertEquals(absOffsets.sortedDescending(), absOffsets)
     }
 
     @Test
-    fun `circular indexing wraps cleanly across boundaries`() {
+    fun `circular indexing and transport song wrapping work across boundaries`() {
         assertEquals(0, resolveCenterDeckIndex(0f, 10))
         assertEquals(9, resolveCenterDeckIndex(-1f, 10))
         assertEquals(0, resolveCenterDeckIndex(10f, 10))
         assertEquals(1, resolveCenterDeckIndex(11.2f, 10))
 
-        // Item 0 should be +1 away when centered on item 9 of 10.
         assertEquals(1f, shortestSignedOffset(itemIndex = 0, centerPosition = 9f, count = 10), 0.001f)
-        // Item 9 should be -1 away when centered on item 0 of 10.
         assertEquals(-1f, shortestSignedOffset(itemIndex = 9, centerPosition = 0f, count = 10), 0.001f)
+
+        assertEquals(9, adjacentDeckPlaybackIndex(currentIndex = 0, delta = -1, count = 10))
+        assertEquals(0, adjacentDeckPlaybackIndex(currentIndex = 9, delta = 1, count = 10))
+        assertEquals(4, adjacentDeckPlaybackIndex(currentIndex = 3, delta = 1, count = 10))
     }
 
     @Test
-    fun `deck builder prioritizes art-backed top picks and deduplicates shelf items`() {
-        val picks = listOf(
-            TopPick(
-                kind = TopPickKind.PERSONAL_STATION,
-                images = emptyList(), // branded procedural card without cover URL
-            ),
-            TopPick(
-                kind = TopPickKind.LATEST_RELEASE,
-                title = "Rock And Roll Night Club",
-                subtitle = "2010 • 10 Tracks",
-                artistName = "Mac DeMarco",
-                images = listOf("https://example.com/mac.jpg"),
-                browseId = "MPRE1",
-            ),
-        )
+    fun `deck builder keeps only direct playable songs and excludes albums or playlists`() {
         val shelves = listOf(
+            HomeShelf(
+                title = "Top albums",
+                items = listOf(
+                    ShelfItem(
+                        title = "Rock And Roll Night Club",
+                        subtitle = "Album • Mac DeMarco • 2010",
+                        thumbnailUrl = "https://example.com/album.jpg",
+                        videoId = null,
+                        browseId = "MPRE1",
+                    ),
+                    ShelfItem(
+                        title = "Playlist Mix",
+                        subtitle = "Playlist",
+                        thumbnailUrl = "https://example.com/pl.jpg",
+                        videoId = null,
+                        browseId = "VLPL1",
+                    ),
+                ),
+            ),
             HomeShelf(
                 title = "Quick picks",
                 items = listOf(
                     ShelfItem(
-                        title = "Rock And Roll Night Club",
-                        subtitle = "Mac DeMarco",
-                        thumbnailUrl = "https://example.com/mac.jpg",
-                        videoId = null,
-                        browseId = "MPRE1", // duplicate of TopPick
+                        title = "Salad Days",
+                        subtitle = "Mac DeMarco • 2014",
+                        thumbnailUrl = "https://example.com/song1.jpg",
+                        videoId = "vid1",
+                        browseId = null,
                     ),
                     ShelfItem(
-                        title = "Flower Boy",
-                        subtitle = "Album • Tyler, The Creator • 2017",
-                        thumbnailUrl = "https://example.com/fb.jpg",
-                        videoId = null,
-                        browseId = "MPRE2",
+                        title = "Salad Days",
+                        subtitle = "Mac DeMarco • 2014",
+                        thumbnailUrl = "https://example.com/song1.jpg",
+                        videoId = "vid1", // duplicate videoId
+                        browseId = null,
                     ),
                     ShelfItem(
                         title = "Missing Art",
@@ -111,18 +114,25 @@ class HomeFannedCardDeckTest {
                         videoId = "vid0",
                         browseId = null,
                     ),
+                    ShelfItem(
+                        title = "Chamber of Reflection",
+                        subtitle = "Song • Mac DeMarco • 2014",
+                        thumbnailUrl = "https://example.com/song2.jpg",
+                        videoId = "vid2",
+                        browseId = null,
+                    ),
                 ),
             ),
         )
 
-        val deck = buildHomeDeckItems(topPicks = picks, shelves = shelves)
+        val deck = buildHomeDeckItems(shelves = shelves)
         assertEquals(2, deck.size)
-        assertEquals("Rock And Roll Night Club", deck[0].title)
+        assertEquals("vid1", deck[0].videoId)
+        assertEquals("Salad Days", deck[0].title)
         assertEquals("Mac DeMarco", deck[0].artistLine)
-        assertEquals("2010 • 10 Tracks", deck[0].metadataLine)
 
-        assertEquals("Flower Boy", deck[1].title)
-        assertEquals("Tyler, The Creator", deck[1].artistLine)
-        assertEquals("Album • 2017", deck[1].metadataLine)
+        assertEquals("vid2", deck[1].videoId)
+        assertEquals("Chamber of Reflection", deck[1].title)
+        assertEquals("Mac DeMarco", deck[1].artistLine)
     }
 }

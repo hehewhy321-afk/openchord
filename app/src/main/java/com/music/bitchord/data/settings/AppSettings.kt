@@ -514,6 +514,9 @@ object AppSettings {
      */
     val onboardingComplete = MutableStateFlow(false)
 
+    /** Shows the home "Sign in to YouTube Music" banner only once after initial install. */
+    val homeSignInBannerSeen = MutableStateFlow(false)
+
     /** Requests a sustained high-refresh UI. Off keeps Android's automatic policy. */
     val highPerformanceMode = MutableStateFlow(false)
 
@@ -1240,6 +1243,7 @@ object AppSettings {
         showListenTogetherButton.value = prefs.getBoolean(KEY_LISTEN_TOGETHER_BUTTON, false)
         reduceAnimation.value = prefs.getBoolean(KEY_REDUCE_ANIMATION, false)
         onboardingComplete.value = prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false)
+        homeSignInBannerSeen.value = prefs.getBoolean(KEY_HOME_SIGN_IN_BANNER_SEEN, false)
         highPerformanceMode.value = prefs.getBoolean(KEY_HIGH_PERFORMANCE_MODE, false)
         performanceRefreshRate.value = normalizePerformanceRefreshRate(
             prefs.getInt(KEY_PERFORMANCE_REFRESH_RATE, DEFAULT_PERFORMANCE_REFRESH_RATE),
@@ -1469,6 +1473,13 @@ object AppSettings {
             prefs.edit().putInt(KEY_LAST_VERSION_CODE, currentVersionCode).apply()
         }
         return currentVersionCode > last
+    }
+
+    fun markHomeSignInBannerSeen() {
+        homeSignInBannerSeen.value = true
+        if (this::prefs.isInitialized) {
+            prefs.edit().putBoolean(KEY_HOME_SIGN_IN_BANNER_SEEN, true).apply()
+        }
     }
 
     /**
@@ -2967,6 +2978,7 @@ object AppSettings {
         KEY_LOCAL_MUSIC_FOLDER_URI,
         KEY_LAST_VERSION_CODE,
         KEY_ONBOARDING_COMPLETE,
+        KEY_HOME_SIGN_IN_BANNER_SEEN,
     )
 
     const val DEFAULT_CACHE_LIMIT_BYTES = 512L * 1024 * 1024
@@ -3036,6 +3048,7 @@ object AppSettings {
     private const val KEY_CACHE_LIMIT = "audio_cache_limit_bytes"
     private const val KEY_REDUCE_ANIMATION = "reduce_animation"
     private const val KEY_ONBOARDING_COMPLETE = "onboarding_complete"
+    private const val KEY_HOME_SIGN_IN_BANNER_SEEN = "home_sign_in_banner_seen"
     private const val KEY_HIGH_PERFORMANCE_MODE = "high_performance_mode"
     private const val KEY_PERFORMANCE_REFRESH_RATE = "performance_refresh_rate"
     private const val KEY_STOP_ON_TASK_REMOVED = "stop_on_task_removed"

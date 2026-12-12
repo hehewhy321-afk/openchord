@@ -160,12 +160,18 @@ fun HomeScreen(
     artworkMotion: Boolean = true,
     /** The Replay year story's button beside the wordmark, or null for none. See [ReplayYearButton]. */
     replayYear: ReplayYearBadge? = null,
-    /** Whether Spotify is currently connected, used by Android Home's top pill action. */
+    /** Deprecated: Spotify connect pill is no longer rendered in the Android Home deck. */
     spotifyConnected: Boolean = false,
-    /** Opens the Spotify connection flow when disconnected. */
+    /** Deprecated: Spotify connect pill is no longer rendered in the Android Home deck. */
     onConnectSpotify: (() -> Unit)? = null,
     /** Toggles play/pause from Android Home's hero transport bar. */
     onTransportPlayPause: (() -> Unit)? = null,
+    /** Skips to the previous track from Android Home's hero transport bar. */
+    onTransportPrevious: (() -> Unit)? = null,
+    /** Skips to the next track from Android Home's hero transport bar. */
+    onTransportNext: (() -> Unit)? = null,
+    /** Plays a selected direct song from Android Home's fanned deck along with its deck queue. */
+    onDeckPlaySong: ((List<Song>, Int, String) -> Unit)? = null,
 ) {
     // Top Picks' pictures and motion wait for the feed — see LocalArtworkImages.
     val feedReady = state !is UiState.Loading
@@ -189,13 +195,12 @@ fun HomeScreen(
             ?.take(4)
             .orEmpty()
     }
-    val deckItems = remember(topPicks, state, onTopPickClick, isDesktopLayout) {
+    val deckItems = remember(state, isDesktopLayout) {
         if (!shouldShowAndroidHomeFannedDeck(isDesktopLayout)) {
             emptyList()
         } else {
             val shelves = (state as? UiState.Success)?.data.orEmpty()
-            val usableTopPicks = if (onTopPickClick != null) topPicks else null
-            buildHomeDeckItems(topPicks = usableTopPicks, shelves = shelves)
+            buildHomeDeckItems(shelves = shelves)
         }
     }
     PullToRefresh(
@@ -236,27 +241,22 @@ fun HomeScreen(
                 item(key = "home-fanned-deck") {
                     HomeFannedCardDeck(
                         items = deckItems,
-                        isLoading = state is UiState.Loading || topPicksLoading,
-                        spotifyConnected = spotifyConnected,
-                        onConnectSpotify = onConnectSpotify,
+                        isLoading = state is UiState.Loading,
                         currentSong = currentSong,
                         isPlaying = isPlaying,
-                        onCardClick = { deckItem ->
-                            deckItem.topPick?.let { pick ->
-                                onTopPickClick?.invoke(pick, deckItem.title)
-                            } ?: deckItem.shelfItem?.let { item ->
-                                onItemClick(item, deckItem.shelfTitle)
+                        onPlaySong = { deckItem, allDeckItems, index ->
+                            if (onDeckPlaySong != null) {
+                                onDeckPlaySong(allDeckItems.map { it.song }, index, deckItem.shelfTitle)
+                            } else {
+                                onItemClick(deckItem.shelfItem, deckItem.shelfTitle)
                             }
                         },
-                        onCardLongPress = if (onTopPickLongPress != null || onItemLongPress != null) {
-                            { deckItem ->
-                                deckItem.topPick?.let { pick -> onTopPickLongPress?.invoke(pick) }
-                                    ?: deckItem.shelfItem?.let { item -> onItemLongPress?.invoke(item) }
-                            }
-                        } else {
-                            null
+                        onCardLongPress = onItemLongPress?.let { handler ->
+                            { deckItem -> handler(deckItem.shelfItem) }
                         },
                         onTransportPlayPause = onTransportPlayPause,
+                        onTransportPrevious = onTransportPrevious,
+                        onTransportNext = onTransportNext,
                     )
                 }
             }

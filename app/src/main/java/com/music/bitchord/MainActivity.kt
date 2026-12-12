@@ -181,6 +181,9 @@ import com.music.bitchord.ui.components.DacVolumeKeys
 import com.music.bitchord.ui.components.LocalPlayingBarsMotion
 import com.music.bitchord.ui.components.handleDacVolumeKey
 import com.music.bitchord.ui.components.VolumeHud
+import android.speech.RecognizerIntent
+import androidx.compose.material.icons.rounded.GraphicEq
+import com.music.bitchord.ui.screens.RecognitionScreen
 import com.music.bitchord.ui.navigation.AppDestination
 import com.music.bitchord.ui.navigation.AppRoute
 import com.music.bitchord.ui.screens.EqualizerPresetPage
@@ -2345,6 +2348,23 @@ private fun BitChordApp(
     } else {
         Manifest.permission.READ_EXTERNAL_STORAGE
     }
+    val voiceSearchLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { res ->
+        if (res.resultCode == android.app.Activity.RESULT_OK) {
+            val spoken = res.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (spoken.isNotBlank()) {
+                navigator.clear()
+                selectedTab = TAB_SEARCH
+                viewModel.onQueryChange(spoken)
+                viewModel.submitSearch()
+            }
+        }
+    }
     // The Search tab's Library source reads the Local Music folder, so it asks
     // for the same permission opening that folder does.
     val onSearchSourceChange: (SearchSource) -> Unit = { source ->
@@ -3348,6 +3368,20 @@ private fun BitChordApp(
                             AndroidAudioLabScreen(
                                 onBack = { navigator.pop() },
                             )
+                        } else if (pageRoute == AppRoute.Recognition) {
+                            RecognitionScreen(
+                                repository = YtMusicRepository,
+                                contentPadding = listPadding,
+                                onPlaySong = { song ->
+                                    playRadio(song, QueueSource("Recognized", PlaybackSourceType.SEARCH))
+                                },
+                                onSearchQuery = { queryText ->
+                                    navigator.clear()
+                                    selectedTab = TAB_SEARCH
+                                    viewModel.onQueryChange(queryText)
+                                    viewModel.submitSearch()
+                                },
+                            )
                         } else if (pageRoute == AppRoute.Customise) {
                             var showCustomisePlayerStudio by remember { mutableStateOf(false) }
                             MochyCustomisationScreen(
@@ -3652,14 +3686,32 @@ private fun BitChordApp(
                                 },
                             )
                         } else when ((destination as? AppDestination.Tab)?.index ?: selectedTab) {
-                            TAB_HOME -> HomeScreen(
-                                state = visibleHomeState,
-                                listState = homeListState,
-                                currentSong = player.song,
-                                isPlaying = player.isPlaying,
-                                title = stringResource(R.string.listen_now),
-                                signedIn = signedIn,
-                                onSignIn = { webSession = WebSessionMode.SIGN_IN },
+                            TAB_HOME -> {
+                                val homeBannerSeen by AppSettings.homeSignInBannerSeen.collectAsStateWithLifecycle()
+                                var showOneTimeHomeSignInBanner by remember { mutableStateOf(!homeBannerSeen) }
+                                LaunchedEffect(signedIn, showOneTimeHomeSignInBanner) {
+                                    if (showOneTimeHomeSignInBanner && !signedIn) {
+                                        AppSettings.markHomeSignInBannerSeen()
+                                    } else if (signedIn) {
+                                        showOneTimeHomeSignInBanner = false
+                                    }
+                                }
+                                HomeScreen(
+                                    state = visibleHomeState,
+                                    listState = homeListState,
+                                    currentSong = player.song,
+                                    isPlaying = player.isPlaying,
+                                    title = stringResource(R.string.listen_now),
+                                    signedIn = signedIn,
+                                    onSignIn = if (showOneTimeHomeSignInBanner && !signedIn) {
+                                        {
+                                            showOneTimeHomeSignInBanner = false
+                                            AppSettings.markHomeSignInBannerSeen()
+                                            webSession = WebSessionMode.SIGN_IN
+                                        }
+                                    } else {
+                                        null
+                                    },
                                 onItemClick = { item, shelfTitle ->
                                     val song = shelfSong(item)
                                     // Hoisted because ShelfItem lives in :shared, and
@@ -3701,6 +3753,15 @@ private fun BitChordApp(
                                 spotifyConnected = spotifySpdcToken.isNotBlank(),
                                 onConnectSpotify = { navigator.push(AppRoute.Spotify) },
                                 onTransportPlayPause = togglePlayPause,
+                                onTransportPrevious = { controller?.seekToPreviousMediaItem() },
+                                onTransportNext = { controller?.seekToNextMediaItem() },
+                                onDeckPlaySong = { deckSongs, index, shelfTitle ->
+                                    playFrom(
+                                        deckSongs,
+                                        index,
+                                        QueueSource(shelfTitle.ifBlank { "Top Songs" }, PlaybackSourceType.HOME),
+                                    )
+                                },
                                 onTopPickLongPress = { pick ->
                                     pick.browseId?.let { browseId ->
                                         onShelfLongPress(
@@ -3715,6 +3776,7 @@ private fun BitChordApp(
                                     }
                                 },
                             )
+                            }
                             TAB_EXPLORE -> selectedMoodGenre?.let { category ->
                                 MoodGenrePlaylistsScreen(
                                     title = category.title,
@@ -4090,6 +4152,7 @@ private fun BitChordApp(
                     title = when (route) {
                         AppRoute.Customise -> "Customise"
                         AppRoute.AudioLab -> "Audio Lab"
+                        AppRoute.Recognition -> "Identify Song"
                         AppRoute.Spotify -> stringResource(R.string.spotify)
                         AppRoute.Downloads -> stringResource(R.string.downloads)
                         AppRoute.Discord -> "Discord"
@@ -4177,6 +4240,17 @@ private fun BitChordApp(
                                         SharedRes.string.search_hint
                                     },
                                 ),
+                                onVoiceSearch = {
+                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                        putExtra(
+                                            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                                        )
+                                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak a song, artist, or lyrics")
+                                    }
+                                    runCatching { voiceSearchLauncher.launch(intent) }
+                                },
+                                onRecognizeSong = { navigator.push(AppRoute.Recognition) },
                             )
                         }
                     } else null,
@@ -4243,6 +4317,13 @@ private fun BitChordApp(
                         // Only worth surfacing where there's room for it and it won't
                         // be mistaken for a per-page action — Home, at rest.
                         if (route == null && detail == null && selectedTab == TAB_HOME) {
+                            IconButton(onClick = { navigator.push(AppRoute.Recognition) }) {
+                                Icon(
+                                    Icons.Rounded.GraphicEq,
+                                    contentDescription = "Identify song",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
                             updateNotice?.let { update ->
                                 IconButton(onClick = { showUpdateDialog = true }) {
                                     Icon(
