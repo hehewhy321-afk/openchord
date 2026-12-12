@@ -1,0 +1,17 @@
+{
+  "name": "OpenChord — Hi-Res Tactile Music Player",
+  "short_name": "OpenChord",
+  "description": "Free, open-source Hi-Res music player for Windows, Linux, Android, Android TV, and Wear OS with 16 player layouts, Audio Lab DSP, bit-perfect USB DAC, and floating lyrics.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#080809",
+  "theme_color": "#F4A91E",
+  "icons": [
+    {
+      "src": "./assets/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

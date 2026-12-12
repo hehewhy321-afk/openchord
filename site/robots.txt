@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://hehewhy321-afk.github.io/openchord/sitemap.xml

@@ -1,24 +1,26 @@
 <div align="center">
 
 <br/>
-<br/>
 
-<img src="Logo.png" alt="OpenChord app icon" width="160" />
+<img src="Logo.png" alt="OpenChord logo — Open-source Hi-Res YouTube Music client for Windows, Linux, and Android" width="152" />
 
 # OpenChord
 
-### Tactile Hardware-Deck & Hi-Res YouTube Music Client
+### Open-Source Hi-Res YouTube Music Client, Desktop Player & Tactile Hardware Decks
+
+An open-source, ad-free Hi-Res YouTube Music client for **Windows**, **Linux**, **Android**, **Android TV**, and **Wear OS** featuring **lossless FLAC playback**, **bit-perfect USB DAC** output, and the **Audio Lab DSP/EQ** studio. Switch live between **9 retro hardware decks**, **7 modern player styles**, **word-synced & floating lyrics**, and built-in **Shazam-compatible song recognition**.
 
 <br/>
 
-[![Check](https://github.com/hehewhy321-afk/openchord/actions/workflows/check.yml/badge.svg)](https://github.com/hehewhy321-afk/openchord/actions/workflows/check.yml)
+[![Official Website](https://img.shields.io/badge/Official_Website-OpenChord-F4A91E?style=for-the-badge&logo=googlechrome&logoColor=black)](https://hehewhy321-afk.github.io/openchord/)
 [![Latest release](https://img.shields.io/github/v/release/hehewhy321-afk/openchord?style=for-the-badge&labelColor=0d1117)](https://github.com/hehewhy321-afk/openchord/releases)
 [![License](https://img.shields.io/github/license/hehewhy321-afk/openchord?style=for-the-badge&labelColor=0d1117)](https://github.com/hehewhy321-afk/openchord/blob/main/LICENSE)
 [![Downloads](https://img.shields.io/github/downloads/hehewhy321-afk/openchord/total?style=for-the-badge&labelColor=0d1117)](https://github.com/hehewhy321-afk/openchord/releases)
+[![Check](https://github.com/hehewhy321-afk/openchord/actions/workflows/check.yml/badge.svg)](https://github.com/hehewhy321-afk/openchord/actions/workflows/check.yml)
 
 <br/>
 
-[**Download**](#download) · [**Supported Platforms**](#platforms) · [**Desktop & Mobile Setup**](#setup) · [**Hardware Decks**](#hardware-decks) · [**Modern Styles & Customise Studio**](#customise-studio) · [**Features**](#features) · [**Attributions**](#attributions) · [**Contributing**](#contributing) · [**Disclaimer**](#disclaimer)
+[**Official Website**](https://hehewhy321-afk.github.io/openchord/) · [**Download**](#download) · [**Showcase**](#showcase) · [**Platforms**](#platforms) · [**Features**](#features) · [**Hardware Decks**](#hardware-decks) · [**Modern Styles**](#customise-studio) · [**FAQ**](#faq) · [**Setup & Build**](#setup) · [**Disclaimer**](#disclaimer)
 
 </div>
 
@@ -29,11 +31,51 @@
 
 <div align="center">
 
-<img src="Banner.jpg" alt="OpenChord banner" width="100%" />
+<h1><a id="showcase"></a>Desktop &amp; Mobile Showcase</h1>
 
-OpenChord combines **BitChord's** Hi-Res **Android**, **Android TV**, **Wear OS**, and **Windows / Linux Desktop** music engine, **OpenDeck's** 9 tactile hardware Now Playing players (42 verified colorways, `.deckskin.json` v1 skin support, and Album Art color matching), and [**Mochy-Music's**](https://github.com/realidkroo/Mochy-Music) **Customise Studio & 7 Modern Player Styles** — all drawn natively in Jetpack Compose / Compose Multiplatform.
+<a href="https://hehewhy321-afk.github.io/openchord/">
+  <img src="Banner-Desktop.png" alt="OpenChord Desktop Hi-Res YouTube Music Client for Windows and Linux — Visit the Official Website" width="100%" />
+</a>
+
+<br/><br/>
+
+<table>
+  <tr>
+    <td width="33.3%" align="center" valign="top">
+      <img src="assets/screenshots/desktop-home.png" alt="OpenChord Desktop Home screen showing music discovery shelves, left navigation sidebar, wavy progress bar mini-player, and OpenChord Like icon" width="100%" />
+      <br/>
+      <sub><b>Home &amp; Discovery</b><br/>Left navigation sidebar, horizontal shelf arrows, wavy scrubber, and mini-player</sub>
+    </td>
+    <td width="33.3%" align="center" valign="top">
+      <img src="assets/screenshots/desktop-player.png" alt="OpenChord Desktop Now Playing screen in VinylDeck hardware layout with rotating vinyl platter, pivoted tonearm, DSEG7 timer, and lyrics toggle" width="100%" />
+      <br/>
+      <sub><b>Hardware &amp; Modern Now Playing</b><br/>16 switchable layouts including VinylDeck, 9 OpenDeck players, and 7 modern styles</sub>
+    </td>
+    <td width="33.3%" align="center" valign="top">
+      <img src="assets/screenshots/desktop-audiolab.png" alt="OpenChord Desktop Audio Lab EQ and DSP Studio featuring interactive Parametric EQ frequency response graph, AutoEQ headphone profiles, and presets" width="100%" />
+      <br/>
+      <sub><b>Audio Lab EQ &amp; DSP Studio</b><br/>Parametric &amp; 10-band EQ, AutoEQ headphone curves, 3D Stage, 8D Audio, and FX</sub>
+    </td>
+  </tr>
+</table>
+
+<br/>
+
+<img src="Banner.jpg" alt="OpenChord Mobile Showcase Banner — Tactile Hardware Decks for Android, Android TV, and Wear OS" width="100%" />
+
+<br/>
+
+OpenChord combines **BitChord's** Hi-Res **Android**, **Android TV**, **Wear OS**, and **Windows / Linux Desktop** music engine, **OpenDeck's** 9 tactile hardware Now Playing players (42 verified colorways, `.deckskin.json` v1 skin support, and Album Art color matching), and [**Mochy-Music's**](https://github.com/realidkroo/Mochy-Music) **Customise Studio &amp; 7 Modern Player Styles** — all drawn natively in Jetpack Compose / Compose Multiplatform. Visit the [**Official OpenChord Website**](https://hehewhy321-afk.github.io/openchord/) for an interactive tour of the decks, Audio Lab, and live releases.
+
+</div>
+
+---
+
+<div align="center">
 
 <h1><a id="platforms"></a>Supported Platforms</h1>
+
+</div>
 
 | Platform | Target Module | Playback Engine | Distribution Formats |
 | --- | --- | --- | --- |
@@ -44,47 +86,49 @@ OpenChord combines **BitChord's** Hi-Res **Android**, **Android TV**, **Wear OS*
 | **Wear OS** | `:wearos` | Standalone & Phone-synced watch companion | `OpenChordWear` APK (also bundled in Phone app) |
 | **Listen Together Server** | `backend/` | Go WebSocket clock-sync party server | Single Go binary / Render web service |
 
+---
+
+<div align="center">
+
 <h1><a id="features"></a>Features</h1>
+
+</div>
 
 <table>
   <tr>
     <td width="50%" valign="top">
 
-#### Playback & Audio
-- **Search, browse and recognize** anything playing around you with built-in **Song & Voice Recognition** (Shazam-compatible audio fingerprinting and voice search right from the Search bar or Home), plus instant playback across YouTube Music.
-- **Hi-Res lossless audio & Mochy Audio Lab** — FLAC/ALAC from configured module sources (Monochrome, Apple Music, JioSaavn), plus a full **Audio Lab** studio featuring 10-band & Parametric EQ with AutoEQ headphone profiles, 13-effect Mixer, 3D Stage spatializer, Reverb, 8D Audio, Loudness normalization, Speed & Pitch, Volume Curve, and live FFT spectrum meters across Android DSP and Desktop `mpv` `lavfi`.
-- **Gapless playback with true crossfade**, adjustable 0–12s.
-- **Automix [Beta]** — DJ-style transitions with beat-matching and tempo-stretching.
-- **Bit-perfect USB exclusive output** — sends lossless tracks to a USB DAC unchanged at each track's own sample rate and bit depth. Thanks to [Mornye](https://github.com/mornyeapp/Mornye) for the reference.
-- **Offline downloads** — save tracks with embedded metadata and synced lyrics.
-- **Local music library**, WebDAV & SMB support, native Windows/Linux Desktop app, Android TV app, and Wear OS companion.
-- **Desktop OS integrations** — embedded YouTube Music sign-in + PoToken minting, system tray controls, MPRIS2 (Linux), SMTC media keys (Windows), Discord Rich Presence, and global keyboard shortcuts (`Ctrl/Cmd+K`/`F`, `Space`).
+#### Playback, Hi-Res Audio &amp; DSP
+- **Song &amp; Voice Recognition** — identify tracks playing around you with built-in Shazam-compatible audio fingerprinting and one-tap voice search from Search or Home, complete with match details and local identification history.
+- **Hi-Res Lossless Audio &amp; Mochy Audio Lab** — stream FLAC/ALAC from configured modules (**Monochrome**, **Apple Music**, **JioSaavn**) and shape sound in the **Audio Lab** studio: 10-band &amp; Parametric EQ with AutoEQ headphone profiles, 13-effect Mixer, 3D Stage spatializer, Reverb, 8D Audio, Loudness normalization, Speed &amp; Pitch, Volume Curve, and live FFT spectrum meters across Android DSP and Desktop `mpv` `lavfi`.
+- **Bit-Perfect USB Exclusive DAC Output** — routes lossless tracks to external USB DACs unchanged at each track's native sample rate and bit depth. Thanks to [Mornye](https://github.com/mornyeapp/Mornye) for the reference.
+- **Gapless Playback, Crossfade &amp; Automix [Beta]** — true 0–12s adjustable crossfade plus DJ-style Automix transitions with beat-matching and tempo-stretching.
+- **Offline Downloads &amp; Network Storage** — save tracks with embedded metadata and synced lyrics, or browse your **Local Music Library**, **WebDAV**, and **SMB** shares.
+- **Native Desktop &amp; TV Experience** — embedded YouTube Music sign-in + PoToken minting, system tray controls, MPRIS2 (Linux), SMTC media keys (Windows), global shortcuts (`Ctrl/Cmd+K`/`F`, `Space`), smooth `<` / `>` horizontal shelf sliding with drag/wheel panning, and hardware-accelerated D3D11/GPU `mpv` Video Mode.
 
-#### Connectivity & Accounts
-- **Sign in with your Google account** for personalized shelves and playlists.
-- **Spotify integration** — connect your account to play your playlists and Liked Songs.
-- **Discord Rich Presence** — in-app login, live track/artist/album and progress.
-- **Scrobbling** to Last.fm and ListenBrainz.
-- **JS & Source Modules** — built-in **Monochrome** (Hi-Res FLAC with editable Streamer/Relay servers), **Apple Music** (HLS/Widevine with WebView auth & storefront selection), and **JioSaavn** (up to 320 kbps), plus **Spine JS** plugin modules, catalog import, drag-to-reorder source priority, and live Health Check.
+#### Connectivity, Party Sync &amp; Source Modules
+- **Google &amp; Spotify Accounts** — sign in with your Google account for personalized YouTube Music shelves, or connect Spotify to play your playlists and Liked Songs.
+- **Listen Together** — real-time synchronized group listening rooms powered by the Go WebSocket clock-sync server (`backend/`).
+- **Discord Rich Presence &amp; Scrobbling** — in-app Discord login with live track/artist/album progress plus automatic scrobbling to **Last.fm** and **ListenBrainz**.
+- **JS &amp; Source Modules** — built-in **Monochrome** (Hi-Res FLAC with editable Streamer/Relay servers), **Apple Music** (HLS/Widevine with WebView auth &amp; storefront selection), and **JioSaavn** (up to 320 kbps), plus **Spine JS** plugin modules, catalog import, drag-to-reorder source priority, and live Health Check.
 
     </td>
     <td width="50%" valign="top">
 
-#### Appearance, OpenDeck & Mochy UI
-- **9 Hardware Decks + 7 Modern Player Styles (Desktop & Mobile)** — switch live on the Now Playing screen or in Settings between *OpenChord Classic*, 9 tactile OpenDeck hardware players, and 7 Mochy-inspired modern styles (*Turntable*, *Poster*, *Timeline*, *Lyrics Stage*, *Bedside Clock*, *Bedside Tiles*, *iPod Classic*). All 16 layouts feature dedicated responsive Desktop split-stage proportions, click-and-drag seekbars, and groove-accurate tonearms.
-- **Customise Studio (Mochy UI)** — OLED `#000000` customization studio with search, **App Icons**, **Built-in & Custom `.TTF` / `.OTF` Font Import**, **Cover Rounding**, **8 Player Progress Bar Styles**, **Sculpted OpenChord Like Icons**, **Home Styles** (*Listen Now*, *Hero Showcase*, *Hop In*), **Playlist Styles** (*Classic*, *Flow*, *Minimal*), and **Android Home Fanned 3D Song Deck**.
-- **Shaders, Blur & Motion Controls** — API 33+ AGSL liquid artwork backdrop, progressive blur quality & strength sliders, element blur softening, animation speed scaling, lyrics motion styles (*Motion*, *Legacy*, *Calm*, *Plain*), top/bottom bar toggles, and swipe gestures.
+#### Appearance, OpenDeck &amp; Mochy UI
+- **16 Switchable Player Layouts (9 OpenDeck + 7 Modern)** — switch live on Now Playing or in Settings between *OpenChord Classic*, 9 tactile OpenDeck hardware players, and 7 Mochy-inspired modern styles (*Turntable*, *Poster*, *Timeline*, *Lyrics Stage*, *Bedside Clock*, *Bedside Tiles*, *iPod Classic*) with responsive Desktop split-stage proportions and groove-accurate tonearms.
+- **8 Creative Player Progress Bar Styles** — customize scrubbers across Android and Desktop between *Classic*, *Wavy*, *Equalizer*, *Neon Glow*, *Segmented*, *Dot Matrix*, *Dual Ribbon*, and *Stepped VU* with live animated preview cards.
+- **Sculpted OpenChord Like Icons &amp; Home 3D Card Stack** — custom OpenChord Like icons with spring toggle pop across players and track lists, plus an interactive fanned 3D song stack at the top of Android Home.
+- **Customise Studio (Mochy UI)** — OLED `#000000` customization studio with search, **App Icons**, **Built-in &amp; Custom `.TTF` / `.OTF` Font Import**, **Cover Rounding**, **Home Styles** (*Listen Now*, *Hero Showcase*, *Hop In*), and **Playlist Styles** (*Classic*, *Flow*, *Minimal*).
+- **Shaders, Blur &amp; Motion Controls** — API 33+ AGSL liquid artwork backdrop, progressive blur quality &amp; strength sliders, element blur softening, animation speed scaling, lyrics motion styles (*Motion*, *Legacy*, *Calm*, *Plain*), top/bottom bar toggles, and swipe gestures.
 - **42 Verified Themes + `.deckskin.json` (v1)** — built-in colorways across all decks plus custom `.deckskin.json` skin file import, validation, and dynamic Material album-art color matching.
-- **Animated album canvas & VU meters** — motion artwork and smooth physics-driven meters (pauses on background/screen off and respects Reduced Motion).
-- **Word-synced lyrics** — word/syllable-level highlighting on double-tap artwork across multiple providers ([lrc.red](https://lrc.red), [BiniLyrics](https://github.com/binimum), [BetterLyrics](https://github.com/better-lyrics/better-lyrics), [LyricsPlus](https://github.com/ibratabian17/YouLyPlus), [SimpMusic](https://github.com/maxrave-dev/SimpMusic), [Unison](https://unison.boidu.dev), [Megalobiz](https://www.megalobiz.com), [KuGou](https://www.kugou.com), [LRCLIB](https://lrclib.net), [Genius](https://genius.com)), plus Apple-style motion credit to [binimum](https://github.com/binimum/am-lyrics).
-- **Floating Lyrics overlay** — always-on-top Mochy Floating Lyrics pill on both **Android** (with drag-to-move, edge snap, and drop targets) and **Desktop** (transparent always-on-top window), featuring circular artwork progress ring, word/syllable sweep, translation companion, expandable transport/scrub controls, lock mode, and auto-show on minimize.
-- **Frosted-glass UI** — translucent bars via Haze, Material 3 theming, sleep timer, playback speed (0.5x–2.0x), Replay cards, and Stats for Nerds.
+- **Floating Lyrics (Desktop &amp; Android)** — always-on-top Mochy Floating Lyrics pill on both **Android** (drag-to-move, edge snap, drop targets) and **Desktop** (transparent always-on-top window) with circular artwork progress ring, word/syllable sweep, translation companion, expandable transport/scrub controls, lock mode, and auto-show on minimize.
+- **Word-Synced Lyrics (10+ Providers)** — syllable-level highlighting on double-tap artwork across [lrc.red](https://lrc.red), [BiniLyrics](https://github.com/binimum), [BetterLyrics](https://github.com/better-lyrics/better-lyrics), [LyricsPlus](https://github.com/ibratabian17/YouLyPlus), [SimpMusic](https://github.com/maxrave-dev/SimpMusic), [Unison](https://unison.boidu.dev), [Megalobiz](https://www.megalobiz.com), [KuGou](https://www.kugou.com), [LRCLIB](https://lrclib.net), and [Genius](https://genius.com), with Apple-style motion credit to [binimum](https://github.com/binimum/am-lyrics).
+- **Frosted-Glass UI &amp; Analytics** — translucent bars via Haze, Material 3 theming, animated album canvas &amp; VU meters, sleep timer, playback speed (0.5x–2.0x), Replay cards, and Stats for Nerds.
 
     </td>
   </tr>
 </table>
-
-</div>
 
 ---
 
@@ -113,7 +157,7 @@ Open **Appearance** directly from Now Playing (or **Settings → Appearance → 
 
 <div align="center">
 
-<h1><a id="customise-studio"></a>Modern Player Styles & Customise Studio (Mochy UI)</h1>
+<h1><a id="customise-studio"></a>Modern Player Styles &amp; Customise Studio (Mochy UI)</h1>
 
 Open **Settings → Appearance → Customise Studio** for the full Mochy-inspired visual studio, or pick any of the **7 Modern Player Styles** from **Now Playing → Appearance**:
 
@@ -129,7 +173,7 @@ Open **Settings → Appearance → Customise Studio** for the full Mochy-inspire
 | **Bedside Tiles** | Split two-pane nightstand layout combining live artwork, kinetic lyrics, spectrum bars, and clock pages. |
 | **iPod Classic** | Nostalgic iPod chassis (*Silver*, *Black*, *U2*, *TrueDark*) with 3D perspective Cover Flow, LCD menus, and an interactive 24-notch accelerated **Click Wheel**. |
 
-> **Customise Studio sections:** **Icons** (23 launcher packs including Monochrome, Liquid Glass, Samsung Glass, Pixel Glass & Neon) · **Typography** (System, SF Pro Rounded, Legacy, Outfit, Space Mono, IBM Plex Sans, Bellota + custom `.ttf`/`.otf` import) · **Cover Rounding** · **Playlist Styles** (*Classic*, *Flow*, *Minimal*) · **Home Styles** (*Listen Now*, *Hero Showcase*, *Hop In*) · **Blur & Element Blur** · **Animation Speed** · **Lyrics Animation** · **Top/Bottom Bars** · **Gestures**.
+> **Customise Studio sections:** **8 Player Progress Bar Styles** (*Classic*, *Wavy*, *Equalizer*, *Neon Glow*, *Segmented*, *Dot Matrix*, *Dual Ribbon*, *Stepped VU*) · **Sculpted Like Icons** · **Typography** (System, SF Pro Rounded, Legacy, Outfit, Space Mono, IBM Plex Sans, Bellota + custom `.ttf`/`.otf` import) · **Cover Rounding** · **Playlist Styles** (*Classic*, *Flow*, *Minimal*) · **Home Styles** (*Listen Now*, *Hero Showcase*, *Hop In*) · **Blur & Element Blur** · **Animation Speed** · **Lyrics Animation** · **Top/Bottom Bars** · **Gestures**.
 
 ---
 
@@ -137,7 +181,7 @@ Open **Settings → Appearance → Customise Studio** for the full Mochy-inspire
 
 <h1><a id="download"></a>Download</h1>
 
-Grab the latest installers, portable archives, or APKs directly from the [**v1.10.7 Release**](https://github.com/hehewhy321-afk/openchord/releases/tag/v1.10.7) or [**All Releases**](https://github.com/hehewhy321-afk/openchord/releases):
+Grab the latest installers, portable archives, or APKs directly from the [**v1.10.7 Release**](https://github.com/hehewhy321-afk/openchord/releases/tag/v1.10.7), [**All Releases**](https://github.com/hehewhy321-afk/openchord/releases), or the [**Official Website Download Hub**](https://hehewhy321-afk.github.io/openchord/#download):
 
 <p>
   <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7-windows-x64-setup.exe"><img src="https://img.shields.io/badge/Windows_.exe_Setup-v1.10.7-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows .exe Setup" height="40"/></a>
@@ -164,6 +208,47 @@ Grab the latest installers, portable archives, or APKs directly from the [**v1.1
 | **Wear OS** | `OpenChordWear-v1.10.7.apk` | [Download Wear APK](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChordWear-v1.10.7.apk) | Standalone or installed from Phone app Settings |
 
 > Note: Direct versioned links track [`v1.10.7`](https://github.com/hehewhy321-afk/openchord/releases/tag/v1.10.7); browse [Releases](https://github.com/hehewhy321-afk/openchord/releases) for newer tags and release notes. On Android, enable *"Install unknown apps"* when sideloading.
+
+---
+
+<div align="center">
+
+<h1><a id="faq"></a>Frequently Asked Questions</h1>
+
+</div>
+
+<details>
+<summary><b>Is OpenChord completely free and ad-free?</b></summary>
+
+Yes. OpenChord is 100% free, open-source software licensed under **GPLv3** with zero ads, zero paywalls, and no telemetry. All source code is publicly auditable in this repository.
+</details>
+
+<details>
+<summary><b>Does OpenChord run natively on Windows and Linux desktops?</b></summary>
+
+Yes. OpenChord Desktop (`:desktop`) runs natively on **Windows (`x64`)** and **Linux (`x86_64`)** via Compose Multiplatform and `mpv`. You get a system tray icon, SMTC / MPRIS2 media key integration, global keyboard shortcuts, Discord Rich Presence, transparent always-on-top Floating Lyrics, and full support for all 16 player layouts and Audio Lab DSP.
+</details>
+
+<details>
+<summary><b>Does OpenChord support lossless FLAC playback and bit-perfect USB DACs?</b></summary>
+
+Yes. When paired with supported JS & Source Modules (**Monochrome**, **Apple Music**, **JioSaavn**, or **Spine JS** modules) or local/WebDAV/SMB libraries, OpenChord plays Hi-Res FLAC/ALAC audio. On Android, enabling **USB Exclusive Output** routes lossless streams directly to external USB DACs at each track's native sample rate and bit depth.
+</details>
+
+<details>
+<summary><b>How do OpenDeck hardware skins (<code>.deckskin.json</code>) work?</b></summary>
+
+OpenChord ships with 9 tactile hardware Now Playing decks and 42 built-in verified colorways. You can also import, validate, and share custom `.deckskin.json` (v1) skin files in **Settings → Appearance**, or enable dynamic Material album-art color matching.
+</details>
+
+<details>
+<summary><b>Which Android, Android TV, or Wear OS APK should I install?</b></summary>
+
+- **Modern Android phones & tablets (2017+):** `OpenChord-v1.10.7_arm64-v8a.apk`
+- **Unsure of your device CPU or older 32-bit devices:** `OpenChord-v1.10.7.apk` (Universal) or `OpenChord-v1.10.7_armeabi-v7a.apk`
+- **Android TV / Google TV:** `OpenChordTV-v1.10.7.apk`
+- **Wear OS smartwatches:** `OpenChordWear-v1.10.7.apk` (can also be pushed directly from the Phone app's Settings)
+</details>
 
 ---
 
@@ -231,15 +316,16 @@ go run .
 go test -v ./...
 ```
 
-### Automated CI/CD & Auto-Release
+### Automated CI/CD, Auto-Release & Official Website
 - **Continuous Integration ([check.yml](.github/workflows/check.yml)):** Every push to `main` and pull request runs unit tests across `:shared`, `:sharedUi`, `:app`, and `:tv`, builds the Android dev APK, tests and builds `:desktop:createDistributable` on both `ubuntu-latest` and `windows-latest`, and runs Go backend build/vet/tests.
 - **Auto-Release ([release.yml](.github/workflows/release.yml)):** Pushing a version tag (`v*.*.*`) or triggering **OpenChord Release** manually runs the full test suite, builds signed `OpenChord` (`arm64-v8a`, `armeabi-v7a`, `Universal`), `OpenChordTV` (`Universal`), and `OpenChordWear` APKs, builds Windows (`.exe` setup installer and portable `.zip` with bundled `mpv`) and Linux (`.AppImage` and `.deb`) packages, and publishes a GitHub Release with `RELEASE_NOTES.md`.
+- **Official Showcase Website ([site/](site/) & [pages.yml](.github/workflows/pages.yml)):** Static showcase site deployed automatically to GitHub Pages at [**https://hehewhy321-afk.github.io/openchord/**](https://hehewhy321-afk.github.io/openchord/).
 
 ---
 
 <div align="center">
 
-<h1><a id="attributions"></a>Credits & Attributions</h1>
+<h1><a id="attributions"></a>Credits &amp; Attributions</h1>
 
 OpenChord builds upon [**BitChord**](https://github.com/kushagrasinghx/BitChord) (GPLv3), [**OpenDeck**](https://github.com/hehewhy321-afk/opendeck) (GPL-3.0-or-later), and [**Mochy-Music**](https://github.com/realidkroo/Mochy-Music) (GPL-3.0-or-later, Customise Studio, modern player styles, shaders & expressive lyrics).  
 Fonts (`DSEG7 Classic`, `Space Mono`, `Bellota Text`, `Outfit`, `IBM Plex Sans` under **SIL OFL 1.1**) and open hardware visual design credits are documented in [OPENDECK_ATTRIBUTIONS.md](OPENDECK_ATTRIBUTIONS.md).
@@ -262,7 +348,7 @@ Contributions are welcome! Please review [CONTRIBUTING.md](CONTRIBUTING.md) and 
 
 <div align="center">
 
-<h1><a id="disclaimer"></a>Disclaimer & Legal Notice</h1>
+<h1><a id="disclaimer"></a>Disclaimer &amp; Legal Notice</h1>
 
 OpenChord is an independent, community-driven third-party audio player and client. It is **not** associated with Google LLC, YouTube Music, Deezer, Spotify, Telegram, or any of their parent companies.
 
