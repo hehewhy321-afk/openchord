@@ -7,6 +7,7 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -623,7 +624,7 @@ class MpvAudioEngine(
             }
 
             eventCollectorJob?.cancel()
-            eventCollectorJob = scope.launch {
+            eventCollectorJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 session.events.collect { event -> handleEvent(event, session) }
             }
 

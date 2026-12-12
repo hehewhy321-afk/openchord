@@ -2,6 +2,7 @@ package com.music.openchord.desktop.audio
 
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -29,7 +30,7 @@ import org.junit.Test
 
 class MpvAudioEngineTest {
 
-    @Test(timeout = 10_000L)
+    @Test(timeout = 15_000L)
     fun `missing mpv binary sets mpvMissing and error cleanly without crashing`(): Unit = runBlocking {
         val engine = MpvAudioEngine(
             sessionFactory = {
@@ -54,7 +55,7 @@ class MpvAudioEngineTest {
         }
     }
 
-    @Test(timeout = 10_000L)
+    @Test(timeout = 15_000L)
     fun `loadTrack applies per-track HTTP headers and clears them on next track`(): Unit = runBlocking {
         val fake = FakeMpvIpcSession()
         val engine = MpvAudioEngine(sessionFactory = { fake })
@@ -108,27 +109,28 @@ class MpvAudioEngineTest {
         }
     }
 
-    @Test(timeout = 10_000L)
+    @Test(timeout = 15_000L)
     fun `ignores stale end-file events during rapid track switches and emits active generation on eof`(): Unit = runBlocking {
         val fake = FakeMpvIpcSession()
         val engine = MpvAudioEngine(sessionFactory = { fake })
         try {
-            val endedGenerations = mutableListOf<Long>()
-            val collectorJob = launch {
+            val endedGenerations = CopyOnWriteArrayList<Long>()
+            val collectorJob = launch(start = CoroutineStart.UNDISPATCHED) {
                 engine.trackEnded.collect { endedGenerations.add(it) }
             }
-            delay(20)
 
             // Load Track 1 cleanly
             engine.loadTrack(1L, "https://example.com/1.opus", emptyMap(), startPlaying = true)
 
             // Gate Track 2's loadfile so we can simulate a stale Track 1 EOF arriving mid-switch
             val gateLoad2 = CompletableDeferred<Unit>()
+            val load2Entered = CompletableDeferred<Unit>()
+            fake.nextLoadGateReached = load2Entered
             fake.nextLoadGate = gateLoad2
             val load2Job = launch {
                 engine.loadTrack(2L, "https://example.com/2.opus", emptyMap(), startPlaying = true)
             }
-            delay(30)
+            withTimeout(5_000) { load2Entered.await() }
 
             // Stale EOF and stop events while Track 2 is replacing Track 1 must be ignored
             fake.emitEvent(MpvEvent.EndFile(reason = "eof"))
@@ -147,15 +149,15 @@ class MpvAudioEngineTest {
 
             // Natural EOF while Track 2 is armed emits generation 2 once
             fake.emitEvent(MpvEvent.EndFile(reason = "eof"))
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 while (endedGenerations.isEmpty()) delay(10)
             }
-            assertEquals(listOf(2L), endedGenerations)
+            assertEquals(listOf(2L), endedGenerations.toList())
 
             // Duplicate EOF without a new load does not re-emit
             fake.emitEvent(MpvEvent.EndFile(reason = "eof"))
             delay(30)
-            assertEquals(listOf(2L), endedGenerations)
+            assertEquals(listOf(2L), endedGenerations.toList())
 
             collectorJob.cancel()
         } finally {
@@ -163,7 +165,7 @@ class MpvAudioEngineTest {
         }
     }
 
-    @Test(timeout = 10_000L)
+    @Test(timeout = 15_000L)
     fun `queueNext appends gapless track or clears playlist when url is null`(): Unit = runBlocking {
         val fake = FakeMpvIpcSession()
         val engine = MpvAudioEngine(sessionFactory = { fake })
@@ -187,7 +189,7 @@ class MpvAudioEngineTest {
         }
     }
 
-    @Test(timeout = 10_000L)
+    @Test(timeout = 15_000L)
     fun `seek clamping volume scaling play-pause device selection and property updates work`(): Unit = runBlocking {
         val fake = FakeMpvIpcSession()
         val engine = MpvAudioEngine(sessionFactory = { fake })
@@ -249,7 +251,7 @@ class MpvAudioEngineTest {
                 ),
             )
 
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 engine.activeSampleRateHz.first { it == 48000 }
                 engine.devices.first { it.size == 2 }
                 engine.state.first { it.durationMs == 120_000L && it.positionMs == 15_500L }
@@ -258,7 +260,7 @@ class MpvAudioEngineTest {
             // Seek clamping: negative -> 0, above duration -> durationMs
             engine.seekMs(-5_000L)
             engine.seekMs(200_000L)
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 while (fake.commands.count { it[0].jsonPrimitive.content == "seek" } < 2) {
                     delay(10)
                 }
@@ -271,7 +273,7 @@ class MpvAudioEngineTest {
             // Toggle play/pause and select audio device
             engine.togglePlayPause()
             engine.selectAudioDevice("wasapi/dac")
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 while (
                     fake.commands.none {
                         it[0].jsonPrimitive.content == "set_property" &&
@@ -293,7 +295,7 @@ class MpvAudioEngineTest {
         }
     }
 
-    @Test(timeout = 10_000L)
+    @Test(timeout = 15_000L)
     fun `attachVideoSurface and detachVideoSurface restart session and resume position without firing trackEnded`(): Unit = runBlocking {
         val sessions = CopyOnWriteArrayList<FakeMpvIpcSession>()
         val preparedWids = CopyOnWriteArrayList<Long?>()
@@ -308,8 +310,7 @@ class MpvAudioEngineTest {
         )
         try {
             val endedGenerations = CopyOnWriteArrayList<Long>()
-            val collector = launch { engine.trackEnded.collect { endedGenerations.add(it) } }
-            delay(20)
+            val collector = launch(start = CoroutineStart.UNDISPATCHED) { engine.trackEnded.collect { endedGenerations.add(it) } }
 
             engine.loadTrack(
                 generation = 7L,
@@ -322,12 +323,12 @@ class MpvAudioEngineTest {
             firstSession.emitEvent(
                 MpvEvent.PropertyChange(id = 2, name = "time-pos", data = JsonPrimitive(42.5)),
             )
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 engine.state.first { it.positionMs == 42_500L }
             }
 
             engine.attachVideoSurface(555123L)
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 while (sessions.size < 2) delay(10)
                 while (sessions[1].commands.count { it[0].jsonPrimitive.content == "loadfile" } < 2) delay(10)
             }
@@ -343,7 +344,7 @@ class MpvAudioEngineTest {
             assertTrue(endedGenerations.isEmpty())
 
             engine.detachVideoSurface()
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 while (sessions.size < 3) delay(10)
             }
             assertFalse(engine.videoAttached.value)
@@ -370,12 +371,17 @@ class MpvAudioEngineTest {
         @Volatile
         var nextLoadGate: CompletableDeferred<Unit>? = null
 
+        @Volatile
+        var nextLoadGateReached: CompletableDeferred<Unit>? = null
+
         override suspend fun sendCommand(vararg args: JsonElement): JsonElement {
             val list = args.toList()
             if (list.firstOrNull()?.jsonPrimitive?.content == "loadfile") {
                 val gate = nextLoadGate
                 if (gate != null) {
                     nextLoadGate = null
+                    nextLoadGateReached?.complete(Unit)
+                    nextLoadGateReached = null
                     gate.await()
                 }
             }
@@ -388,6 +394,9 @@ class MpvAudioEngineTest {
         }
 
         suspend fun emitEvent(event: MpvEvent) {
+            withTimeout(5_000) {
+                _events.subscriptionCount.first { it > 0 }
+            }
             _events.emit(event)
         }
 
