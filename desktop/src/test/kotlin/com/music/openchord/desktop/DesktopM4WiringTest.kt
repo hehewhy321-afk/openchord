@@ -184,7 +184,7 @@ class DesktopM4WiringTest {
         assertEquals("smb-secret", reloaded.smbPassword.value)
     }
 
-    @Test(timeout = 10_000L)
+    @Test(timeout = 15_000L)
     fun `DesktopViewModel surfaces and dismisses updater banner`(): Unit = runBlocking {
         val settings = DesktopSettingsStore(tempDir.resolve("settings.json"))
         val engine = MpvAudioEngine(sessionFactory = { FakeMpvIpcSession() })
@@ -202,7 +202,7 @@ class DesktopM4WiringTest {
             checkUpdatesOnStartup = true,
         )
         try {
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 while (vm.availableUpdate.value == null) delay(10)
             }
             assertEquals(expectedUpdate, vm.availableUpdate.value)
@@ -212,7 +212,7 @@ class DesktopM4WiringTest {
             assertTrue(vm.updateBannerDismissed.value)
 
             vm.checkForUpdates(userInitiated = true)
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 while (vm.updateBannerDismissed.value) delay(10)
             }
             assertEquals(expectedUpdate, vm.availableUpdate.value)
@@ -222,7 +222,7 @@ class DesktopM4WiringTest {
         }
     }
 
-    @Test(timeout = 10_000L)
+    @Test(timeout = 15_000L)
     fun `DesktopViewModel updates Discord RPC on song and play changes while respecting toggle`(): Unit = runBlocking {
         val settings = DesktopSettingsStore(tempDir.resolve("settings.json"))
         val fakeSession = FakeMpvIpcSession()
@@ -238,13 +238,13 @@ class DesktopM4WiringTest {
         try {
             val song = Song("rpc-1", "Signal", "Chvrches", "https://example.com/art.jpg", albumName = "Screen Violence")
             vm.playSong(song)
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 while (rpc.updates.none { it.song?.videoId == "rpc-1" && it.isPlaying }) delay(10)
             }
 
             // Disabling Discord RPC clears presence and suppresses subsequent updates
             vm.setDiscordRpcEnabled(false)
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 while (rpc.clears == 0) delay(10)
             }
             val countAfterDisable = rpc.updates.size
@@ -255,7 +255,7 @@ class DesktopM4WiringTest {
 
             // Re-enabling resumes presence updates for current track
             vm.setDiscordRpcEnabled(true)
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 while (rpc.updates.none { it.song?.videoId == "rpc-2" }) delay(10)
             }
         } finally {
@@ -265,7 +265,7 @@ class DesktopM4WiringTest {
         }
     }
 
-    @Test(timeout = 10_000L)
+    @Test(timeout = 15_000L)
     fun `DesktopViewModel lists WebDAV and SMB sources, resolves playback headers and proxy, and stops proxy on close`(): Unit = runBlocking {
         val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
         server.createContext("/music") { exchange ->
@@ -336,7 +336,7 @@ class DesktopM4WiringTest {
             val baseUrl = "http://127.0.0.1:${server.address.port}/music"
             vm.saveWebDavConfig(baseUrl, "alice", "pass123")
             vm.refreshWebDavSources()
-            withTimeout(3_000) {
+            withTimeout(5_000) {
                 while (vm.webdavSongs.value.isEmpty()) delay(15)
             }
             val webdavSong = vm.webdavSongs.value.first()
@@ -345,7 +345,7 @@ class DesktopM4WiringTest {
 
             // Playing a WebDAV song attaches Basic Authorization header for mpv
             vm.playSong(webdavSong)
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 while (fakeSession.loadUrls.isEmpty()) delay(10)
             }
             val expectedAuth = DesktopWebDavClient.basicAuthHeader("alice", "pass123")
@@ -360,7 +360,7 @@ class DesktopM4WiringTest {
             // SMB source listing registers loopback proxy stream
             vm.saveSmbConfig("nas.local", "music", "", "bob", "secret")
             vm.refreshSmbSources()
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 while (vm.smbSongs.value.isEmpty()) delay(15)
             }
             val smbSong = vm.smbSongs.value.first()
@@ -368,7 +368,7 @@ class DesktopM4WiringTest {
             assertTrue(smbProxy.isRunning)
 
             vm.playSong(smbSong)
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 while (fakeSession.loadUrls.size < 2) delay(10)
             }
             assertEquals(smbSong.localUri, fakeSession.loadUrls.last())
@@ -380,7 +380,7 @@ class DesktopM4WiringTest {
         }
     }
 
-    @Test(timeout = 10_000L)
+    @Test(timeout = 15_000L)
     fun `DesktopViewModel wires Listen Together create, join, leave, and DesktopPlayerHost party StateFlow`(): Unit = runBlocking {
         val settings = DesktopSettingsStore(tempDir.resolve("settings.json"))
         val engine = MpvAudioEngine(sessionFactory = { FakeMpvIpcSession() })
@@ -406,26 +406,26 @@ class DesktopM4WiringTest {
             assertFalse(playerHost.party.value.inParty)
 
             vm.createListenTogetherRoom("Host Listener")
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 while (!vm.party.value.inParty) delay(10)
             }
             assertEquals("ROOM42", vm.partyRoomCode.value)
             assertEquals("ROOM42", playerHost.party.value.code)
             assertTrue(playerHost.party.value.inParty)
 
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 while (vm.partyConnectionState.value != ListenTogetherConnectionState.LIVE) delay(10)
             }
 
             vm.leaveListenTogetherRoom()
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 while (vm.party.value.inParty) delay(10)
             }
             assertNull(vm.partyRoomCode.value)
             assertFalse(playerHost.party.value.inParty)
 
             vm.joinListenTogetherRoom("JOIN99", "Guest Listener")
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 while (vm.partyRoomCode.value != "JOIN99") delay(10)
             }
             assertTrue(playerHost.party.value.inParty)

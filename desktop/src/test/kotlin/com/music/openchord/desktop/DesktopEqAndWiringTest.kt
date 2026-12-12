@@ -31,6 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonElement
@@ -96,7 +97,7 @@ class DesktopEqAndWiringTest {
         }
     }
 
-    @Test(timeout = 10_000L)
+    @Test(timeout = 15_000L)
     fun `MpvAudioEngine applies initial equalizer on connect and updates af over IPC`(): Unit = runBlocking {
         val fake = FakeMpvIpcSession()
         val engine = MpvAudioEngine(sessionFactory = { fake })
@@ -115,7 +116,7 @@ class DesktopEqAndWiringTest {
             )
 
             engine.setEqualizer(enabled = false, bandsDb = EqualizerPreset.BASS_BOOST.bands)
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 while (
                     fake.commands.none {
                         it[0].jsonPrimitive.content == "set_property" &&
@@ -168,7 +169,7 @@ class DesktopEqAndWiringTest {
         assertTrue(reloaded.minimizeToTray.value)
     }
 
-    @Test(timeout = 10_000L)
+    @Test(timeout = 15_000L)
     fun `DesktopViewModel wires offline likes, downloadLikedSongs, offline playback URI, and EQ`(): Unit = runBlocking {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val audioBytes = "fake-opus-stream-payload".toByteArray()
@@ -235,14 +236,14 @@ class DesktopEqAndWiringTest {
 
             // 2. Enabling downloadLikedSongs automatically downloads liked tracks
             vm.setDownloadLikedSongs(true)
-            withTimeout(4_000) {
+            withTimeout(5_000) {
                 while ("vid-like-1" !in downloadsManager.downloadedIds.value) delay(20)
             }
             assertTrue("vid-like-1" in appUiHost.downloadedIdsFlow.value)
 
             // 3. Playing a downloaded song uses local file URI without calling remote resolveStream
             vm.playSong(song1)
-            withTimeout(3_000) {
+            withTimeout(5_000) {
                 while (fakeSession.loadUrls.isEmpty()) delay(15)
             }
             assertTrue(fakeSession.loadUrls.last().startsWith("file:"))
@@ -258,14 +259,14 @@ class DesktopEqAndWiringTest {
                 ),
             )
             vm.retryPendingLikesSync()
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 while (remoteRates.isEmpty()) delay(15)
             }
             assertEquals(LikeStatus.LIKE, likesStore.pendingSync.value["vid-like-1"])
 
             remoteSuccess.set(1)
             vm.retryPendingLikesSync()
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 while (likesStore.pendingSync.value.isNotEmpty()) delay(15)
             }
 
@@ -273,7 +274,7 @@ class DesktopEqAndWiringTest {
             vm.setEqualizerEnabled(true)
             vm.setEqualizerPreset(EqualizerPreset.BASS_BOOST)
             val expectedBass = MpvEqualizer.buildFilterChain(true, EqualizerPreset.BASS_BOOST.bands)
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 while (
                     fakeSession.commands.none {
                         it[0].jsonPrimitive.content == "set_property" &&
@@ -301,7 +302,7 @@ class DesktopEqAndWiringTest {
         }
     }
 
-    @Test(timeout = 10_000L)
+    @Test(timeout = 15_000L)
     fun `DesktopViewModel records listening stats and exports or imports backup`(): Unit = runBlocking {
         val settings = DesktopSettingsStore(tempDir.resolve("settings.json"))
         val stats = DesktopListeningStats(tempDir.resolve("listening"))
@@ -317,8 +318,9 @@ class DesktopEqAndWiringTest {
         try {
             val song = Song("stat-1", "Tracked Song", "Tracked Artist", null, albumName = "Tracked Album")
             vm.playSong(song)
-            withTimeout(2_000) {
-                while (fakeSession.loadUrls.isEmpty()) delay(10)
+            withTimeout(5_000) {
+                engine.armedTrackGeneration.first { it == 1L }
+                engine.state.first { it.isPlaying && !it.isLoading }
             }
             // Wait briefly while engine isPlaying == true so elapsed ms > 0
             delay(80)

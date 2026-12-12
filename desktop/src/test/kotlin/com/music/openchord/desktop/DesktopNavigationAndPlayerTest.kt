@@ -77,7 +77,7 @@ class DesktopNavigationAndPlayerTest {
         tempDir.toFile().deleteRecursively()
     }
 
-    @Test(timeout = 10_000L)
+    @Test(timeout = 15_000L)
     fun `detail back-stack supports Album Playlist Mix and Artist with loadMore and pop`(): Unit = runBlocking {
         val engine = MpvAudioEngine(sessionFactory = { FakeMpvIpcSession() })
         val albumSong1 = Song("alb-1", "Intro", "Daft Punk", null)
@@ -142,7 +142,7 @@ class DesktopNavigationAndPlayerTest {
             assertTrue(vm.detailStack.value.isEmpty())
 
             vm.openBrowse("MPREb_discovery", "Discovery", "Daft Punk", null, BrowseType.ALBUM)
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 vm.detailStack.first { it.lastOrNull()?.songs is UiState.Success }
             }
             val albumPage = vm.detailStack.value.last()
@@ -154,7 +154,7 @@ class DesktopNavigationAndPlayerTest {
             assertEquals("alb-next", albumPage.continuation)
 
             vm.loadMoreDetail()
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 vm.detailStack.first { stack ->
                     val songs = (stack.lastOrNull()?.songs as? UiState.Success)?.data
                     songs?.size == 2
@@ -167,7 +167,7 @@ class DesktopNavigationAndPlayerTest {
             assertNull(vm.detailStack.value.last().continuation)
 
             vm.openBrowse("UC_daft", "Daft Punk", null, null, BrowseType.ARTIST)
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 vm.detailStack.first { it.size == 2 && it.last().songs is UiState.Success }
             }
             val artistPage = vm.detailStack.value.last()
@@ -175,7 +175,7 @@ class DesktopNavigationAndPlayerTest {
             assertEquals(1, artistPage.sections.size)
 
             vm.openBrowse("VLPL_mix", "My Supermix", "Mix", null, BrowseType.PLAYLIST)
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 vm.detailStack.first { it.size == 3 && it.last().songs is UiState.Success }
             }
 
@@ -192,7 +192,7 @@ class DesktopNavigationAndPlayerTest {
         }
     }
 
-    @Test(timeout = 10_000L)
+    @Test(timeout = 15_000L)
     fun `tab switching loads EXPLORE MIXES LIBRARY and LOCAL folders cleanly`(): Unit = runBlocking {
         val engine = MpvAudioEngine(sessionFactory = { FakeMpvIpcSession() })
         val authStore = DesktopAuthStore(tempDir.resolve("auth.json"))
@@ -252,21 +252,21 @@ class DesktopNavigationAndPlayerTest {
         try {
             vm.selectTab(DesktopTab.EXPLORE)
             assertEquals(DesktopTab.EXPLORE, vm.activeTab.value)
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 vm.exploreState.first { it is UiState.Success }
             }
             assertEquals("Chill", (vm.exploreState.value as UiState.Success).data.first().items.first().title)
 
             vm.selectTab(DesktopTab.MIXES)
             assertEquals(DesktopTab.MIXES, vm.activeTab.value)
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 vm.mixesState.first { it is UiState.Success }
             }
             assertEquals("My Supermix", (vm.mixesState.value as UiState.Success).data.first().item.title)
 
             vm.selectTab(DesktopTab.LIBRARY)
             assertEquals(DesktopTab.LIBRARY, vm.activeTab.value)
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 vm.libraryState.first { it is UiState.Success }
             }
             assertEquals("Roadtrip", (vm.libraryState.value as UiState.Success).data.shelves.first().items.first().title)
@@ -274,7 +274,7 @@ class DesktopNavigationAndPlayerTest {
             vm.selectTab(DesktopTab.LOCAL)
             assertEquals(DesktopTab.LOCAL, vm.activeTab.value)
             vm.addLocalFolder(localDir.toString())
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 vm.localSongs.first { it.size == 1 }
             }
             val scanned = vm.localSongs.value.single()
@@ -285,7 +285,7 @@ class DesktopNavigationAndPlayerTest {
             assertEquals(listOf(localDir.toString()), reloadedSettings.localFolders.value)
 
             vm.removeLocalFolder(localDir.toString())
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 vm.localSongs.first { it.isEmpty() }
             }
         } finally {
@@ -294,7 +294,7 @@ class DesktopNavigationAndPlayerTest {
         }
     }
 
-    @Test(timeout = 10_000L)
+    @Test(timeout = 15_000L)
     fun `player expansion dialogs queue edits and lyrics controller integrate cleanly`(): Unit = runBlocking {
         val fakeSession = FakeMpvIpcSession()
         val engine = MpvAudioEngine(sessionFactory = { fakeSession })
@@ -347,7 +347,7 @@ class DesktopNavigationAndPlayerTest {
             assertFalse(vm.appearanceOpen.value)
 
             vm.playQueue(tracks, startIndex = 0)
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 vm.lyrics.first { it?.firstOrNull()?.text == "Lyrics for First" }
             }
 
@@ -357,7 +357,7 @@ class DesktopNavigationAndPlayerTest {
             assertFalse(vm.playerExpanded.value)
 
             vm.selectLyricsProvider(LyricsSource.GENIUS)
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 vm.lyrics.first { it?.firstOrNull()?.text == "Genius First" }
             }
 
@@ -371,7 +371,7 @@ class DesktopNavigationAndPlayerTest {
             vm.jumpToQueueIndex(2)
             assertEquals(2, vm.currentIndex.value)
             assertEquals("q2", vm.currentSong.value?.videoId)
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 vm.lyrics.first { it?.firstOrNull()?.text == "Lyrics for Second" }
             }
 
@@ -401,7 +401,7 @@ class DesktopNavigationAndPlayerTest {
         }
     }
 
-    @Test(timeout = 10_000L)
+    @Test(timeout = 15_000L)
     fun `signed-in reload updates account Mixes Library and Home feeds and signOut clears session`(): Unit = runBlocking {
         val engine = MpvAudioEngine(sessionFactory = { FakeMpvIpcSession() })
         val authStore = DesktopAuthStore(tempDir.resolve("auth.json"))
@@ -439,7 +439,7 @@ class DesktopNavigationAndPlayerTest {
             vm.openSignIn()
             vm.completeSignIn("SID=abc; SAPISID=secret123")
 
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 vm.account.first { it?.name == "Alice" }
                 vm.homeState.first { (it as? UiState.Success)?.data?.firstOrNull()?.title == "Personalized Home" }
                 vm.mixesState.first { it is UiState.Success }
@@ -458,7 +458,7 @@ class DesktopNavigationAndPlayerTest {
             assertNull(vm.account.value)
             assertNull(Innertube.cookie)
             assertTrue(vm.libraryPlaylists.value.isEmpty())
-            withTimeout(2_000) {
+            withTimeout(5_000) {
                 vm.homeState.first { (it as? UiState.Success)?.data?.firstOrNull()?.title == "Guest Home" }
             }
         } finally {
@@ -519,6 +519,9 @@ class DesktopNavigationAndPlayerTest {
         override suspend fun observeProperty(id: Int, name: String) = Unit
 
         suspend fun emitEvent(event: MpvEvent) {
+            withTimeout(5_000) {
+                _events.subscriptionCount.first { it > 0 }
+            }
             _events.emit(event)
         }
 

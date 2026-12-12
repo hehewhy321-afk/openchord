@@ -78,6 +78,7 @@ import kotlin.math.sin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -661,7 +662,7 @@ class DesktopViewModel(
             runSecondaryStartup()
         }
 
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             combine(settings.equalizerEnabled, settings.equalizerBands) { enabled, bands ->
                 enabled to bands
             }
@@ -686,7 +687,7 @@ class DesktopViewModel(
             }
         }
 
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             settings.discordRpcEnabled.drop(1).collect { enabled ->
                 if (!enabled) {
                     lastDiscordSongId = null
@@ -708,7 +709,7 @@ class DesktopViewModel(
             }
         }
 
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             engine.trackEnded.collect { endedGeneration ->
                 if (endedGeneration == loadGeneration.get()) {
                     handleTrackEnded()

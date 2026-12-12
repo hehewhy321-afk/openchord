@@ -115,6 +115,19 @@ class MpvAudioEngine(
 
     private val requestedGeneration = AtomicLong(0L)
     private val armedGeneration = AtomicLong(0L)
+    private val _armedTrackGeneration = MutableStateFlow(0L)
+    internal val armedTrackGeneration: StateFlow<Long> = _armedTrackGeneration.asStateFlow()
+
+    private fun setArmedGeneration(generation: Long) {
+        armedGeneration.set(generation)
+        _armedTrackGeneration.value = generation
+    }
+
+    private fun takeArmedGeneration(): Long {
+        val gen = armedGeneration.getAndSet(0L)
+        if (gen != 0L) _armedTrackGeneration.value = 0L
+        return gen
+    }
 
     @Volatile
     private var activeSession: MpvIpcSession? = null
@@ -252,7 +265,7 @@ class MpvAudioEngine(
                 val nextHeaders = queuedNextHeaders
 
                 // Disarm before tearing down the old session so its EOF/Shutdown never fires trackEnded.
-                armedGeneration.set(0L)
+                setArmedGeneration(0L)
                 val oldSession = activeSession
                 activeSession = null
                 eventCollectorJob?.cancel()
@@ -308,7 +321,7 @@ class MpvAudioEngine(
     ) {
         if (isShutdown.get()) return
         requestedGeneration.set(generation)
-        armedGeneration.set(0L)
+        setArmedGeneration(0L)
         currentTrackUrl = url
         currentTrackHeaders = headers
         queuedNextUrl = null
@@ -384,7 +397,7 @@ class MpvAudioEngine(
         )
 
         if (requestedGeneration.get() == generation) {
-            armedGeneration.set(generation)
+            setArmedGeneration(generation)
             _state.update {
                 it.copy(
                     isPlaying = startPlaying,
@@ -584,7 +597,7 @@ class MpvAudioEngine(
     /** Terminates IPC and supervised `mpv` process resources cleanly. */
     fun shutdown() {
         if (!isShutdown.compareAndSet(false, true)) return
-        armedGeneration.set(0L)
+        setArmedGeneration(0L)
         eventCollectorJob?.cancel()
         eventCollectorJob = null
         val session = activeSession
@@ -699,7 +712,7 @@ class MpvAudioEngine(
             is MpvEvent.PropertyChange -> handlePropertyChange(event)
             is MpvEvent.EndFile -> handleEndFile(event)
             MpvEvent.Shutdown -> {
-                armedGeneration.set(0L)
+                setArmedGeneration(0L)
                 if (activeSession === sourceSession) {
                     activeSession = null
                     runCatching { sourceSession.close() }
@@ -771,13 +784,13 @@ class MpvAudioEngine(
     private fun handleEndFile(event: MpvEvent.EndFile) {
         when (event.reason) {
             "eof" -> {
-                val gen = armedGeneration.getAndSet(0L)
+                val gen = takeArmedGeneration()
                 if (gen > 0L && gen == requestedGeneration.get()) {
                     _trackEnded.tryEmit(gen)
                 }
             }
             "error" -> {
-                armedGeneration.set(0L)
+                setArmedGeneration(0L)
                 _state.update {
                     it.copy(
                         isPlaying = false,
