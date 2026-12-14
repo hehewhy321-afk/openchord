@@ -103,7 +103,7 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
             }
             if (!manifest.isPlayable) {
                 val declared = manifest.resources.joinToString(", ")
-                throw AddonException("This addon declares $declared — BitChord needs search")
+                throw AddonException("This addon declares $declared — OpenChord needs search")
             }
             if (manifest.requiresBitChordAuth) authRequired = true
             manifest
@@ -427,7 +427,7 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
                         response.code == 404 -> throw AddonNotFound()
                         response.code >= 500 -> throw AddonUnavailable("HTTP ${response.code}")
                         response.code != 429 -> throw AddonException("HTTP ${response.code}")
-                        attempt >= MAX_RETRIES -> throw AddonUnavailable("This addon is rate limiting BitChord")
+                        attempt >= MAX_RETRIES -> throw AddonUnavailable("This addon is rate limiting OpenChord")
                         else -> retryAfterMs(response.header("Retry-After"), attempt)
                     }
                 }

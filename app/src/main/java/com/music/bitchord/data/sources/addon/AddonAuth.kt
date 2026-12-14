@@ -77,6 +77,11 @@ object AddonAuth {
     /** After a network failure or a busy service. */
     private const val TRANSIENT_BACKOFF_MS = 30_000L
 
+    private const val OFFICIAL_BITCHORD_AUTH_URL = "https://bitchord-auth.kushagrasingh.in"
+    private val OFFICIAL_BITCHORD_PACKAGES = setOf("com.music.bitchord", "com.dev.bitchord")
+    internal const val UNSUPPORTED_OFFICIAL_AUTH_MESSAGE =
+        "This addon requires official BitChord app verification (bitchordAuth), which only accepts official BitChord builds. Use open/self-hosted addons (without bitchordAuth), Monochrome, WebDAV, or SMB in OpenChord."
+
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
     private val mutex = Mutex()
 
@@ -104,6 +109,13 @@ object AddonAuth {
     /** JVM tests only: stands in for attestation, which needs real secure hardware. */
     @Volatile
     internal var testHeaders: (suspend (host: String, rejectedToken: String?) -> Map<String, String>)? = null
+
+    /** JVM tests only: overrides package id / auth URL checks inside [attest]. */
+    @Volatile
+    internal var packageIdProvider: () -> String = { BuildConfig.APPLICATION_ID }
+
+    @Volatile
+    internal var authUrlProvider: () -> String = { BuildConfig.ADDON_AUTH_URL }
 
     /** `host|tokenHash` to (made at, header value). */
     private val proofs = ConcurrentHashMap<String, Pair<Long, String>>()
@@ -158,7 +170,7 @@ object AddonAuth {
                 drop(current)
             }
         }
-        throw AddonException("BitChord couldn't use this device's secure key store")
+        throw AddonException("OpenChord couldn't use this device's secure key store")
     }
 
     /**
@@ -235,7 +247,7 @@ object AddonAuth {
                 Refusal(e.message ?: "Verification refused", System.currentTimeMillis() + e.backoffMs, transient = false)
                     .also { refusal = it }.raise()
             } catch (e: Exception) {
-                val message = "Couldn't reach BitChord's addon verification service"
+                val message = "Couldn't reach the addon verification service"
                 TrackLog.w(TAG, "addon auth: $message", e)
                 Refusal(message, System.currentTimeMillis() + TRANSIENT_BACKOFF_MS, transient = true)
                     .also { refusal = it }.raise()
@@ -282,7 +294,12 @@ object AddonAuth {
     @Serializable private data class ServiceError(val error: String = "", val message: String = "")
 
     private suspend fun attest(): Session = withContext(Dispatchers.IO) {
-        val base = BuildConfig.ADDON_AUTH_URL
+        val base = authUrlProvider().trim().trimEnd('/')
+        if (base.isBlank() ||
+            (base.equals(OFFICIAL_BITCHORD_AUTH_URL, ignoreCase = true) && packageIdProvider() !in OFFICIAL_BITCHORD_PACKAGES)
+        ) {
+            throw AttestRefused(UNSUPPORTED_OFFICIAL_AUTH_MESSAGE)
+        }
         val started = System.currentTimeMillis()
         val challenge = json.decodeFromString<ChallengeResponse>(call(Request.Builder().url("$base/v1/challenge").build()))
         // NTP-style midpoint: the proof's timestamp is checked against the addon's
@@ -294,7 +311,7 @@ object AddonAuth {
             generateAttestedKey(alias, Base64.getUrlDecoder().decode(challenge.challenge))
         } catch (e: Exception) {
             deleteKey(alias)
-            throw AttestRefused("This device can't prove it is running the official BitChord app (no hardware key attestation)")
+            throw AttestRefused("This device can't complete hardware key attestation required by this addon")
         }
         try {
             val body = json.encodeToString(
@@ -329,7 +346,7 @@ object AddonAuth {
                     // Fixable by updating rather than waiting: check again soon after.
                     val backoff = if (error?.error == "outdated_app") TRANSIENT_BACKOFF_MS else REFUSED_BACKOFF_MS
                     throw AttestRefused(
-                        "BitChord couldn't verify this device: " + (error?.message?.ifBlank { null } ?: "HTTP ${response.code}"),
+                        "Addon verification refused this device: " + (error?.message?.ifBlank { null } ?: "HTTP ${response.code}"),
                         backoff,
                     )
                 }

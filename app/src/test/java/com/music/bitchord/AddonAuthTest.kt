@@ -1,6 +1,11 @@
 package com.music.bitchord
 
+import com.music.bitchord.data.sources.AddonSource
 import com.music.bitchord.data.sources.DeviceCodecs
+import com.music.bitchord.data.sources.SourceConfig
+import com.music.bitchord.data.sources.SourceHealth
+import com.music.bitchord.data.sources.SourceKind
+import com.music.bitchord.data.sources.StreamRequest
 import com.music.bitchord.data.sources.addon.AddonAuth
 import com.music.bitchord.data.sources.addon.AddonClient
 import kotlinx.coroutines.runBlocking
@@ -10,6 +15,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -34,6 +40,9 @@ class AddonAuthTest {
     /** How /search answers: given the token it got (or null), the response. */
     private var search: (String?) -> MockResponse = { ok() }
 
+    /** How /stream/t1 answers when called. */
+    private var streamT1: MockResponse? = null
+
     /** Tokens handed out by the stand-in, in order. */
     private val issued = mutableListOf<String>()
 
@@ -52,6 +61,7 @@ class AddonAuthTest {
                 return when (request.requestUrl?.encodedPath) {
                     "/manifest.json" -> MockResponse().setBody(manifest)
                     "/search" -> search(request.getHeader(AddonAuth.TOKEN_HEADER))
+                    "/stream/t1" -> streamT1 ?: MockResponse().setResponseCode(404)
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -70,6 +80,9 @@ class AddonAuthTest {
         server.shutdown()
         DeviceCodecs.forced = null
         AddonAuth.testHeaders = null
+        AddonAuth.packageIdProvider = { BuildConfig.APPLICATION_ID }
+        AddonAuth.authUrlProvider = { BuildConfig.ADDON_AUTH_URL }
+        AddonAuth.refuseForTest(null)
     }
 
     private fun client() = AddonClient(server.url("/").toString())
@@ -161,5 +174,39 @@ class AddonAuthTest {
         assertEquals("K7Q2M9XW4TZD3HPRN8CVJB6YF", AddonAuth.normalizeTesterCode(" k7q2m 9xw4t zd3hp rn8cv jb6yf "))
         assertEquals("", AddonAuth.normalizeTesterCode(null))
         assertEquals("", AddonAuth.normalizeTesterCode(" - - "))
+    }
+
+    @Test
+    fun `OpenChord package fails fast on official BitChord auth addons with clear rejection`() = runBlocking {
+        manifest = """{"id":"t","name":"Locked Addon","version":"1.0.0","resources":["search","stream"],"bitchordAuth":true}"""
+        AddonAuth.testHeaders = null
+        AddonAuth.packageIdProvider = { "com.music.openchord" }
+        AddonAuth.authUrlProvider = { "https://bitchord-auth.kushagrasingh.in" }
+
+        val source = AddonSource(SourceConfig(kind = SourceKind.ADDON, baseUrl = server.url("/").toString()))
+        val health = source.health()
+
+        assertTrue("expected Rejected, got $health", health is SourceHealth.Rejected)
+        assertEquals(AddonAuth.UNSUPPORTED_OFFICIAL_AUTH_MESSAGE, (health as SourceHealth.Rejected).reason)
+    }
+
+    @Test
+    fun `open addon without bitchordAuth stays healthy and streams on OpenChord`() = runBlocking {
+        manifest = """{"id":"open","name":"Open Lossless","version":"1.0.0","resources":["search","stream"]}"""
+        search = { MockResponse().setBody("""{"tracks":[{"id":"t1","title":"Song","artist":"Artist","format":"flac"}]}""") }
+        streamT1 = MockResponse().setBody("""{"url":"https://cdn.example.com/t1.flac"}""")
+        AddonAuth.testHeaders = null
+        AddonAuth.packageIdProvider = { "com.music.openchord" }
+        AddonAuth.authUrlProvider = { "https://bitchord-auth.kushagrasingh.in" }
+
+        val source = AddonSource(SourceConfig(kind = SourceKind.ADDON, baseUrl = server.url("/").toString()))
+        val health = source.health()
+        val tracks = source.search("Song", 10, false, null)
+        val stream = source.stream("t1", StreamRequest.Lossless)
+
+        assertTrue("expected Ok, got $health", health is SourceHealth.Ok)
+        assertEquals(1, tracks.size)
+        assertNotNull(stream)
+        synchronized(seen) { seen.forEach { assertNull(it.getHeader(AddonAuth.TOKEN_HEADER)) } }
     }
 }
