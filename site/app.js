@@ -1,4 +1,4 @@
-/* OpenChord Official Website Runtime — App-First Interactive Edition */
+/* OpenChord v1.10.7 Showcase Runtime — Audify-Matched Motion & Interactions */
 
 (function () {
   "use strict";
@@ -9,38 +9,14 @@
   const state = {
     trackIndex: 0,
     isPlaying: true,
-    progressSec: 41,
-    activeDeck: "lyrics_stage",
-    progressStyle: "wavy",
-    layoutFilter: "all",
-    activeSkin: DATA.deckskins[0],
-    platformMode: "mobile",
-    desktopView: "home",
-    floatingEnabled: true,
-    liked: true,
-    dsp: {
-      usb: true,
-      autoeq: true,
-      eq: true,
-      "8d": false,
-      stage: true,
-      reverb: false,
-      loudness: false
-    }
-  };
-
-  const navDescriptions = {
-    home: "Home · Fanned 3D Song Deck, Quick Picks & Pull-to-Refresh shelves.",
-    explore: "Explore · Charts, Moods & Genres, New Releases & Editorial picks.",
-    library: "Library · Liked Songs, Playlists, Offline FLAC Downloads & Local folders.",
-    audiolab: "Audio Lab · 10-band & Parametric AutoEQ, 13-effect Mixer, 8D & USB DAC."
-  };
-
-  const desktopViews = {
-    home: { src: "./assets/desktop-home.png", caption: "OpenChord Desktop · Home & Discovery" },
-    player: { src: "./assets/desktop-player.png", caption: "OpenChord Desktop · VinylDeck Now Playing" },
-    audiolab: { src: "./assets/desktop-audiolab.png", caption: "OpenChord Desktop · Audio Lab EQ" },
-    banner: { src: "./assets/banner-desktop.png", caption: "OpenChord Desktop · Windows & Linux Suite" }
+    elapsed: DATA.tracks[0].startAt,
+    useLayerA: true,
+    lyricMode: "karaoke",
+    demoLyricIdx: 0,
+    eqBands: DATA.eqPresets.bass.slice(),
+    driftMs: 0,
+    driftRate: 1,
+    activeCrate: 0
   };
 
   function $(id) { return document.getElementById(id); }
@@ -52,539 +28,682 @@
     return m + ":" + (r < 10 ? "0" + r : r);
   }
 
-  function applyTrackTheme(track) {
-    const root = document.documentElement.style;
-    root.setProperty("--accent", track.accent);
-    root.setProperty("--accent-2", track.accent2);
-    root.setProperty("--accent-soft", track.accentSoft);
-    root.setProperty("--glow", track.glow);
-    root.setProperty("--glow-soft", track.glowSoft);
-  }
-
   function currentTrack() {
     return DATA.tracks[state.trackIndex] || DATA.tracks[0];
   }
 
-  function getActiveLyricIndex(track) {
-    let idx = 0;
-    for (let i = 0; i < track.lyrics.length; i++) {
-      if (state.progressSec >= track.lyrics[i].time) idx = i;
+  /* ── Cover Theme & Hero Phone ─────────────────────────────── */
+  function coverBackground(pal) {
+    return `radial-gradient(circle at 25% 25%, ${pal[1]} 0%, transparent 55%), radial-gradient(circle at 80% 75%, ${pal[2]} 0%, ${pal[0]} 75%), linear-gradient(135deg, ${pal[3]}, ${pal[0]})`;
+  }
+
+  function applyTint(track, swapText) {
+    document.documentElement.style.setProperty("--tint", track.tint);
+    if ($("metaThemeColor")) $("metaThemeColor").setAttribute("content", track.tint);
+    if ($("heroColorCode")) $("heroColorCode").textContent = track.tint;
+
+    const layerA = $("coverLayerA");
+    const layerB = $("coverLayerB");
+    if (layerA && layerB) {
+      const target = state.useLayerA ? layerB : layerA;
+      const prev = state.useLayerA ? layerA : layerB;
+      target.style.background = coverBackground(track.palette);
+      target.style.opacity = "1";
+      prev.style.opacity = "0";
+      state.useLayerA = !state.useLayerA;
     }
-    return idx;
-  }
 
-  function renderTrackPills() {
-    const el = $("trackPills");
-    if (!el) return;
-    el.innerHTML = DATA.tracks.map((t, idx) => `
-      <button class="track-pill ${idx === state.trackIndex ? "is-active" : ""}" data-track="${idx}">
-        <span class="track-dot" style="background:${t.accent}"></span>
-        <span>${t.title}</span>
-      </button>
-    `).join("");
+    const names = $("heroNames");
+    const updateMeta = () => {
+      if ($("heroTrackName")) $("heroTrackName").textContent = track.title;
+      if ($("heroArtistName")) $("heroArtistName").textContent = `${track.artist} · ${track.album}`;
+      if ($("heroSourcePill")) $("heroSourcePill").textContent = track.source;
+      if ($("heroQualityPill")) $("heroQualityPill").textContent = track.format;
+      if ($("heroTotal")) $("heroTotal").textContent = formatTime(track.duration);
+    };
 
-    el.querySelectorAll("[data-track]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        state.trackIndex = Number(btn.dataset.track);
-        state.progressSec = Math.min(41, currentTrack().duration - 10);
-        syncAll();
-      });
-    });
-  }
-
-  function renderPhoneViewport() {
-    const container = $("phoneContent");
-    if (!container) return;
-    const track = currentTrack();
-    const activeIdx = getActiveLyricIndex(track);
-
-    if (state.activeDeck === "lyrics_stage") {
-      const visible = track.lyrics.slice(Math.max(0, activeIdx - 1), activeIdx + 4);
-      container.innerHTML = `
-        <div class="phone-lyrics-stage">
-          <div class="phone-lyrics-header mono">
-            <span>Synced Lyrics · ${track.provider}</span>
-            <span>${track.format}</span>
-          </div>
-          ${visible.map((line) => {
-            const origIdx = track.lyrics.indexOf(line);
-            const isActive = origIdx === activeIdx;
-            return `<div class="phone-lyric-line ${isActive ? "is-active" : ""}" data-seek="${line.time}">${line.words.map((w, wi) => `<span class="word ${isActive && wi < 3 ? "is-lit" : ""}">${w}</span>`).join(" ")}</div>`;
-          }).join("")}
-        </div>`;
-      container.querySelectorAll("[data-seek]").forEach(row => {
-        row.addEventListener("click", () => {
-          state.progressSec = Number(row.dataset.seek);
-          syncTimeAndLyrics();
-        });
-      });
-    } else if (state.activeDeck === "home_stack") {
-      const prev = DATA.tracks[(state.trackIndex + DATA.tracks.length - 1) % DATA.tracks.length];
-      const next = DATA.tracks[(state.trackIndex + 1) % DATA.tracks.length];
-      container.innerHTML = `
-        <div class="phone-stack-stage">
-          <div class="fan-stack">
-            <div class="fan-card c-left"><span>${prev.title}</span></div>
-            <div class="fan-card c-right"><span>${next.title}</span></div>
-            <div class="fan-card c-center"><span>${track.title}</span></div>
-          </div>
-          <div class="stack-caption">
-            <strong>Home 3D Song Stack</strong>
-            <span>Direct track picks · Instant gesture swap</span>
-          </div>
-        </div>`;
-    } else if (state.activeDeck === "vinyl_deck") {
-      const angle = state.isPlaying ? -2 + ((state.progressSec / track.duration) * 16) : -22;
-      container.innerHTML = `
-        <div class="phone-vinyl-stage">
-          <div class="vinyl-platter-wrap">
-            <div class="vinyl-disc ${state.isPlaying ? "" : "is-paused"}">
-              <div class="vinyl-label"><div class="vinyl-spindle"></div></div>
-            </div>
-            <div class="tonearm" style="transform:rotate(${angle}deg)">
-              <div class="tonearm-pivot"></div>
-              <div class="tonearm-rod"></div>
-              <div class="tonearm-head"></div>
-            </div>
-          </div>
-          <span class="mono muted" style="font-size:0.72rem">OPENDECK · 33⅓ RPM · GROOVE SYNC</span>
-        </div>`;
+    if (swapText && names) {
+      names.classList.add("swap");
+      setTimeout(() => {
+        updateMeta();
+        names.classList.remove("swap");
+      }, 150);
     } else {
-      container.innerHTML = `
-        <div class="phone-walkman-stage ${state.isPlaying ? "" : "is-paused"}">
-          <div class="walkman-top">
-            <div class="vu-meters">
-              <div class="vu-box"><div class="vu-needle"></div></div>
-              <div class="vu-box"><div class="vu-needle"></div></div>
-            </div>
-            <div class="dseg-timer mono">-${formatTime(track.duration - state.progressSec)}</div>
-          </div>
-          <div class="cassette-window">
-            <div class="spool"></div>
-            <div class="spool"></div>
-          </div>
-          <span class="mono muted" style="font-size:0.68rem;text-align:center">CLASSIC WALKMAN · ${track.sampleRate}</span>
-        </div>`;
+      updateMeta();
     }
+
+    renderHeroTimeAndWave();
   }
 
-  function renderProgressMarkup(styleId) {
-    if (styleId === "wavy") {
-      return `<div class="pb-wrap"><svg viewBox="0 0 220 20" width="100%" height="20" preserveAspectRatio="none"><path d="M0,10 Q15,2 30,10 T60,10 T90,10 T120,10" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/><line x1="120" y1="10" x2="220" y2="10" stroke="rgba(255,255,255,0.16)" stroke-width="3" stroke-linecap="round"/><circle cx="120" cy="10" r="4.5" fill="#ffffff"/></svg></div>`;
+  function buildWaveform() {
+    const wave = $("heroWave");
+    if (!wave) return;
+    const count = Math.max(24, Math.floor((wave.clientWidth || 900) / 7));
+    const bars = [];
+    for (let i = 0; i < count; i++) {
+      const h = 24 + Math.round(Math.abs(Math.sin(i * 0.42) * 0.65 + Math.cos(i * 0.19) * 0.35) * 76);
+      bars.push(`<i style="height:${h}%"></i>`);
     }
-    if (styleId === "equalizer_bars") {
-      const heights = [38, 62, 85, 55, 92, 70, 48, 88, 64, 96, 52, 74, 42, 68, 50, 35];
-      return `<div class="pb-wrap"><div class="pb-eq">${heights.map((h, i) => `<span class="${i < 10 ? "on" : ""}" style="height:${Math.round((h / 100) * 18)}px"></span>`).join("")}</div></div>`;
-    }
-    if (styleId === "neon_glow") {
-      return `<div class="pb-wrap"><div class="pb-neon"><div class="pb-neon-fill"></div></div></div>`;
-    }
-    if (styleId === "segmented_pills") {
-      return `<div class="pb-wrap"><div class="pb-segments">${Array.from({ length: 12 }, (_, i) => `<span class="${i < 7 ? "on" : i === 7 ? "head" : ""}"></span>`).join("")}</div></div>`;
-    }
-    if (styleId === "dot_matrix") {
-      return `<div class="pb-wrap"><div class="pb-dots">${Array.from({ length: 16 }, (_, i) => `<span class="${i < 9 ? "on" : i === 9 ? "head" : ""}"></span>`).join("")}</div></div>`;
-    }
-    if (styleId === "dual_ribbon") {
-      return `<div class="pb-wrap"><div class="pb-dual"><div class="pb-dual-fill"></div><div class="pb-dual-needle"></div></div></div>`;
-    }
-    if (styleId === "stepped_vu") {
-      return `<div class="pb-wrap"><div class="pb-vu">${Array.from({ length: 14 }, (_, i) => `<span class="${i < 7 ? "on" : i < 9 ? "hot" : ""}"></span>`).join("")}</div></div>`;
-    }
-    return `<div class="pb-wrap"><div class="pb-classic"><div class="pb-classic-fill"></div></div></div>`;
+    wave.innerHTML = bars.join("");
+    wave.addEventListener("click", (e) => {
+      const rect = wave.getBoundingClientRect();
+      const frac = Math.min(1, Math.max(0, (e.clientX - rect.left) / Math.max(1, rect.width)));
+      state.elapsed = Math.round(frac * currentTrack().duration);
+      renderHeroTimeAndWave();
+    });
   }
 
-  function renderProgressStyles() {
-    const grid = $("progressStylesGrid");
-    const preview = $("studioProgressCanvas");
-    const nameEl = $("studioStyleName");
-    const activeStyle = DATA.progressStyles.find(s => s.id === state.progressStyle) || DATA.progressStyles[1];
-
-    if (nameEl) nameEl.textContent = activeStyle.name;
-    if (preview) preview.innerHTML = renderProgressMarkup(activeStyle.id);
-
-    if (grid) {
-      grid.innerHTML = DATA.progressStyles.map(s => `
-        <button class="pstyle-card ${s.id === state.progressStyle ? "is-active" : ""}" data-pstyle="${s.id}">
-          <div class="pstyle-title">
-            <span>${s.name}</span>
-            <span class="mono muted" style="font-size:0.7rem">${s.id === state.progressStyle ? "ACTIVE" : "PREVIEW"}</span>
-          </div>
-          ${renderProgressMarkup(s.id)}
-          <p>${s.desc}</p>
-        </button>
-      `).join("");
-
-      grid.querySelectorAll("[data-pstyle]").forEach(btn => {
-        btn.addEventListener("click", () => {
-          state.progressStyle = btn.dataset.pstyle;
-          renderProgressStyles();
-        });
-      });
-    }
-  }
-
-  function renderLayoutsAndSwatches() {
-    const swatchEl = $("swatchList");
-    const skinLabel = $("activeSkinId");
-    const grid = $("layoutsGrid");
-
-    if (skinLabel) skinLabel.textContent = state.activeSkin.id;
-    if (swatchEl) {
-      swatchEl.innerHTML = DATA.deckskins.map(skin => `
-        <button class="swatch-btn ${skin.id === state.activeSkin.id ? "is-active" : ""}"
-          data-skin="${skin.id}"
-          title="${skin.name} (${skin.id})"
-          aria-label="Apply ${skin.name} colorway"
-          style="background:linear-gradient(135deg, ${skin.panelBg} 50%, ${skin.accent} 50%)"></button>
-      `).join("");
-
-      swatchEl.querySelectorAll("[data-skin]").forEach(btn => {
-        btn.addEventListener("click", () => {
-          const found = DATA.deckskins.find(s => s.id === btn.dataset.skin);
-          if (found) {
-            state.activeSkin = found;
-            renderLayoutsAndSwatches();
-          }
-        });
-      });
-    }
-
-    if (grid) {
-      const items = DATA.layouts.filter(l => state.layoutFilter === "all" || l.category === state.layoutFilter);
-      grid.innerHTML = items.map(layout => {
-        const useSkin = layout.category === "hardware" && state.activeSkin.id !== "walkman_classic";
-        const bg = useSkin ? state.activeSkin.pageBg : layout.defaultColors.pageBg;
-        const panel = useSkin ? state.activeSkin.panelBg : layout.defaultColors.panelBg;
-        const acc = useSkin ? state.activeSkin.accent : layout.defaultColors.accent;
-        const visual = layout.category === "hardware"
-          ? `<div class="mini-ring" style="--card-accent:${acc}"></div>`
-          : `<div class="mini-bars" style="--card-accent:${acc}"><span style="height:14px"></span><span style="height:28px"></span><span style="height:20px"></span><span style="height:34px"></span><span style="height:16px"></span></div>`;
-
-        return `
-          <article class="layout-card">
-            <div class="layout-preview" style="background:linear-gradient(145deg, ${bg}, ${panel})">
-              <div class="mini-device-shell">${visual}</div>
-            </div>
-            <div class="layout-body">
-              <span class="layout-badge mono">${layout.badge}</span>
-              <h3>${layout.name}</h3>
-              <p>${layout.desc}</p>
-            </div>
-          </article>`;
-      }).join("");
-    }
-  }
-
-  function renderBentoLyrics() {
-    const stage = $("bentoLyricsStage");
-    if (!stage) return;
+  function renderHeroTimeAndWave() {
     const track = currentTrack();
-    const activeIdx = getActiveLyricIndex(track);
-    const activeLine = track.lyrics[activeIdx]?.words.join(" ") || track.title;
+    const frac = Math.min(1, Math.max(0, state.elapsed / track.duration));
+    if ($("heroElapsed")) $("heroElapsed").textContent = formatTime(state.elapsed);
+    if ($("heroProgressBar")) $("heroProgressBar").style.width = (frac * 100) + "%";
 
-    if ($("fpActiveLine")) $("fpActiveLine").textContent = activeLine;
+    const wave = $("heroWave");
+    if (wave) {
+      const bars = wave.children;
+      const litCount = Math.round(frac * bars.length);
+      for (let i = 0; i < bars.length; i++) {
+        bars[i].classList.toggle("lit", i <= litCount);
+      }
+    }
 
-    stage.innerHTML = track.lyrics.slice(0, 5).map((line, i) => `
-      <button class="bento-lyric-row ${i === activeIdx ? "is-active" : ""}" data-bento-seek="${line.time}">
-        ${line.words.join(" ")}
-      </button>
+    const lyricEl = $("heroMiniLyric");
+    if (lyricEl) {
+      const words = track.lyric.split(" ");
+      const litWords = Math.max(1, Math.min(words.length, Math.floor((state.elapsed * 2.2) % (words.length + 2))));
+      lyricEl.innerHTML = words.map((w, idx) => `<span class="w ${idx < litWords ? "lit" : ""}">${w}</span>`).join(" ");
+    }
+
+    if ($("heroPlayPath")) {
+      $("heroPlayPath").setAttribute("d", state.isPlaying
+        ? "M6 19h4V5H6v14zm8-14v14h4V5h-4z"
+        : "M8 5v14l11-7z");
+    }
+  }
+
+  /* ── Hero Phone Mouse Tilt + Scroll Parallax ───────────────── */
+  function initPhonePhysics() {
+    const phone = $("heroPhone");
+    const hero = $("hero");
+    if (!phone || !hero) return;
+
+    let targetX = 0, targetY = 0, curX = 0, curY = 0;
+
+    hero.addEventListener("mousemove", (e) => {
+      const rect = hero.getBoundingClientRect();
+      const nx = (e.clientX - rect.left) / Math.max(1, rect.width) - 0.5;
+      const ny = (e.clientY - rect.top) / Math.max(1, rect.height) - 0.5;
+      targetY = nx * 12;
+      targetX = -ny * 10;
+    });
+
+    hero.addEventListener("mouseleave", () => {
+      targetX = 0;
+      targetY = 0;
+    });
+
+    function tickPhysics() {
+      curX += (targetX - curX) * 0.08;
+      curY += (targetY - curY) * 0.08;
+      const heroRect = hero.getBoundingClientRect();
+      const p = Math.min(1, Math.max(0, -heroRect.top / Math.max(1, heroRect.height)));
+      const scrollYOffset = -56 * p;
+      const scrollRot = -1.5 + 3.5 * p;
+      phone.style.transform = `translateY(${scrollYOffset.toFixed(1)}px) rotate(${scrollRot.toFixed(2)}deg) rotateX(${curX.toFixed(2)}deg) rotateY(${curY.toFixed(2)}deg)`;
+      requestAnimationFrame(tickPhysics);
+    }
+    requestAnimationFrame(tickPhysics);
+  }
+
+  /* ── Interactive Feature Demos (#live) ────────────────────── */
+  function renderLyricsDemo() {
+    const box = $("lyricsLines");
+    if (!box) return;
+    box.className = "lyr-lines " + state.lyricMode;
+    box.innerHTML = DATA.demoLyrics.map((line, i) => `
+      <div class="lyr-line ${i === state.demoLyricIdx ? "on" : ""}" data-lidx="${i}">
+        ${line.words.map((w, wi) => `<span class="w ${i === state.demoLyricIdx && wi < 4 ? "lit" : ""}">${w}</span>`).join("")}
+      </div>
     `).join("");
 
-    stage.querySelectorAll("[data-bento-seek]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        state.progressSec = Number(btn.dataset.bentoSeek);
-        syncTimeAndLyrics();
+    box.querySelectorAll("[data-lidx]").forEach(row => {
+      row.addEventListener("click", () => {
+        state.demoLyricIdx = Number(row.dataset.lidx);
+        renderLyricsDemo();
       });
     });
   }
 
-  function syncTimeAndLyrics() {
-    const track = currentTrack();
-    const pct = Math.min(100, Math.max(0, (state.progressSec / track.duration) * 100));
-    if ($("heroTimeCurrent")) $("heroTimeCurrent").textContent = formatTime(state.progressSec);
-    if ($("heroTimeTotal")) $("heroTimeTotal").textContent = formatTime(track.duration);
-    if ($("heroScrubberFill")) $("heroScrubberFill").style.width = pct + "%";
-    renderPhoneViewport();
-    renderBentoLyrics();
+  function renderLocalSources(srcId) {
+    const container = $("sourceList");
+    if (!container) return;
+    const group = DATA.localSources.find(s => s.id === srcId) || DATA.localSources[0];
+    container.innerHTML = group.items.map(item => `
+      <div class="track">
+        <div>
+          <strong>${item.title}</strong>
+          <span>${item.sub}</span>
+        </div>
+        <span class="hi mono">${item.badge}</span>
+      </div>
+    `).join("");
   }
 
-  function syncAll() {
-    const track = currentTrack();
-    applyTrackTheme(track);
-    if ($("heroTrackTitle")) $("heroTrackTitle").textContent = track.title;
-    if ($("heroTrackArtist")) $("heroTrackArtist").textContent = `${track.artist} · ${track.sampleRate}`;
-    if ($("studioSongTitle")) $("studioSongTitle").textContent = `${track.title} — ${track.artist}`;
-    if ($("studioFormatInfo")) $("studioFormatInfo").textContent = `${track.sampleRate} ${track.format} · ${track.provider}`;
-    if ($("heroPlayIcon")) {
-      $("heroPlayIcon").innerHTML = state.isPlaying
-        ? '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>'
-        : '<path d="M8 5v14l11-7z"/>';
+  function runQualityCycle() {
+    const bad = $("qualBadBar");
+    const ok = $("qualOkBar");
+    const rebuf = $("qualRebuf");
+    if (!bad || !ok) return;
+    const start = performance.now();
+    const duration = 6500;
+
+    function step(now) {
+      const t = ((now - start) % duration) / duration;
+      const badPct = t < 0.46 ? t * 100 : (t < 0.62 ? 46 : Math.min(100, (t - 0.16) * 119));
+      const okPct = Math.min(100, t * 115);
+      bad.style.width = badPct + "%";
+      ok.style.width = okPct + "%";
+      if (rebuf) rebuf.style.opacity = (t >= 0.44 && t <= 0.64) ? "1" : "0.28";
+      if (now - start < duration * 3) requestAnimationFrame(step);
     }
-    if ($("studioPlayToggle")) $("studioPlayToggle").textContent = state.isPlaying ? "Pause" : "Play";
-
-    renderTrackPills();
-    syncTimeAndLyrics();
+    requestAnimationFrame(step);
   }
 
-  function updateDspSummary() {
-    const activeCount = Object.values(state.dsp).filter(Boolean).length;
-    const usbOn = state.dsp.usb;
-    if ($("usbStatusBadge")) $("usbStatusBadge").textContent = usbOn ? "USB EXCL" : "SYSTEM MIXER";
-    if ($("dspSummary")) {
-      $("dspSummary").textContent = usbOn
-        ? `${activeCount} DSP active · Flat-phase USB pass-through`
-        : `${activeCount} DSP active · Software mixer active`;
-    }
-  }
-
-  function renderDownloads(releaseAssetsMap, tagVersion) {
-    const grid = $("downloadsGrid");
-    if (!grid) return;
-    const base = `https://github.com/${DATA.repo}/releases/download/${tagVersion || DATA.version}/`;
-    const list = DATA.downloads.filter(d => d.id !== "android-arm64" && d.id !== "android-universal" && d.id !== "android-armv7");
-
-    grid.innerHTML = list.map(item => {
-      const url = (releaseAssetsMap && releaseAssetsMap[item.filename]) || (base + item.filename);
+  function renderEqBands() {
+    const el = $("eqBands");
+    if (!el) return;
+    el.innerHTML = DATA.eqFreqs.map((freq, idx) => {
+      const db = state.eqBands[idx] || 0;
+      const pct = Math.min(92, Math.max(8, ((db + 12) / 24) * 100));
       return `
-        <article class="dl-card">
-          <div>
-            <span class="dl-badge mono">${item.badge}</span>
-            <h3>${item.platformLabel}</h3>
-            <p>${item.notes}</p>
+        <div class="band" data-band="${idx}">
+          <div class="rail-col">
+            <div class="spec" style="height:${pct}%"></div>
+            <div class="knob" style="bottom:${pct}%"></div>
           </div>
-          <div class="dl-file mono">${item.filename}</div>
-          <a href="${url}" class="btn btn-white btn-sm" download>Download</a>
+          <span class="mono">${freq}</span>
+        </div>`;
+    }).join("");
+
+    el.querySelectorAll(".band").forEach(band => {
+      const idx = Number(band.dataset.band);
+      const updateFromPointer = (clientY) => {
+        const rail = band.querySelector(".rail-col");
+        const rect = rail.getBoundingClientRect();
+        const frac = 1 - Math.min(1, Math.max(0, (clientY - rect.top) / Math.max(1, rect.height)));
+        state.eqBands[idx] = Math.round((frac * 24 - 12) * 2) / 2;
+        const pct = Math.min(92, Math.max(8, frac * 100));
+        rail.querySelector(".spec").style.height = pct + "%";
+        rail.querySelector(".knob").style.bottom = pct + "%";
+      };
+
+      band.addEventListener("pointerdown", (e) => {
+        band.setPointerCapture(e.pointerId);
+        updateFromPointer(e.clientY);
+        const onMove = (ev) => updateFromPointer(ev.clientY);
+        const onUp = () => {
+          band.removeEventListener("pointermove", onMove);
+          band.removeEventListener("pointerup", onUp);
+        };
+        band.addEventListener("pointermove", onMove);
+        band.addEventListener("pointerup", onUp);
+      });
+    });
+  }
+
+  function drawCrossfadeCurve(sec) {
+    const canvas = $("xfCanvas");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    const tint = getComputedStyle(document.documentElement).getPropertyValue("--tint").trim() || "#E5483A";
+
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = "rgba(255,255,255,0.45)";
+    ctx.beginPath();
+    for (let x = 0; x <= w; x++) {
+      const t = x / w;
+      const y = h - 8 - Math.cos(t * Math.PI * 0.5) * (h - 18);
+      if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = tint;
+    ctx.beginPath();
+    for (let x = 0; x <= w; x++) {
+      const t = x / w;
+      const y = h - 8 - Math.sin(t * Math.PI * 0.5) * (h - 18);
+      if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    if ($("xfVal")) $("xfVal").textContent = Number(sec).toFixed(1) + " s";
+  }
+
+  function initButtonDesigns() {
+    const pills = $("btnDesignPills");
+    const demo = $("btnDemo");
+    const hint = $("btnDesignHint");
+    if (!pills || !demo) return;
+
+    pills.innerHTML = DATA.buttonDesigns.map(b => `
+      <button class="pill ${b.id === "squircle" ? "on" : ""}" data-bstyle="${b.id}">${b.label}</button>
+    `).join("");
+
+    pills.querySelectorAll("[data-bstyle]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.bstyle;
+        pills.querySelectorAll(".pill").forEach(p => p.classList.toggle("on", p === btn));
+        demo.className = "btn-demo " + id;
+        if (hint) hint.textContent = `${btn.textContent} · Customise Studio`;
+      });
+    });
+
+    [$("demoPrevBtn"), $("demoNextBtn")].forEach(skip => {
+      if (!skip) return;
+      skip.addEventListener("click", () => {
+        skip.style.transform = skip === $("demoPrevBtn") ? "translateX(-6px) rotate(-18deg)" : "translateX(6px) rotate(18deg)";
+        setTimeout(() => { skip.style.transform = ""; }, 260);
+      });
+    });
+  }
+
+  /* ── Section 4: Sticky 300svh Cover Crate ─────────────────── */
+  function buildColourCrate() {
+    const stepsEl = $("crateSteps");
+    const stackEl = $("crateStack");
+    if (!stepsEl || !stackEl) return;
+
+    stepsEl.innerHTML = DATA.tracks.map((t, i) => `
+      <li class="crate-step ${i === 0 ? "active" : ""}" data-cidx="${i}">
+        <span class="crate-swatch" style="background:${t.tint}"></span>
+        <strong>${t.title}</strong>
+        <code>${t.tint}</code>
+      </li>
+    `).join("");
+
+    stackEl.innerHTML = DATA.tracks.map((t, i) => `
+      <div class="crate-card" data-card="${i}" style="background:${coverBackground(t.palette)};z-index:${DATA.tracks.length - i}">
+        <h3>${t.title}</h3>
+        <span>${t.artist} · ${t.format}</span>
+      </div>
+    `).join("");
+
+    stepsEl.querySelectorAll("[data-cidx]").forEach(step => {
+      step.addEventListener("click", () => {
+        const idx = Number(step.dataset.cidx);
+        state.trackIndex = idx;
+        state.elapsed = currentTrack().startAt;
+        applyTint(currentTrack(), true);
+        updateCrateCards(idx);
+      });
+    });
+  }
+
+  function updateCrateCards(activeFloat) {
+    const crate = $("colour");
+    const steps = document.querySelectorAll(".crate-step");
+    const cards = document.querySelectorAll(".crate-card");
+    if (!cards.length) return;
+
+    const activeIdx = Math.min(DATA.tracks.length - 1, Math.max(0, Math.round(activeFloat)));
+    if (crate) crate.style.setProperty("--wash", DATA.tracks[activeIdx].tint);
+    steps.forEach((s, i) => s.classList.toggle("active", i === activeIdx));
+
+    cards.forEach((card, i) => {
+      const diff = i - activeFloat;
+      if (diff < 0) {
+        const out = Math.min(1, -diff);
+        const eased = 1 - Math.pow(1 - out, 3);
+        card.style.transform = `translateX(${-118 * eased}%) translateY(${6 * eased}%) rotate(${-16 * eased}deg)`;
+        card.style.opacity = String(Math.max(0, 1 - eased));
+      } else {
+        const k = Math.min(3, diff);
+        const rot = (i % 2 === 0 ? 1 : -1) * k * 3.5;
+        card.style.transform = `scale(${1 - k * 0.075}) translateY(${-k * 6}%) rotate(${rot}deg)`;
+        card.style.opacity = "1";
+      }
+    });
+  }
+
+  /* ── Section 5: Screens Rail + Perspectives ───────────────── */
+  function buildScreensRail() {
+    const rail = $("screensRail");
+    if (!rail) return;
+    rail.innerHTML = DATA.screens.map(s => `
+      <figure class="screen-card">
+        <img src="${s.src}" alt="${s.title}" loading="lazy" />
+        <figcaption class="screen-meta">
+          <strong>${s.title}</strong>
+          <span>${s.sub}</span>
+        </figcaption>
+      </figure>
+    `).join("");
+    sizeScreensPin();
+  }
+
+  function sizeScreensPin() {
+    const pin = $("screensPin");
+    const rail = $("screensRail");
+    if (!pin || !rail) return;
+    if (window.innerWidth <= 900) {
+      pin.style.height = "";
+      rail.style.transform = "";
+      Array.from(rail.children).forEach(c => { c.style.transform = ""; });
+      return;
+    }
+    const maxScrollX = Math.max(0, rail.scrollWidth - window.innerWidth + 112);
+    pin.style.height = (maxScrollX + window.innerHeight) + "px";
+  }
+
+  function updateScrollChoreography() {
+    const nav = $("nav");
+    const hero = $("hero");
+    const readline = $("readline");
+    const scrollY = window.scrollY;
+    const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+
+    if (nav && hero) {
+      const heroBottom = hero.offsetTop + hero.offsetHeight;
+      nav.classList.toggle("raised", scrollY > 4 && scrollY < heroBottom - 70);
+      nav.classList.toggle("solid", scrollY >= heroBottom - 70);
+    }
+
+    if (readline) {
+      readline.style.transform = `scaleX(${Math.min(1, scrollY / maxScroll)})`;
+    }
+
+    // Crate scroll-driven wash
+    const crate = $("colour");
+    if (crate && window.innerWidth > 900) {
+      const rect = crate.getBoundingClientRect();
+      const span = Math.max(1, crate.offsetHeight - window.innerHeight);
+      const frac = Math.min(1, Math.max(0, -rect.top / span));
+      updateCrateCards(frac * (DATA.tracks.length - 1));
+    }
+
+    // Horizontal pinned screen rail with 3D perspective
+    const pin = $("screensPin");
+    const rail = $("screensRail");
+    if (pin && rail && window.innerWidth > 900) {
+      const rect = pin.getBoundingClientRect();
+      const span = Math.max(1, pin.offsetHeight - window.innerHeight);
+      const frac = Math.min(1, Math.max(0, (64 - rect.top) / span));
+      const maxX = Math.max(0, rail.scrollWidth - window.innerWidth + 112);
+      const tx = -frac * maxX;
+      rail.style.transform = `translate3d(${tx.toFixed(1)}px, 0, 0)`;
+
+      const cx = window.innerWidth * 0.5;
+      Array.from(rail.children).forEach(card => {
+        const cr = card.getBoundingClientRect();
+        const cardCenter = cr.left + cr.width * 0.5;
+        const n = Math.max(-1, Math.min(1, (cardCenter - cx) / (window.innerWidth * 0.5)));
+        const rotY = n * -14;
+        const lift = Math.abs(n) * 22;
+        const sc = 1 - Math.abs(n) * 0.055;
+        card.style.transform = `perspective(1000px) rotateY(${rotY.toFixed(2)}deg) translateY(${lift.toFixed(1)}px) scale(${sc.toFixed(3)})`;
+      });
+    }
+
+    // Outro per-letter scroll rise
+    const outro = $("outro");
+    const word = $("outroWord");
+    if (outro && word) {
+      const r = outro.getBoundingClientRect();
+      const p = Math.min(1, Math.max(0, (window.innerHeight - r.top) / (window.innerHeight * 0.72)));
+      Array.from(word.children).forEach((span, idx) => {
+        const lp = Math.min(1, Math.max(0, (p - idx * 0.055) / 0.55));
+        const ease = 1 - Math.pow(1 - lp, 3);
+        span.style.transform = `translateY(${(1 - ease) * 90}%) rotate(${(1 - ease) * 6}deg)`;
+      });
+    }
+
+    // Highlight active section in nav
+    document.querySelectorAll(".nav-links a[href^='#']").forEach(link => {
+      const target = document.querySelector(link.getAttribute("href"));
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      const active = rect.top <= 160 && rect.bottom > 160;
+      if (active) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
+    });
+  }
+
+  /* ── Section 6, 7, 8, 11 Builders ─────────────────────────── */
+  function buildPlatforms(assetsMap, tag) {
+    const grid = $("platformsGrid");
+    if (!grid) return;
+    const base = `https://github.com/${DATA.repo}/releases/download/${tag || DATA.version}/`;
+    grid.innerHTML = DATA.platforms.map((p, idx) => {
+      const href = (assetsMap && assetsMap[p.file]) || (base + p.file);
+      return `
+        <article class="platform">
+          <div>
+            <div class="platform-head">
+              <div class="p-ico mono">0${idx + 1}</div>
+              <span class="platform-badge mono">${p.badge}</span>
+            </div>
+            <h3 style="margin:14px 0 8px">${p.name}</h3>
+            <p>${p.desc}</p>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
+            <a href="${href}" class="btn btn-small btn-tint" download>${p.cta}</a>
+            <span class="mono" style="font-size:12px;color:var(--muted)">${p.meta}</span>
+          </div>
         </article>`;
     }).join("");
   }
 
-  function updateShowcase() {
-    const mobileFrame = $("mobileShowcaseFrame");
-    const desktopFrame = $("desktopShowcaseFrame");
-    const stage = $("showcaseStage");
-    const tabs = $("desktopViewTabs");
-    const img = $("desktopShowcaseImg");
-    const cap = $("desktopCaption");
-
-    if (!stage || !mobileFrame || !desktopFrame) return;
-
-    const showMobile = state.platformMode === "mobile" || state.platformMode === "both";
-    const showDesktop = state.platformMode === "desktop" || state.platformMode === "both";
-    mobileFrame.hidden = !showMobile;
-    desktopFrame.hidden = !showDesktop;
-    stage.classList.toggle("is-split", state.platformMode === "both");
-    if (tabs) tabs.hidden = !showDesktop;
-
-    const v = desktopViews[state.desktopView] || desktopViews.home;
-    if (showDesktop && img) img.src = v.src;
-    if (cap) cap.textContent = v.caption;
-  }
-
-  function startFftAnimation() {
-    const canvas = $("fftCanvas");
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    let t = 0;
-
-    function draw() {
-      const w = canvas.width;
-      const h = canvas.height;
-      ctx.clearRect(0, 0, w, h);
-
-      const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#E5483A";
-      const accent2 = getComputedStyle(document.documentElement).getPropertyValue("--accent-2").trim() || "#FF7A59";
-      const bars = 36;
-      const barW = (w - 20) / bars;
-      const activeFactor = state.isPlaying ? 1 : 0.16;
-
-      for (let i = 0; i < bars; i++) {
-        const wave = Math.abs(Math.sin(t + i * 0.34) * 0.65 + Math.cos(t * 0.7 - i * 0.18) * 0.35);
-        const bh = Math.max(4, wave * (h - 24) * activeFactor);
-        const grad = ctx.createLinearGradient(0, h - bh, 0, h);
-        grad.addColorStop(0, accent2);
-        grad.addColorStop(1, accent);
-        ctx.fillStyle = grad;
-        ctx.fillRect(10 + i * barW, h - bh - 4, Math.max(3, barW - 4), bh);
+  function buildHeatmap() {
+    const grid = $("calGrid");
+    if (!grid) return;
+    const cols = [];
+    for (let w = 0; w < 53; w++) {
+      let cells = "";
+      for (let d = 0; d < 7; d++) {
+        const seed = ((w * 37 + d * 19 + 11) % 23);
+        const lvl = seed > 18 ? 4 : seed > 14 ? 3 : seed > 9 ? 2 : seed > 5 ? 1 : 0;
+        cells += `<i data-l="${lvl}"></i>`;
       }
-
-      t += state.isPlaying ? 0.065 : 0.015;
-      requestAnimationFrame(draw);
+      cols.push(`<div class="cal-col">${cells}</div>`);
     }
-
-    draw();
+    grid.innerHTML = cols.join("");
   }
 
-  async function hydrateGitHubData() {
+  function renderReleases(items) {
+    const list = $("releasesList");
+    if (!list) return;
+    list.innerHTML = items.map(r => `
+      <div class="rel">
+        <div class="ver">
+          <span class="mono">${r.tag}</span>
+          ${r.latest ? '<span class="new mono">Latest</span>' : ""}
+        </div>
+        <div>
+          <strong>${r.name}</strong>
+          <p>${r.notes}</p>
+        </div>
+        <a href="${r.url}" target="_blank" rel="noopener noreferrer" class="btn btn-small btn-soft">Notes →</a>
+      </div>
+    `).join("");
+  }
+
+  function splitOutroWord() {
+    const word = $("outroWord");
+    if (!word) return;
+    const text = word.textContent.trim();
+    word.innerHTML = text.split("").map(ch => `<span>${ch}</span>`).join("");
+  }
+
+  async function hydrateGitHub() {
     try {
       const repoRes = await fetch(`https://api.github.com/repos/${DATA.repo}`);
       if (repoRes.ok) {
         const repo = await repoRes.json();
-        if ($("ghStarCount") && typeof repo.stargazers_count === "number") {
-          $("ghStarCount").textContent = repo.stargazers_count.toLocaleString();
+        if ($("navStarCount") && typeof repo.stargazers_count === "number") {
+          $("navStarCount").textContent = repo.stargazers_count.toLocaleString();
+        }
+        if ($("calCount") && typeof repo.stargazers_count === "number") {
+          $("calCount").textContent = repo.stargazers_count.toLocaleString() + " ★";
         }
       }
-      const relRes = await fetch(`https://api.github.com/repos/${DATA.repo}/releases/latest`);
+
+      const relRes = await fetch(`https://api.github.com/repos/${DATA.repo}/releases?per_page=6`);
       if (relRes.ok) {
-        const rel = await relRes.json();
-        if (rel && rel.tag_name) {
-          const map = {};
-          (rel.assets || []).forEach(a => { map[a.name] = a.browser_download_url; });
-          if ($("liveReleaseBadge")) {
-            $("liveReleaseBadge").innerHTML = `<span class="dot ok"></span><span>Latest: ${rel.tag_name}</span>`;
-          }
-          renderDownloads(map, rel.tag_name);
+        const rels = await relRes.json();
+        if (Array.isArray(rels) && rels.length) {
+          const latest = rels[0];
+          const assetMap = {};
+          (latest.assets || []).forEach(a => { assetMap[a.name] = a.browser_download_url; });
+          if ($("heroVerBadge")) $("heroVerBadge").textContent = latest.tag_name;
+          buildPlatforms(assetMap, latest.tag_name);
+          renderReleases(rels.map((r, i) => ({
+            tag: r.tag_name,
+            name: r.name || r.tag_name,
+            notes: (r.body || "View release changelog on GitHub.").replace(/[#*`]/g, "").slice(0, 150) + "…",
+            url: r.html_url,
+            latest: i === 0
+          })));
+          if ($("relIntro")) $("relIntro").textContent = `${rels.length} recent builds straight from GitHub Releases.`;
         }
       }
     } catch (_) {
-      /* Offline fallback already rendered */
+      /* Fallback already rendered cleanly */
     }
   }
 
+  /* ── Events & Loops ───────────────────────────────────────── */
   function bindEvents() {
-    const mobileBtn = $("mobileMenuBtn");
-    const drawer = $("mobileDrawer");
-    if (mobileBtn && drawer) {
-      mobileBtn.addEventListener("click", () => {
-        const open = !drawer.hidden;
-        drawer.hidden = open;
-        mobileBtn.setAttribute("aria-expanded", String(!open));
+    const toggle = $("navToggle");
+    const mobileNav = $("mobileNav");
+    if (toggle && mobileNav) {
+      toggle.addEventListener("click", () => {
+        const open = !mobileNav.hidden;
+        mobileNav.hidden = open;
+        toggle.setAttribute("aria-expanded", String(!open));
       });
-      drawer.querySelectorAll("a").forEach(a => {
+      mobileNav.querySelectorAll("a").forEach(a => {
         a.addEventListener("click", () => {
-          drawer.hidden = true;
-          mobileBtn.setAttribute("aria-expanded", "false");
+          mobileNav.hidden = true;
+          toggle.setAttribute("aria-expanded", "false");
         });
       });
     }
 
-    window.addEventListener("scroll", () => {
-      const doc = document.documentElement;
-      const max = Math.max(1, doc.scrollHeight - window.innerHeight);
-      const pct = Math.min(100, (window.scrollY / max) * 100);
-      if ($("scrollProgress")) $("scrollProgress").style.width = pct + "%";
-    }, { passive: true });
-
-    if ($("heroPlayBtn")) {
-      $("heroPlayBtn").addEventListener("click", () => {
-        state.isPlaying = !state.isPlaying;
-        syncAll();
-      });
-    }
-    if ($("studioPlayToggle")) {
-      $("studioPlayToggle").addEventListener("click", () => {
-        state.isPlaying = !state.isPlaying;
-        syncAll();
-      });
-    }
-    if ($("heroPrevBtn")) {
-      $("heroPrevBtn").addEventListener("click", () => {
+    if ($("heroPrev")) {
+      $("heroPrev").addEventListener("click", () => {
         state.trackIndex = (state.trackIndex + DATA.tracks.length - 1) % DATA.tracks.length;
-        state.progressSec = 24;
-        syncAll();
+        state.elapsed = currentTrack().startAt;
+        applyTint(currentTrack(), true);
+        updateCrateCards(state.trackIndex);
       });
     }
-    if ($("heroNextBtn")) {
-      $("heroNextBtn").addEventListener("click", () => {
+    if ($("heroNext")) {
+      $("heroNext").addEventListener("click", () => {
         state.trackIndex = (state.trackIndex + 1) % DATA.tracks.length;
-        state.progressSec = 24;
-        syncAll();
+        state.elapsed = currentTrack().startAt;
+        applyTint(currentTrack(), true);
+        updateCrateCards(state.trackIndex);
       });
     }
-    if ($("heroScrubber")) {
-      $("heroScrubber").addEventListener("click", (e) => {
-        const rect = e.currentTarget.getBoundingClientRect();
-        const frac = Math.min(1, Math.max(0, (e.clientX - rect.left) / Math.max(1, rect.width)));
-        state.progressSec = Math.round(frac * currentTrack().duration);
-        syncTimeAndLyrics();
-      });
-    }
-    if ($("heroLikeBtn")) {
-      $("heroLikeBtn").addEventListener("click", () => {
-        state.liked = !state.liked;
-        $("heroLikeBtn").textContent = state.liked ? "♥" : "♡";
+    if ($("heroPlay")) {
+      $("heroPlay").addEventListener("click", () => {
+        state.isPlaying = !state.isPlaying;
+        renderHeroTimeAndWave();
       });
     }
 
-    document.querySelectorAll("#heroDeckTabs [data-deck]").forEach(btn => {
+    document.querySelectorAll("#lyricModePills [data-mode]").forEach(btn => {
       btn.addEventListener("click", () => {
-        state.activeDeck = btn.dataset.deck;
-        document.querySelectorAll("#heroDeckTabs [data-deck]").forEach(b => b.classList.toggle("is-active", b === btn));
-        renderPhoneViewport();
+        state.lyricMode = btn.dataset.mode;
+        document.querySelectorAll("#lyricModePills .pill").forEach(p => p.classList.toggle("on", p === btn));
+        renderLyricsDemo();
       });
     });
 
-    document.querySelectorAll("#mochyNavBar [data-nav]").forEach(btn => {
+    document.querySelectorAll("#sourcePills [data-src]").forEach(btn => {
       btn.addEventListener("click", () => {
-        document.querySelectorAll("#mochyNavBar [data-nav]").forEach(b => b.classList.toggle("is-active", b === btn));
-        if ($("mochyNavCaption")) $("mochyNavCaption").textContent = navDescriptions[btn.dataset.nav] || "";
+        document.querySelectorAll("#sourcePills .pill").forEach(p => p.classList.toggle("on", p === btn));
+        renderLocalSources(btn.dataset.src);
       });
     });
 
-    document.querySelectorAll("#layoutFilters [data-filter]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        state.layoutFilter = btn.dataset.filter;
-        document.querySelectorAll("#layoutFilters [data-filter]").forEach(b => b.classList.toggle("is-active", b === btn));
-        renderLayoutsAndSwatches();
-      });
-    });
+    if ($("qualAgainBtn")) $("qualAgainBtn").addEventListener("click", runQualityCycle);
 
-    if ($("toggleFloatingDemo")) {
-      $("toggleFloatingDemo").addEventListener("click", () => {
-        state.floatingEnabled = !state.floatingEnabled;
-        $("toggleFloatingDemo").textContent = state.floatingEnabled ? "Overlay Active" : "Overlay Paused";
-        if ($("floatingPillPreview")) $("floatingPillPreview").classList.toggle("is-dim", !state.floatingEnabled);
+    if ($("knockDriftBtn")) {
+      $("knockDriftBtn").addEventListener("click", () => {
+        state.driftMs = 300;
+        const dot = $("driftDot");
+        const readout = $("driftReadout");
+        const step = () => {
+          state.driftMs *= 0.90;
+          if (Math.abs(state.driftMs) < 12) state.driftMs = 0;
+          if (dot) dot.style.left = (50 + (state.driftMs / 300) * 38) + "%";
+          if (readout) readout.textContent = state.driftMs === 0 ? "Drift: +0 ms · Locked" : `Drift: +${Math.round(state.driftMs)} ms · Catching up`;
+          if (state.driftMs > 0) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
       });
     }
 
-    document.querySelectorAll("#dspChips [data-dsp]").forEach(chip => {
-      chip.addEventListener("click", () => {
-        const key = chip.dataset.dsp;
-        state.dsp[key] = !state.dsp[key];
-        chip.classList.toggle("is-on", state.dsp[key]);
-        updateDspSummary();
+    document.querySelectorAll("#eqPresetPills [data-eq]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.eq;
+        if (DATA.eqPresets[key]) {
+          state.eqBands = DATA.eqPresets[key].slice();
+          document.querySelectorAll("#eqPresetPills .pill").forEach(p => p.classList.toggle("on", p === btn));
+          renderEqBands();
+        }
       });
     });
 
-    document.querySelectorAll("#platformSwitch [data-platform]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        state.platformMode = btn.dataset.platform;
-        document.querySelectorAll("#platformSwitch [data-platform]").forEach(b => b.classList.toggle("is-active", b === btn));
-        updateShowcase();
-      });
-    });
+    if ($("xfSlider")) {
+      $("xfSlider").addEventListener("input", (e) => drawCrossfadeCurve(e.target.value));
+    }
 
-    document.querySelectorAll("#desktopViewTabs [data-view]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        state.desktopView = btn.dataset.view;
-        document.querySelectorAll("#desktopViewTabs [data-view]").forEach(b => b.classList.toggle("is-active", b === btn));
-        updateShowcase();
-      });
+    window.addEventListener("scroll", updateScrollChoreography, { passive: true });
+    window.addEventListener("resize", () => {
+      sizeScreensPin();
+      updateScrollChoreography();
     });
 
     setInterval(() => {
       if (!state.isPlaying) return;
-      state.progressSec += 1;
-      if (state.progressSec >= currentTrack().duration) {
-        state.progressSec = 0;
+      state.elapsed += 1;
+      if (state.elapsed >= currentTrack().duration) {
         state.trackIndex = (state.trackIndex + 1) % DATA.tracks.length;
-        syncAll();
+        state.elapsed = currentTrack().startAt;
+        applyTint(currentTrack(), true);
       } else {
-        syncTimeAndLyrics();
+        renderHeroTimeAndWave();
       }
     }, 1000);
   }
 
   function init() {
-    syncAll();
-    renderProgressStyles();
-    renderLayoutsAndSwatches();
-    renderDownloads(null, DATA.version);
-    updateDspSummary();
-    updateShowcase();
+    buildWaveform();
+    applyTint(currentTrack(), false);
+    initPhonePhysics();
+    renderLyricsDemo();
+    renderLocalSources("monochrome");
+    runQualityCycle();
+    renderEqBands();
+    drawCrossfadeCurve(6);
+    initButtonDesigns();
+    buildColourCrate();
+    updateCrateCards(0);
+    buildScreensRail();
+    buildPlatforms(null, DATA.version);
+    buildHeatmap();
+    renderReleases(DATA.fallbackReleases);
+    splitOutroWord();
+    updateScrollChoreography();
     bindEvents();
-    startFftAnimation();
-    hydrateGitHubData();
+    hydrateGitHub();
   }
 
   init();

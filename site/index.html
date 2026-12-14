@@ -4,10 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OpenChord — Free Open-Source Hi-Res Music App for Android, TV, Wear OS &amp; Desktop</title>
-  <meta name="description" content="OpenChord is a free, ad-free GPL-3.0 open-source Hi-Res YouTube Music client for Android, Android TV, Wear OS, Windows, and Linux. Featuring bit-perfect USB DAC, 16 tactile &amp; modern player layouts, Mochy Audio Lab DSP, word-synced floating lyrics, and Shazam song recognition." />
-  <meta name="keywords" content="OpenChord, Android music app, open source YouTube Music client, Android Hi-Res FLAC player, bit-perfect USB DAC, synced lyrics app, Floating Lyrics, Mochy Audio Lab, OpenDeck Walkman player, Android TV music app, Wear OS music, Windows Linux desktop" />
+  <meta name="description" content="OpenChord is a free, ad-free GPL-3.0 open-source Hi-Res YouTube Music client for Android, Android TV, Wear OS, Windows, and Linux. Featuring bit-perfect USB DAC, 16 player decks, Mochy Audio Lab EQ, synced floating lyrics, and Shazam song recognition." />
+  <meta name="keywords" content="OpenChord, open source YouTube Music client, Android FLAC player, bit-perfect USB DAC, synced lyrics app, Floating Lyrics, Mochy Audio Lab, OpenDeck Walkman, Android TV music app, Wear OS, Windows Linux desktop" />
   <meta name="author" content="OpenChord Contributors" />
-  <meta name="theme-color" content="#000000" />
+  <meta name="theme-color" content="#E5483A" id="metaThemeColor" />
 
   <link rel="canonical" href="https://hehewhy321-afk.github.io/openchord/" />
   <link rel="manifest" href="./manifest.webmanifest" />
@@ -15,8 +15,8 @@
   <link rel="apple-touch-icon" href="./assets/logo.png" />
 
   <!-- Open Graph -->
-  <meta property="og:title" content="OpenChord — Every Song. Zero Compromise." />
-  <meta property="og:description" content="Open-source Hi-Res music app for Android, Android TV, Wear OS &amp; Desktop. Bit-perfect USB DAC, 16 player decks, word-synced floating lyrics, and Audio Lab DSP." />
+  <meta property="og:title" content="OpenChord — Every song. No ads. No compromise." />
+  <meta property="og:description" content="Open-source Hi-Res music client for Android, Android TV, Wear OS, Windows &amp; Linux. Bit-perfect USB DAC, 16 tactile &amp; modern decks, Audio Lab DSP, and word-synced floating lyrics." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://hehewhy321-afk.github.io/openchord/" />
   <meta property="og:image" content="https://hehewhy321-afk.github.io/openchord/assets/og-preview.png" />
@@ -26,14 +26,14 @@
 
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="OpenChord — Every Song. Zero Compromise." />
-  <meta name="twitter:description" content="Free GPL-3.0 Hi-Res YouTube Music app for Android, TV, Wear OS, Windows &amp; Linux with bit-perfect USB DAC, 16 player skins, and synced lyrics." />
+  <meta name="twitter:title" content="OpenChord — Every song. No ads. No compromise." />
+  <meta name="twitter:description" content="Free GPL-3.0 Hi-Res YouTube Music app for Android, TV, Wear OS, Windows &amp; Linux." />
   <meta name="twitter:image" content="https://hehewhy321-afk.github.io/openchord/assets/og-preview.png" />
 
-  <!-- Fonts -->
+  <!-- Archivo Variable Font (Condensed Display + Clean Sans) -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="./styles.css" />
 
@@ -58,7 +58,7 @@
         "url": "https://hehewhy321-afk.github.io/openchord/",
         "downloadUrl": "https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7_arm64-v8a.apk",
         "image": "https://hehewhy321-afk.github.io/openchord/assets/og-preview.png",
-        "description": "Free, open-source Hi-Res music app for Android, Android TV, Wear OS, Windows, and Linux with bit-perfect USB DAC output, 16 tactile hardware and modern player styles, word-synced floating lyrics, and Audio Lab DSP."
+        "description": "Free, open-source Hi-Res YouTube Music client & local FLAC player for Android, Android TV, Wear OS, Windows, and Linux."
       },
       {
         "@type": "FAQPage",
@@ -76,7 +76,7 @@
             "name": "Which Android devices and companion platforms are supported?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "OpenChord is built Android-first for phones and tablets (arm64-v8a, armeabi-v7a, Universal APK), Android TV, and Wear OS, alongside native Windows x64 (.exe and portable .zip) and Linux x86_64 (AppImage and .deb) desktop companions."
+              "text": "OpenChord supports Android phones and tablets (arm64-v8a, Universal, armeabi-v7a), Android TV, Wear OS, Windows x64 (.exe and portable .zip), and Linux x86_64 (AppImage and .deb)."
             }
           },
           {
@@ -84,23 +84,15 @@
             "name": "Does OpenChord support lossless FLAC playback and bit-perfect USB DAC output?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. Android supports bit-perfect USB exclusive DAC output via native C++ Oboe audio, lossless FLAC/ALAC playback from configured modules (Monochrome, Apple Music, JioSaavn) or local storage, and full Mochy Audio Lab DSP with 10-band and Parametric AutoEQ."
+              "text": "Yes. Android supports bit-perfect USB exclusive DAC output via native C++ Oboe audio, lossless FLAC/ALAC playback from configured modules (Monochrome, Apple Music, JioSaavn) or local/NAS libraries, plus Mochy Audio Lab DSP."
             }
           },
           {
             "@type": "Question",
-            "name": "What are .deckskin.json themes and the 16 Player Layouts?",
+            "name": "How do 16 player decks and Floating Lyrics work?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "OpenChord combines 9 tactile OpenDeck hardware players (Classic Walkman, SoundMan III, CompactDeck, VinylDeck, FloppyDeck, ReelDeck, BoomBox, HiFi Rack, DeckShell) with 42 verified colorways and .deckskin.json v1 skin import, plus 7 Mochy modern styles (Turntable, Poster, Timeline, Lyrics Stage, Bedside Clock, Bedside Tiles, iPod Classic)."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "How do Floating Lyrics and Song Recognition work?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Floating Lyrics renders an interactive always-on-top overlay pill with word-synced sweep across 10+ lyric providers. Built-in Shazam-compatible audio fingerprinting lets you identify songs playing around you directly from Home or Search."
+              "text": "Switch live on Now Playing between 9 OpenDeck hardware skins (42 colorways + .deckskin.json v1) and 7 Mochy modern styles, and enable always-on-top Floating Lyrics powered by 10+ lyric providers."
             }
           }
         ]
@@ -110,633 +102,584 @@
   </script>
 </head>
 <body>
-  <!-- Scroll progress bar driven by active cover accent -->
-  <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
-
-  <!-- Minimal Pure OLED + Subtle Dot-Grid Background -->
-  <div class="ambient-canvas" aria-hidden="true">
-    <div class="dot-grid"></div>
-  </div>
-
-  <!-- 1. Sticky Frosted Glass Header -->
-  <header class="site-header" id="siteHeader">
-    <div class="container header-inner">
-      <a href="#top" class="brand" aria-label="OpenChord Home">
-        <img src="./assets/logo.png" alt="OpenChord logo" class="brand-logo" width="32" height="32" />
-        <span class="brand-name">OpenChord</span>
-        <span class="brand-ver mono">v1.10.7</span>
+  <!-- 0. Fixed Top Navigation -->
+  <header class="nav" id="nav">
+    <div class="wrap nav-inner">
+      <a href="#hero" class="brand" aria-label="OpenChord home">
+        <img src="./assets/logo.png" alt="OpenChord" width="30" height="30" />
+        <span>OpenChord</span>
       </a>
 
-      <nav class="main-nav" aria-label="Primary navigation">
-        <a href="#tour">Quick Tour</a>
-        <a href="#decks">Decks</a>
-        <a href="#features">Features</a>
-        <a href="#showcase">Screens</a>
-        <a href="#download">Download</a>
+      <nav class="nav-links" aria-label="Section navigation">
+        <a href="#live">Demos</a>
+        <a href="#colour">Colour</a>
+        <a href="#screens">Screens</a>
+        <a href="#everywhere">Platforms</a>
+        <a href="#releases">Releases</a>
+        <a href="#install">Install</a>
         <a href="#faq">FAQ</a>
       </nav>
 
-      <div class="header-actions">
-        <a href="https://github.com/hehewhy321-afk/openchord" target="_blank" rel="noopener noreferrer" class="btn btn-glass btn-sm header-gh">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.69-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.76 2.69 1.25 3.34.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.29 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a10.9 10.9 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.24 2.76.12 3.05.74.8 1.18 1.83 1.18 3.09 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.67.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
-          <span>GitHub</span>
+      <div class="nav-actions">
+        <a href="https://github.com/hehewhy321-afk/openchord" target="_blank" rel="noopener noreferrer" class="btn btn-small btn-outline nav-star">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+          <span>Star</span>
+          <span class="mono" id="navStarCount">★</span>
         </a>
-        <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7_arm64-v8a.apk" class="btn btn-white btn-sm" id="navOsDownload">
-          <span class="nav-dl-label">Get APK</span>
-        </a>
-        <button class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Toggle menu" aria-expanded="false">
+        <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7_arm64-v8a.apk" class="btn btn-small dl" download>Android</a>
+        <button class="nav-toggle" id="navToggle" aria-label="Toggle menu" aria-expanded="false">
           <span></span><span></span>
         </button>
       </div>
     </div>
-
-    <div class="mobile-drawer" id="mobileDrawer" hidden>
-      <a href="#tour">Quick Tour</a>
-      <a href="#decks">16 Player Decks</a>
-      <a href="#features">Audio Lab &amp; Lyrics</a>
-      <a href="#showcase">App &amp; Desktop Screens</a>
-      <a href="#download">Download</a>
-      <a href="#faq">FAQ</a>
-      <a href="https://github.com/hehewhy321-afk/openchord" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
-    </div>
+    <div class="readline" id="readline" aria-hidden="true"></div>
   </header>
 
-  <main id="top">
-    <!-- 2. Cinema App-First Hero (BitChord + Audify + Mochy Fusion) -->
-    <section class="hero section">
-      <div class="container">
-        <div class="cinema-hero-panel">
-          <!-- Soft cover-driven ambient radial studio glow strictly inside hero stage -->
-          <div class="hero-cinema-glow" aria-hidden="true"></div>
+  <div class="mobile-nav" id="mobileNav" hidden>
+    <a href="#live">Live Demos</a>
+    <a href="#colour">Adaptive Colour</a>
+    <a href="#screens">App &amp; Desktop Screens</a>
+    <a href="#everywhere">Platforms</a>
+    <a href="#releases">Releases</a>
+    <a href="#install">Quick Install</a>
+    <a href="#faq">FAQ</a>
+    <a href="https://github.com/hehewhy321-afk/openchord" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
+  </div>
 
-          <div class="hero-grid">
-            <div class="hero-copy">
-              <div class="pill-badge">
-                <span class="pulse-dot"></span>
-                <span class="mono" id="heroReleasePill">v1.10.7 · ANDROID · TV · WEAR · DESKTOP</span>
-              </div>
-
-              <h1 class="hero-title">
-                Every Song.<br />
-                <span class="muted-tone">No Compromise.</span>
-              </h1>
-
-              <p class="hero-subtitle">
-                A free, open-source Hi-Res YouTube Music app built Android-first — pairing bit-perfect USB DAC audio, Mochy Audio Lab DSP, word-synced floating lyrics, and 16 hardware &amp; modern player decks, with seamless companions for Android TV, Wear OS, Windows, and Linux.
-              </p>
-
-              <div class="hero-ctas">
-                <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7_arm64-v8a.apk" class="btn btn-white btn-lg" id="heroPrimaryCta">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85-.29-.15-.65-.06-.83.22l-1.88 3.24a11.46 11.46 0 0 0-8.94 0L5.65 5.67a.643.643 0 0 0-.87-.2c-.28.18-.37.54-.22.85L6.4 9.48A10.78 10.78 0 0 0 1 18h22a10.78 10.78 0 0 0-5.4-8.52ZM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Z"/></svg>
-                  <span id="heroCtaText">Download for Android</span>
-                </a>
-                <a href="#download" class="btn btn-glass btn-lg">All Platforms</a>
-                <a href="https://github.com/hehewhy321-afk/openchord" target="_blank" rel="noopener noreferrer" class="btn btn-glass btn-lg" id="githubStarsBtn">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
-                  <span>Star</span>
-                  <span class="mono star-count" id="ghStarCount">★</span>
-                </a>
-              </div>
-
-              <div class="hero-proof mono">
-                <span id="proofDlCount">GPL-3.0 Open Source</span>
-                <span>·</span>
-                <span>Ad-Free</span>
-                <span>·</span>
-                <span>USB Exclusive DAC</span>
-                <span>·</span>
-                <span>No Account Needed</span>
-              </div>
-
-              <!-- Adaptive Cover Theme Switcher (Audify + BitChord style) -->
-              <div class="cover-theme-strip">
-                <span class="cover-strip-label mono">Every cover sets the glow</span>
-                <div class="track-pills" id="trackPills" role="tablist" aria-label="Adaptive album theme selector"></div>
-              </div>
+  <main>
+    <!-- 1. Hero Section (t-tint cover-driven background) -->
+    <section class="hero t-tint" id="hero">
+      <div class="wrap">
+        <div class="hero-grid">
+          <div class="hero-copy">
+            <div class="badge fade-in" style="--d:.05s">
+              <b id="heroVerBadge">v1.10.7</b>
+              <span>Android · TV · Wear OS · Windows · Linux</span>
             </div>
 
-            <!-- Right Column: Realistic Flagship Android Phone Mockup -->
-            <div class="hero-phone-stage">
-              <div class="phone-device" id="heroPhoneDevice">
-                <div class="phone-speaker"></div>
-                <div class="phone-camera"></div>
-                <div class="phone-screen" id="heroPhoneScreen">
-                  <!-- Ambient inside-phone artwork bloom -->
-                  <div class="phone-screen-glow"></div>
+            <h1>
+              <span class="hl"><span style="--i:0">Every song.</span></span>
+              <span class="hl"><span style="--i:1">No ads.</span></span>
+              <span class="hl"><span style="--i:2"><mark>No compromise.</mark></span></span>
+            </h1>
 
-                  <!-- Android Status Bar -->
-                  <div class="phone-statusbar mono">
-                    <span>9:41</span>
-                    <span class="phone-status-right">24-bit · FLAC</span>
-                  </div>
+            <p class="lede fade-in" style="--d:.35s">
+              OpenChord streams YouTube Music and lossless FLAC across Android, Android TV, Wear OS, Windows, and Linux — with bit-perfect USB DAC audio, Mochy Audio Lab DSP, word-synced floating lyrics, and 16 hardware &amp; modern player decks.
+            </p>
 
-                  <!-- Dynamic Phone Viewport (switched cleanly between Synced Lyrics / Home 3D Stack / VinylDeck / Walkman) -->
-                  <div class="phone-content" id="phoneContent"></div>
+            <div class="ctas fade-in" style="--d:.45s">
+              <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7_arm64-v8a.apk" class="btn btn-ink" id="heroApkBtn" download>Download for Android</a>
+              <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7-windows-x64-setup.exe" class="btn btn-soft" download>Windows .exe</a>
+              <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7-linux-x86_64.AppImage" class="btn btn-soft" download>Linux AppImage</a>
+              <a href="#everywhere" class="btn btn-soft">TV &amp; Wear OS</a>
+            </div>
 
-                  <!-- Persistent Android Mini Player Scrubber Bar -->
-                  <div class="phone-player-controls">
-                    <div class="phone-track-meta">
-                      <div class="phone-mini-art" id="phoneMiniArt"></div>
-                      <div class="phone-meta-text">
-                        <strong id="heroTrackTitle">Blinding Lights</strong>
-                        <span id="heroTrackArtist">The Weeknd · 24-bit / 96 kHz</span>
-                      </div>
-                      <button class="phone-like-btn" id="heroLikeBtn" aria-label="Like track">♥</button>
-                    </div>
+            <div class="fine fade-in" style="--d:.55s">
+              <span>GPL-3.0 open source</span>
+              <span>·</span>
+              <span>Zero ads &amp; telemetry</span>
+              <span>·</span>
+              <span>Bit-perfect USB DAC</span>
+              <span>·</span>
+              <span>No account needed</span>
+            </div>
+          </div>
 
-                    <div class="scrubber-row">
-                      <span class="mono time-label" id="heroTimeCurrent">0:41</span>
-                      <div class="hero-scrubber" id="heroScrubber" role="slider" aria-label="Track progress" tabindex="0">
-                        <div class="scrubber-fill" id="heroScrubberFill"></div>
-                      </div>
-                      <span class="mono time-label" id="heroTimeTotal">3:20</span>
-                    </div>
+          <div class="stage">
+            <div class="phone" id="heroPhone">
+              <div class="phone-notch"></div>
+              <div class="phone-cover" id="heroCover">
+                <div class="cover-layer a" id="coverLayerA"></div>
+                <div class="cover-layer b" id="coverLayerB"></div>
+              </div>
+              <div class="phone-ui">
+                <div class="phone-top mono">
+                  <span id="heroSourcePill">Monochrome</span>
+                  <span id="heroQualityPill">FLAC 24-bit</span>
+                </div>
 
-                    <div class="phone-transport-row">
-                      <button class="t-btn" id="heroPrevBtn" aria-label="Previous track">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
-                      </button>
-                      <button class="t-btn t-play" id="heroPlayBtn" aria-label="Play or pause">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" id="heroPlayIcon"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
-                      </button>
-                      <button class="t-btn" id="heroNextBtn" aria-label="Next track">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
-                      </button>
-                    </div>
-                  </div>
+                <div class="phone-lyric" id="heroMiniLyric">I said, ooh, I'm blinded by the lights</div>
 
-                  <div class="phone-gesture-bar"></div>
+                <div class="names" id="heroNames">
+                  <strong id="heroTrackName">Blinding Lights</strong>
+                  <span id="heroArtistName">The Weeknd · After Hours</span>
+                </div>
+
+                <div class="phone-bar">
+                  <span class="mono" id="heroElapsed">1:04</span>
+                  <div class="pbar"><i id="heroProgressBar"></i></div>
+                  <span class="mono" id="heroTotal">3:20</span>
+                </div>
+
+                <div class="phone-controls">
+                  <button class="pctrl" id="heroPrev" aria-label="Previous cover">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+                  </button>
+                  <button class="pctrl play" id="heroPlay" aria-label="Play or pause">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path id="heroPlayPath" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                  </button>
+                  <button class="pctrl" id="heroNext" aria-label="Next cover">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                  </button>
                 </div>
               </div>
+            </div>
 
-              <!-- Segmented App Screen Switcher right under the phone -->
-              <div class="phone-mode-pills" id="heroDeckTabs" role="tablist" aria-label="Switch Android app player view">
-                <button class="mode-pill is-active" data-deck="lyrics_stage">Synced Lyrics</button>
-                <button class="mode-pill" data-deck="home_stack">Home 3D Stack</button>
-                <button class="mode-pill" data-deck="vinyl_deck">VinylDeck</button>
-                <button class="mode-pill" data-deck="classic_walkman">Walkman</button>
-              </div>
+            <div class="callout">
+              <span>This colour comes from the cover</span>
+              <code id="heroColorCode">#E5483A</code>
             </div>
           </div>
         </div>
+
+        <div class="wave" id="heroWave" role="slider" aria-label="Track waveform scrubber" tabindex="0"></div>
       </div>
     </section>
 
-    <!-- 3. Metrics Ticker Strip -->
-    <section class="metrics-bar" aria-label="OpenChord highlights">
-      <div class="container metrics-inner mono">
-        <div class="metric-item"><strong>16</strong><span>Player Layouts</span></div>
-        <span class="sep">·</span>
-        <div class="metric-item"><strong>42</strong><span>.deckskin Colorways</span></div>
-        <span class="sep">·</span>
-        <div class="metric-item"><strong>USB DAC</strong><span>Bit-Perfect Oboe</span></div>
-        <span class="sep">·</span>
-        <div class="metric-item"><strong>10+</strong><span>Synced Lyrics Sources</span></div>
-        <span class="sep">·</span>
-        <div class="metric-item"><strong>8</strong><span>Progress Bar Styles</span></div>
-        <span class="sep">·</span>
-        <div class="metric-item"><strong>5</strong><span>Platforms · GPL-3.0</span></div>
+    <!-- 2. Metrics Ticker Strip (t-night) -->
+    <div class="ticker t-night" aria-label="OpenChord capabilities">
+      <div class="ticker-track">
+        <ul class="ticker-list">
+          <li><b>16</b><span>player layouts (9 hardware + 7 modern)</span></li>
+          <li><b>42</b><span>verified .deckskin colorways</span></li>
+          <li><b>10-band</b><span>+ parametric AutoEQ DSP</span></li>
+          <li><b>10+</b><span>word-synced lyrics providers</span></li>
+          <li><b>32-bit</b><span>bit-perfect USB DAC output</span></li>
+          <li><b>0</b><span>ads or required subscriptions</span></li>
+        </ul>
+        <ul class="ticker-list" aria-hidden="true">
+          <li><b>16</b><span>player layouts (9 hardware + 7 modern)</span></li>
+          <li><b>42</b><span>verified .deckskin colorways</span></li>
+          <li><b>10-band</b><span>+ parametric AutoEQ DSP</span></li>
+          <li><b>10+</b><span>word-synced lyrics providers</span></li>
+          <li><b>32-bit</b><span>bit-perfect USB DAC output</span></li>
+          <li><b>0</b><span>ads or required subscriptions</span></li>
+        </ul>
       </div>
-    </section>
+    </div>
 
-    <!-- 4. Mochy-Inspired Quick Tour: Detached Floating Mini-Player & 8 Progress Styles -->
-    <section class="section" id="tour">
-      <div class="container">
-        <div class="section-header-row">
-          <div class="section-header">
-            <span class="eyebrow mono">Quick Tour</span>
-            <h2>Tap around. <span class="muted-tone">It feels alive.</span></h2>
-            <p>
-              Preview OpenChord's Android Customise Studio directly in your browser — switch between 8 animated player progress bars, tap tabs on the floating glass nav pill, and feel the Mochy glass craft.
-            </p>
-          </div>
-        </div>
-
-        <div class="tour-stage">
-          <div class="miniplayer-studio">
-            <div class="mp-top">
-              <div class="mp-art" id="studioMiniArt"></div>
-              <div class="mp-meta">
-                <div class="mp-kicker mono">ANDROID FLOATING MINI-PLAYER · <span id="studioStyleName">Wavy</span></div>
-                <strong id="studioSongTitle">Blinding Lights — The Weeknd</strong>
-                <span class="muted mono" id="studioFormatInfo">24-bit / 96 kHz FLAC · Monochrome</span>
-              </div>
-              <div class="mp-actions">
-                <button class="mp-icon-btn is-liked" id="studioLikeBtn" aria-label="Like">♥</button>
-                <button class="mp-play-pill" id="studioPlayToggle">Pause</button>
-              </div>
-            </div>
-
-            <div class="mp-progress-preview" id="studioProgressCanvas"></div>
-
-            <!-- Mochy Detached 4-Tab Bottom Navigation Bar -->
-            <div class="mochy-nav-bar" id="mochyNavBar">
-              <button class="mochy-nav-tab is-active" data-nav="home">Home</button>
-              <button class="mochy-nav-tab" data-nav="explore">Explore</button>
-              <button class="mochy-nav-tab" data-nav="library">Library</button>
-              <button class="mochy-nav-tab" data-nav="audiolab">Audio Lab</button>
-            </div>
-            <p class="mochy-nav-caption mono muted" id="mochyNavCaption">
-              Home · Fanned 3D Song Deck, Quick Picks &amp; Pull-to-Refresh shelves.
-            </p>
-          </div>
-
-          <!-- 8 Progress Bar Styles Grid -->
-          <div class="progress-styles-grid" id="progressStylesGrid"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 5. 16 Mobile Player Layouts + 42 .deckskin.json Colorways -->
-    <section class="section" id="decks">
-      <div class="container">
-        <div class="ghost-watermark" aria-hidden="true">PLAYER</div>
-
-        <div class="section-header-row">
-          <div class="section-header">
-            <span class="eyebrow mono">OpenDeck + Mochy Customise</span>
-            <h2>16 Player Layouts. <span class="muted-tone">Pocket hardware to OLED glass.</span></h2>
-            <p>
-              Switch on Now Playing between 9 mechanical OpenDeck hardware players with moving VU meters and tonearms, plus 7 Mochy modern styles — styled by 42 colorways and custom <code>.deckskin.json</code> skins.
-            </p>
-          </div>
-
-          <div class="filter-pills" id="layoutFilters" role="tablist">
-            <button class="filter-pill is-active" data-filter="all">All 16</button>
-            <button class="filter-pill" data-filter="hardware">9 Hardware Decks</button>
-            <button class="filter-pill" data-filter="modern">7 Modern Styles</button>
-          </div>
-        </div>
-
-        <div class="swatch-bar">
-          <span class="mono swatch-label">Active skin: <strong id="activeSkinId">walkman_classic</strong></span>
-          <div class="swatch-list" id="swatchList" role="group" aria-label="Deck colorway swatches"></div>
-        </div>
-
-        <div class="layouts-grid" id="layoutsGrid"></div>
-      </div>
-    </section>
-
-    <!-- 6. Expressive Bento Features Grid (Metrolist + BitChord + Mochy Audio Lab) -->
-    <section class="section" id="features">
-      <div class="container">
-        <div class="ghost-watermark" aria-hidden="true">AUDIO LAB</div>
-
-        <div class="section-header">
-          <span class="eyebrow mono">Engine &amp; Studio</span>
-          <h2>Pure sound. <span class="muted-tone">Word for word.</span></h2>
+    <!-- 3. Built for people who listen closely (t-night, 8 Interactive Feature Rows) -->
+    <section class="block t-night" id="live">
+      <div class="wrap">
+        <div class="head split">
+          <h2>Built for people who listen closely.</h2>
           <p>
-            Bit-perfect C++ Oboe USB audio on Android, full Mochy Audio Lab DSP, multi-source Hi-Res modules, synced floating lyrics, and Replay stats.
+            Everything on this page ships in OpenChord today. The demos below are live — tap, drag, and switch them to feel how each part works on your phone and desktop.
           </p>
         </div>
 
-        <div class="bento-grid">
-          <!-- Card 1: Word-Synced & Floating Lyrics (Metrolist olive/gold tinted typography) -->
-          <article class="bento-card bento-lyrics">
-            <div class="bento-top">
+        <div class="feats">
+          <!-- Feature 1: Word-Synced Lyrics -->
+          <article class="feat f-lyrics">
+            <div class="feat-copy">
+              <h3>Word-synced &amp; floating lyrics</h3>
+              <p>
+                Tap any line to seek, switch between four motion presets, or float an always-on-top translucent lyric pill over any app.
+              </p>
+              <div class="pills" id="lyricModePills">
+                <button class="pill on" data-mode="karaoke">Karaoke</button>
+                <button class="pill" data-mode="fluid">Fluid</button>
+                <button class="pill" data-mode="bounce">Bounce</button>
+                <button class="pill" data-mode="reveal">Reveal</button>
+              </div>
+            </div>
+            <div class="well lyr" id="lyricsDemoBox">
+              <div class="lyr-lines karaoke" id="lyricsLines"></div>
+              <div class="floating-chip mono">
+                <span class="dot-live"></span>
+                <span>Floating Lyrics · 10+ sources (lrc.red, BetterLyrics, LRCLIB)</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- Feature 2: Local Music & Source Modules -->
+          <article class="feat f-local">
+            <div class="feat-copy">
+              <h3>Lossless modules &amp; local folders</h3>
+              <p>
+                Stream Hi-Res FLAC via Monochrome, Apple Music, or JioSaavn source modules alongside custom local folders and WebDAV/SMB NAS libraries.
+              </p>
+              <div class="pills" id="sourcePills">
+                <button class="pill on" data-src="monochrome">Monochrome FLAC</button>
+                <button class="pill" data-src="apple">Apple Music</button>
+                <button class="pill" data-src="local">Local &amp; NAS</button>
+              </div>
+            </div>
+            <div class="well tracks" id="sourceList"></div>
+          </article>
+
+          <!-- Feature 3: Bit-Perfect USB DAC & Instant Start -->
+          <article class="feat f-quality">
+            <div class="feat-copy">
+              <h3>Bit-perfect USB exclusive audio</h3>
+              <p>
+                Bypasses Android resampling through native C++ Oboe audio so DACs lock at your track's exact sample rate with zero gaps.
+              </p>
+            </div>
+            <div class="well qual">
+              <div class="lane">
+                <div class="lane-head mono"><span>System Mixer</span><span class="bad" id="qualResample">48 kHz resampled</span></div>
+                <div class="lane-bar"><i class="fill-bad" id="qualBadBar"></i><span class="rebuf" id="qualRebuf">re-sample</span></div>
+              </div>
+              <div class="lane">
+                <div class="lane-head mono"><span>OpenChord USB DAC</span><span class="ok">24-bit · Gaps: 0</span></div>
+                <div class="lane-bar"><i class="fill-ok" id="qualOkBar"></i></div>
+              </div>
+              <button class="btn btn-small btn-soft" id="qualAgainBtn">Replay cycle</button>
+            </div>
+          </article>
+
+          <!-- Feature 4: Listen Together -->
+          <article class="feat f-together">
+            <div class="feat-copy">
+              <h3>Same second, different phones</h3>
+              <p>
+                Start a Listen Together room backed by OpenChord's Go WebSocket clock-sync server. Drift gently speeds or slows back in lockstep.
+              </p>
+            </div>
+            <div class="well tog">
+              <div class="tog-row">
+                <div class="av host">You</div>
+                <div class="meter">
+                  <div class="meter-track"><span class="dot" id="driftDot"></span></div>
+                  <div class="mono meter-readout" id="driftReadout">Drift: +0 ms · Locked</div>
+                </div>
+                <div class="av guest">Maya</div>
+              </div>
+              <button class="btn btn-small btn-soft" id="knockDriftBtn">Knock Maya 300 ms out</button>
+            </div>
+          </article>
+
+          <!-- Feature 5: Audio Lab EQ + Crossfade -->
+          <article class="feat f-sound">
+            <div class="feat-copy">
+              <h3>Audio Lab EQ &amp; true crossfade</h3>
+              <p>
+                Drag any frequency band (-12 to +12 dB), load AutoEQ headphone profiles, or shape gapless equal-power transitions up to 12 seconds.
+              </p>
+              <div class="pills" id="eqPresetPills">
+                <button class="pill" data-eq="flat">Flat</button>
+                <button class="pill on" data-eq="bass">Bass boost</button>
+                <button class="pill" data-eq="clarity">Clarity</button>
+                <button class="pill" data-eq="vocal">Vocal</button>
+              </div>
+            </div>
+            <div class="well eq-well">
+              <div class="bands" id="eqBands"></div>
+              <div class="xf-row">
+                <div class="xf-meta mono">
+                  <span>Crossfade</span>
+                  <span id="xfVal">6.0 s</span>
+                </div>
+                <input type="range" min="1" max="12" step="0.5" value="6" id="xfSlider" aria-label="Crossfade duration in seconds" />
+                <canvas id="xfCanvas" width="320" height="72"></canvas>
+              </div>
+            </div>
+          </article>
+
+          <!-- Feature 6: Five Player & Button Designs -->
+          <article class="feat f-buttons">
+            <div class="feat-copy">
+              <h3>Five tactile player styles</h3>
+              <p>
+                Switch effortlessly between Walkman hardware, spinning VinylDeck, Squircle, Glass, and classic controls inside 16 full layouts.
+              </p>
+              <div class="pills" id="btnDesignPills"></div>
+            </div>
+            <div class="well btn-stage">
+              <div class="btn-demo squircle" id="btnDemo">
+                <button class="demo-skip" id="demoPrevBtn" aria-label="Skip back">«</button>
+                <button class="demo-main main" id="demoMainBtn" aria-label="Play toggle">▶</button>
+                <button class="demo-skip" id="demoNextBtn" aria-label="Skip forward">»</button>
+              </div>
+              <span class="mono muted" id="btnDesignHint">Squircle · Customise Studio</span>
+            </div>
+          </article>
+
+          <!-- Feature 7: Song & Voice Recognition -->
+          <article class="feat f-radio">
+            <div class="feat-copy">
+              <h3>Instant song &amp; voice recognition</h3>
+              <p>
+                Hum a hook or hold up your phone to ambient music right from Home or Search via built-in Shazam fingerprinting.
+              </p>
+            </div>
+            <div class="well radar-well">
+              <div class="radar">
+                <div class="sweep"></div>
+                <span class="st" style="top:24%;left:64%"></span>
+                <span class="st" style="top:58%;left:30%"></span>
+                <span class="st" style="top:68%;left:72%"></span>
+                <span class="st" style="top:34%;left:36%"></span>
+                <div class="radar-core mono">SHAZAM</div>
+              </div>
+            </div>
+          </article>
+
+          <!-- Feature 8: And the rest -->
+          <article class="feat f-more">
+            <div class="feat-copy">
+              <h3>And the rest</h3>
+              <p>
+                Built for daily listening across phones, desktops, TVs, and watches without paywalls or telemetry.
+              </p>
+            </div>
+            <div class="well also-grid">
               <div>
-                <span class="bento-tag mono">10+ Lyrics Providers · Floating Pill</span>
-                <h3>Word-Synced &amp; Floating Lyrics</h3>
+                <h4 class="mono">Plays on</h4>
+                <ul class="also-list">
+                  <li><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>Android Phone &amp; Tablet</li>
+                  <li><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>Android TV &amp; Google TV</li>
+                  <li><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>Wear OS Companion</li>
+                  <li><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>Windows (.exe &amp; Portable)</li>
+                  <li><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>Linux (AppImage &amp; .deb)</li>
+                </ul>
               </div>
-              <button class="btn btn-glass btn-xs mono" id="toggleFloatingDemo">Overlay Active</button>
-            </div>
-            <p class="muted">
-              Double-tap artwork for word-by-word kinetic motion from lrc.red, BetterLyrics, LyricsPlus, SimpMusic &amp; LRCLIB — plus a draggable always-on-top Floating Lyrics pill. Tap any line below to seek:
-            </p>
-            <div class="bento-lyrics-stage" id="bentoLyricsStage"></div>
-            <div class="floating-pill-preview" id="floatingPillPreview">
-              <div class="fp-ring"><span>♪</span></div>
-              <div class="fp-meta">
-                <strong id="fpActiveLine">I've been tryna call</strong>
-                <span class="mono" id="fpSub">Floating Lyrics · On Top of All Apps</span>
-              </div>
-              <span class="fp-badge mono">PINNED</span>
-            </div>
-          </article>
-
-          <!-- Card 2: Mochy Audio Lab + Bit-Perfect USB DAC -->
-          <article class="bento-card bento-audiolab">
-            <div class="bento-top">
               <div>
-                <span class="bento-tag mono">Android Oboe C++ · Desktop mpv lavfi</span>
-                <h3>Audio Lab &amp; Bit-Perfect USB DAC</h3>
+                <h4 class="mono">Also inside</h4>
+                <ul class="also-list">
+                  <li><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>8 Progress Bar Styles</li>
+                  <li><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>42 .deckskin.json Themes</li>
+                  <li><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>Spotify &amp; YTM Sync</li>
+                  <li><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>Discord RPC &amp; Last.fm</li>
+                  <li><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>Local &amp; Replay Stats</li>
+                </ul>
               </div>
-              <span class="mono usb-badge" id="usbStatusBadge">USB EXCL</span>
-            </div>
-            <p class="muted">
-              Bypass Android resampling for USB DACs at native 24-bit/192 kHz rates, or sculpt with AutoEQ headphone targets, 10-band Parametric EQ, 8D panner, and Reverb:
-            </p>
-            <div class="dsp-chips" id="dspChips">
-              <button class="dsp-chip is-on" data-dsp="usb">USB Exclusive 32-bit</button>
-              <button class="dsp-chip is-on" data-dsp="autoeq">AutoEQ Target</button>
-              <button class="dsp-chip is-on" data-dsp="eq">Parametric EQ</button>
-              <button class="dsp-chip" data-dsp="8d">8D Audio</button>
-              <button class="dsp-chip is-on" data-dsp="stage">3D Stage</button>
-              <button class="dsp-chip" data-dsp="reverb">Studio Reverb</button>
-              <button class="dsp-chip" data-dsp="loudness">Loudness Norm</button>
-            </div>
-            <div class="fft-box">
-              <canvas id="fftCanvas" width="540" height="120" aria-label="Live Audio Lab FFT Visualizer"></canvas>
-              <div class="fft-overlay mono">
-                <span id="dspSummary">4 DSP active · Flat-phase USB pass-through</span>
-                <span>Tempo 1.00×</span>
-              </div>
-            </div>
-          </article>
-
-          <!-- Card 3: JS & Source Modules -->
-          <article class="bento-card">
-            <span class="bento-tag mono">Lossless Streaming Backends</span>
-            <h3>JS &amp; Source Modules</h3>
-            <p class="muted">
-              Built-in <strong>Monochrome</strong> FLAC, <strong>Apple Music</strong> lossless, <strong>JioSaavn</strong> 320 kbps, plus custom Spine JS modules with drag-to-reorder priority and Health Check.
-            </p>
-            <div class="module-list mono">
-              <div class="module-row"><span class="dot ok"></span><span>Monochrome</span><span class="muted">FLAC 24-bit</span><span class="status-pill ok">Healthy</span></div>
-              <div class="module-row"><span class="dot ok"></span><span>Apple Music</span><span class="muted">HLS / ALAC</span><span class="status-pill ok">Ready</span></div>
-              <div class="module-row"><span class="dot ok"></span><span>JioSaavn</span><span class="muted">320 kbps AAC</span><span class="status-pill ok">Active</span></div>
-              <div class="module-row"><span class="dot warn"></span><span>Spine JS</span><span class="muted">Custom URL</span><span class="status-pill">Plugin</span></div>
-            </div>
-          </article>
-
-          <!-- Card 4: Shareable Replay Card (BitChord style) -->
-          <article class="bento-card bento-replay">
-            <span class="bento-tag mono">Year in Music · Local Analytics</span>
-            <h3>OpenChord Replay</h3>
-            <p class="muted">
-              Private on-device listening history, monthly Replay recaps, and shareable dark-glass summary cards stored zero-cloud with instant JSON backup.
-            </p>
-            <div class="replay-card-mini">
-              <div class="rc-top mono">
-                <span>OPENCHORD REPLAY</span>
-                <span>2026</span>
-              </div>
-              <div class="rc-stat">
-                <strong>48,320</strong>
-                <span class="muted">Minutes listened</span>
-              </div>
-              <div class="rc-footer mono">
-                <span>Top Artist: The Weeknd</span>
-                <span>FLAC · 94%</span>
-              </div>
-            </div>
-          </article>
-
-          <!-- Card 5: Song & Voice Recognition -->
-          <article class="bento-card bento-shazam">
-            <span class="bento-tag mono">Metrolist-Compatible Recognition</span>
-            <h3>Song &amp; Voice Recognition</h3>
-            <p class="muted">
-              Identify music playing around you from Android Home or Search using Shazam audio fingerprinting, then jump straight into Hi-Res playback.
-            </p>
-            <div class="sonar-wrap">
-              <div class="sonar-ring r1"></div>
-              <div class="sonar-ring r2"></div>
-              <div class="sonar-core">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
-              </div>
-              <span class="mono sonar-label">Listening for ambient audio…</span>
-            </div>
-          </article>
-
-          <!-- Card 6: Listen Together + Cross-Device Ecosystem -->
-          <article class="bento-card">
-            <span class="bento-tag mono">Go WebSocket Sync · Offline · NAS</span>
-            <h3>Listen Together, TV &amp; Wear OS</h3>
-            <p class="muted">
-              Share sub-50ms synchronized queues with friends, play offline FLAC downloads, mount WebDAV/SMB NAS libraries, and control playback from Wear OS or Android TV.
-            </p>
-            <div class="ecosystem-pills mono">
-              <span class="eco-pill">Android Phone</span>
-              <span class="eco-pill">Android TV</span>
-              <span class="eco-pill">Wear OS</span>
-              <span class="eco-pill">Windows x64</span>
-              <span class="eco-pill">Linux AppImage</span>
-              <span class="eco-pill">WebDAV / SMB</span>
             </div>
           </article>
         </div>
       </div>
     </section>
 
-    <!-- 7. Integrations Strip -->
-    <section class="integrations-section" aria-label="Supported integrations">
-      <div class="container">
-        <p class="integrations-title">Plays nicely with everything you already use.</p>
-        <div class="integrations-row mono">
-          <span>YouTube Music</span>
-          <span>Spotify Import</span>
-          <span>Monochrome FLAC</span>
-          <span>Apple Music</span>
-          <span>JioSaavn</span>
-          <span>Discord Rich Presence</span>
-          <span>Last.fm</span>
-          <span>ListenBrainz</span>
-          <span>WebDAV &amp; SMB</span>
+    <!-- 4. Sticky Cover Crate (300svh scroll-scrubbed wash) -->
+    <section class="crate" id="colour">
+      <div class="crate-stage">
+        <div class="wrap crate-grid">
+          <div class="crate-copy">
+            <h2>Every cover sets the colour.</h2>
+            <p>
+              From OLED Material You to 42 OpenDeck hardware finishes and Mochy Customise skins — the interface breathes with the album in front of you.
+            </p>
+            <ol class="crate-steps" id="crateSteps"></ol>
+          </div>
+          <div class="crate-visual">
+            <div class="stack" id="crateStack"></div>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- 8. App-First Visual Screen Showcase (Android Banner First, Desktop & Side-by-Side) -->
-    <section class="section" id="showcase">
-      <div class="container">
-        <div class="section-header-row">
-          <div class="section-header">
-            <span class="eyebrow mono">Across Every Screen</span>
-            <h2>Mobile first. <span class="muted-tone">Native everywhere else.</span></h2>
-            <p>
-              Designed for pocket-sized OLED Android phones, extended seamlessly to Leanback Android TV, Wear OS watches, and Compose Multiplatform Desktop on Windows and Linux.
-            </p>
-          </div>
-
-          <div class="segmented-control" id="platformSwitch" role="tablist" aria-label="Platform view switcher">
-            <button class="seg-btn is-active" data-platform="mobile">Android App</button>
-            <button class="seg-btn" data-platform="desktop">Desktop (Win / Linux)</button>
-            <button class="seg-btn" data-platform="both">Side-by-Side</button>
-          </div>
-        </div>
-
-        <div class="desktop-view-pills" id="desktopViewTabs" role="tablist" hidden>
-          <button class="view-pill is-active" data-view="home">Home &amp; Discovery</button>
-          <button class="view-pill" data-view="player">VinylDeck Player</button>
-          <button class="view-pill" data-view="audiolab">Audio Lab EQ</button>
-          <button class="view-pill" data-view="banner">Desktop Banner</button>
-        </div>
-
-        <div class="showcase-stage" id="showcaseStage">
-          <!-- Android Showcase View (Default Active) -->
-          <figure class="device-frame mobile-frame" id="mobileShowcaseFrame">
-            <div class="device-topbar mono">
-              <span>Android Phone · Jetpack Compose · OpenDeck &amp; Mochy UI</span>
-            </div>
-            <img src="./assets/banner.jpg" alt="OpenChord Android mobile app showcase showing lyrics, player, and turntable screens" class="mobile-banner-img" loading="eager" />
-          </figure>
-
-          <!-- Desktop Showcase View -->
-          <figure class="device-frame desktop-frame" id="desktopShowcaseFrame" hidden>
-            <div class="device-topbar">
-              <span class="traffic-dots"><i></i><i></i><i></i></span>
-              <span class="mono device-caption" id="desktopCaption">OpenChord Desktop · Home &amp; Discovery</span>
-              <span class="mono device-badge">mpv · 24-bit/96kHz</span>
-            </div>
-            <img id="desktopShowcaseImg" src="./assets/desktop-home.png" alt="OpenChord Desktop application screen" loading="lazy" />
-          </figure>
-        </div>
-      </div>
-    </section>
-
-    <!-- 9. App-First Smart Download Hub + Live GitHub Releases -->
-    <section class="section" id="download">
-      <div class="container">
-        <div class="ghost-watermark" aria-hidden="true">DOWNLOAD</div>
-
-        <div class="section-header-row">
-          <div class="section-header">
-            <span class="eyebrow mono">Get OpenChord</span>
-            <h2>Pick your device. <span class="muted-tone">Start listening in seconds.</span></h2>
-            <p>
-              Direct release binaries compiled in GitHub Actions with SHA-256 verification. Always free, zero trackers, and GPL-3.0 open source.
-            </p>
-          </div>
-
-          <div class="release-status-pill mono" id="liveReleaseBadge">
-            <span class="dot ok"></span>
-            <span>Latest: v1.10.7</span>
-          </div>
-        </div>
-
-        <!-- Primary Featured Android Card -->
-        <div class="android-featured-card" id="androidFeaturedCard">
-          <div class="af-copy">
-            <span class="bento-tag mono">Recommended · Android Phone &amp; Tablet</span>
-            <h3>OpenChord for Android <span class="mono muted" id="androidVerTag">v1.10.7</span></h3>
-            <p class="muted">
-              Full Hi-Res mobile experience with native C++ Oboe USB exclusive DAC, Mochy Customise Studio, 16 player decks, Floating Lyrics, and Shazam song recognition.
-            </p>
-            <div class="af-abi-links mono">
-              <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7.apk" class="abi-pill" download>Universal APK</a>
-              <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7_armeabi-v7a.apk" class="abi-pill" download>armeabi-v7a (32-bit)</a>
+    <!-- 5. Light Mode Screen Showcase Rail (t-light pinned) -->
+    <section class="block screens t-light pinned" id="screens">
+      <div class="pin" id="screensPin">
+        <div class="pin-stage">
+          <div class="wrap">
+            <div class="head split">
+              <h2>Glass, decks and room to breathe.</h2>
+              <p>
+                Mochy frosted bars, a fanned 3D song deck on mobile Home, tactile VinylDeck turntables, and full Parametric Audio Lab EQ across Android and Desktop.
+              </p>
             </div>
           </div>
-          <div class="af-cta">
-            <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7_arm64-v8a.apk" class="btn btn-white btn-lg" id="androidArm64Btn" download>
-              Download APK (arm64-v8a)
-            </a>
-            <span class="mono muted af-file-hint">OpenChord-v1.10.7_arm64-v8a.apk</span>
+          <div class="rail-viewport">
+            <div class="rail" id="screensRail"></div>
           </div>
         </div>
+      </div>
+    </section>
 
-        <!-- All Other Platforms Grid -->
-        <div class="downloads-grid" id="downloadsGrid"></div>
+    <!-- 6. Platforms 2x2 Grid (t-night) -->
+    <section class="block t-night" id="everywhere">
+      <div class="wrap">
+        <div class="head split">
+          <h2>Phone, TV, desktop or Wear OS.</h2>
+          <p>
+            One player, the same word-synced lyrics, source modules, and Audio Lab DSP wherever you listen. Free and GPL-3.0 on every platform.
+          </p>
+        </div>
+        <div class="platforms" id="platformsGrid"></div>
+      </div>
+    </section>
 
-        <div class="all-releases-bar">
-          <span class="muted">Looking for previous builds, checksums (`SHA256SUMS.txt`), or release changelogs?</span>
-          <a href="https://github.com/hehewhy321-afk/openchord/releases" target="_blank" rel="noopener noreferrer" class="btn btn-glass btn-sm">Browse All Releases on GitHub →</a>
+    <!-- 7. Built in the Open Heatmap (t-light) -->
+    <section class="block t-light rule-top" id="activity">
+      <div class="wrap">
+        <div class="head split">
+          <div class="head-stack">
+            <h2>Built in the open.</h2>
+            <p>Every day of commits across OpenChord, OpenDeck, and Desktop over the past year.</p>
+          </div>
+          <div class="cal-top">
+            <div class="cal-count" id="calCount">Open Source</div>
+            <div class="cal-note mono" id="calNote">github.com/hehewhy321-afk/openchord</div>
+          </div>
+        </div>
+        <div class="cal-scroll">
+          <div class="cal-grid" id="calGrid" aria-label="GitHub contribution heatmap"></div>
+        </div>
+        <div class="cal-foot mono">
+          <span>53 weeks</span>
+          <span>Less <i class="sw l0"></i><i class="sw l1"></i><i class="sw l2"></i><i class="sw l3"></i><i class="sw l4"></i> More</span>
         </div>
       </div>
     </section>
 
-    <!-- 10. FAQ Accordion -->
-    <section class="section" id="faq">
-      <div class="container">
-        <div class="ghost-watermark" aria-hidden="true">QUESTIONS</div>
-
-        <div class="section-header">
-          <span class="eyebrow mono">FAQ</span>
-          <h2>Common questions.</h2>
+    <!-- 8. Shipped, with notes (t-light) -->
+    <section class="block t-light rule-top" id="releases">
+      <div class="wrap">
+        <div class="head">
+          <h2>Shipped, with notes.</h2>
+          <p id="relIntro">Published builds straight from GitHub Releases.</p>
         </div>
-
-        <div class="faq-list" id="faqList">
-          <details class="faq-item" open>
-            <summary>
-              <span>Is OpenChord free, ad-free, and safe to install?</span>
-              <span class="faq-icon mono">+</span>
-            </summary>
-            <p>
-              Yes. OpenChord is 100% free and licensed under <strong>GNU GPL-3.0</strong>. All APKs and Windows/Linux packages are built transparently in public GitHub Actions workflows from this repository with zero ads or trackers.
-            </p>
-          </details>
-
-          <details class="faq-item">
-            <summary>
-              <span>Which Android APK should I download?</span>
-              <span class="faq-icon mono">+</span>
-            </summary>
-            <p>
-              Most modern phones and tablets use <code>OpenChord-v1.10.7_arm64-v8a.apk</code> for the smallest download size and native 64-bit DSP speed. If you are unsure or on an older 32-bit phone, pick <code>OpenChord-v1.10.7.apk</code> (Universal) or <code>armeabi-v7a</code>.
-            </p>
-          </details>
-
-          <details class="faq-item">
-            <summary>
-              <span>How do bit-perfect USB DAC playback and lossless FLAC work?</span>
-              <span class="faq-icon mono">+</span>
-            </summary>
-            <p>
-              Enable <strong>USB Exclusive Mode</strong> inside Settings → Playback to stream audio unaltered to USB-C DACs at the track's native sample rate via OpenChord's C++ Oboe audio layer, sourced from local files, NAS shares (WebDAV/SMB), or configured Monochrome / Apple Music modules.
-            </p>
-          </details>
-
-          <details class="faq-item">
-            <summary>
-              <span>Can I install OpenChord on Windows, Linux, Android TV, and Wear OS too?</span>
-              <span class="faq-icon mono">+</span>
-            </summary>
-            <p>
-              Yes — download companion builds directly from the Downloads section above: Android TV Leanback APK, Wear OS APK (also bundled inside Phone Settings), Windows <code>.exe</code> installer or portable <code>.zip</code>, and Linux <code>AppImage</code> or <code>.deb</code>.
-            </p>
-          </details>
-
-          <details class="faq-item">
-            <summary>
-              <span>How do I customize themes with .deckskin.json and Mochy Customise Studio?</span>
-              <span class="faq-icon mono">+</span>
-            </summary>
-            <p>
-              Open <strong>Settings → Appearance → Customise Studio</strong> or tap Appearance right on Now Playing to choose between 16 layouts, 42 colorways, 8 progress bar styles, custom fonts, and <code>.deckskin.json</code> v1 community skins.
-            </p>
-          </details>
+        <div class="releases" id="releasesList"></div>
+        <div class="source-note mono">
+          <a href="https://github.com/hehewhy321-afk/openchord/releases" target="_blank" rel="noopener noreferrer">Browse all releases &amp; SHA256SUMS.txt →</a>
         </div>
       </div>
     </section>
 
-    <!-- 11. Final CTA Banner (BitChord style) -->
-    <section class="section final-cta-section">
-      <div class="container">
-        <div class="final-cta-card">
-          <h2>Ready to hear the difference?</h2>
-          <p class="muted">Download OpenChord v1.10.7 for Android or explore the source code on GitHub.</p>
-          <div class="hero-ctas center-ctas">
-            <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7_arm64-v8a.apk" class="btn btn-white btn-lg" download>Download Android APK</a>
-            <a href="https://github.com/hehewhy321-afk/openchord" target="_blank" rel="noopener noreferrer" class="btn btn-glass btn-lg">View on GitHub</a>
+    <!-- 9. Three Steps Install (t-tint) -->
+    <section class="block t-tint" id="install">
+      <div class="wrap">
+        <div class="head split">
+          <h2>Three steps, about a minute.</h2>
+          <p>No store, no paywall, and no account required. Download the build for your device and press play.</p>
+        </div>
+
+        <ol class="steps">
+          <li class="step">
+            <div class="n">1</div>
+            <h3>Grab the build</h3>
+            <p>Download <code>OpenChord-v1.10.7_arm64-v8a.apk</code> for modern Android phones, or pick Windows <code>.exe</code> / Linux <code>AppImage</code>.</p>
+          </li>
+          <li class="step">
+            <div class="n">2</div>
+            <h3>Install cleanly</h3>
+            <p>On Android, allow installing unknown apps once when prompted. On Linux AppImage, run <code>chmod +x</code> and launch.</p>
+          </li>
+          <li class="step">
+            <div class="n">3</div>
+            <h3>Pick your deck</h3>
+            <p>Press play immediately, or open Appearance to customize 16 decks, 8 progress styles, and Mochy Audio Lab EQ.</p>
+          </li>
+        </ol>
+
+        <div class="ctas install-cta">
+          <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7_arm64-v8a.apk" class="btn btn-ink" download>Download Android APK</a>
+          <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7.apk" class="btn btn-soft" download>Universal APK</a>
+          <a href="https://github.com/hehewhy321-afk/openchord/releases/latest" target="_blank" rel="noopener noreferrer" class="btn btn-soft">All v1.10.7 Assets</a>
+        </div>
+
+        <!-- Dark rounded inset card -->
+        <div class="ios">
+          <div>
+            <h2>Desktop &amp; living room ready.</h2>
+            <p>
+              Take the same Audio Lab presets, synced lyrics, and library across Windows (.exe installer &amp; portable .zip), Linux (AppImage &amp; .deb), Android TV, and Wear OS.
+            </p>
+          </div>
+          <div class="ctas" style="justify-content:flex-end">
+            <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7-windows-x64-setup.exe" class="btn btn-tint" download>Windows Setup .exe</a>
+            <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7-linux-x86_64.AppImage" class="btn btn-soft" download>Linux AppImage</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 10. Sticky FAQ (t-light) -->
+    <section class="block t-light" id="faq">
+      <div class="wrap">
+        <div class="faq-grid">
+          <div class="head">
+            <h2>About OpenChord</h2>
+            <p>A few answers before you press play.</p>
+          </div>
+
+          <div class="faq-list">
+            <details open>
+              <summary><span>Is OpenChord free and ad-free?</span><span class="plus"></span></summary>
+              <p>Yes. OpenChord is 100% free software released under GNU GPL-3.0, with zero ads, paywalls, or telemetry trackers.</p>
+            </details>
+            <details>
+              <summary><span>Which Android APK should I install?</span><span class="plus"></span></summary>
+              <p>Most phones use <code>OpenChord-v1.10.7_arm64-v8a.apk</code> for native 64-bit C++ Oboe audio speed. Pick <code>OpenChord-v1.10.7.apk</code> (Universal) or <code>armeabi-v7a</code> if unsure.</p>
+            </details>
+            <details>
+              <summary><span>How do bit-perfect USB DAC and lossless modules work?</span><span class="plus"></span></summary>
+              <p>Turn on USB Exclusive Mode in Settings → Playback on Android to output directly to USB DACs at native sample rates, sourced from local/NAS FLAC files or configured Monochrome / Apple Music / JioSaavn modules.</p>
+            </details>
+            <details>
+              <summary><span>Can I customize player skins and lyrics styles?</span><span class="plus"></span></summary>
+              <p>Yes. Open Appearance on Now Playing or Customise Studio in Settings to pick from 16 layouts (9 hardware decks + 7 modern styles), 42 colorways, <code>.deckskin.json</code> imports, 8 progress bars, and Floating Lyrics.</p>
+            </details>
+            <details>
+              <summary><span>Does OpenChord run on Windows, Linux, Android TV &amp; Wear OS?</span><span class="plus"></span></summary>
+              <p>Yes — native installers and packages for Windows, Linux, Android TV, and Wear OS are published alongside Android APKs on every release.</p>
+            </details>
+            <details>
+              <summary><span>What projects does OpenChord build upon?</span><span class="plus"></span></summary>
+              <p>OpenChord combines BitChord's audio &amp; platform core, OpenDeck's 9 tactile hardware players, and Mochy-Music's Customise Studio, Audio Lab, and Floating Lyrics under GPL-3.0.</p>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 11. Giant Kinetic Outro (t-night) -->
+    <section class="outro t-night" id="outro">
+      <div class="wrap">
+        <div class="word" id="outroWord" aria-label="OpenChord">OpenChord</div>
+        <div class="outro-row">
+          <p>Free, open source, and yours to keep.</p>
+          <div class="ctas">
+            <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7_arm64-v8a.apk" class="btn btn-tint" download>Download APK</a>
+            <a href="https://github.com/hehewhy321-afk/openchord" target="_blank" rel="noopener noreferrer" class="btn btn-soft">View Source</a>
+            <a href="https://github.com/hehewhy321-afk/openchord/releases" target="_blank" rel="noopener noreferrer" class="btn btn-soft">All Releases</a>
           </div>
         </div>
       </div>
     </section>
   </main>
 
-  <!-- 12. Footer -->
-  <footer class="site-footer">
-    <div class="container footer-inner">
-      <div class="footer-brand">
-        <img src="./assets/logo.png" alt="OpenChord" width="28" height="28" />
-        <div>
-          <strong>OpenChord</strong>
-          <p class="muted">
-            Built upon <a href="https://github.com/kushagrasinghx/BitChord" target="_blank" rel="noopener noreferrer">BitChord</a>, <a href="https://github.com/hehewhy321-afk/opendeck" target="_blank" rel="noopener noreferrer">OpenDeck</a>, and <a href="https://github.com/realidkroo/Mochy-Music" target="_blank" rel="noopener noreferrer">Mochy-Music</a>.
-          </p>
+  <!-- 12. 4-Column Footer (t-night) -->
+  <footer class="t-night">
+    <div class="wrap foot-grid">
+      <div class="about">
+        <div class="brand" style="margin-bottom:12px">
+          <img src="./assets/logo.png" alt="OpenChord" width="28" height="28" />
+          <span>OpenChord</span>
         </div>
+        <p>
+          Open-source Hi-Res music client under GNU GPL-3.0. Built upon BitChord, OpenDeck, and Mochy-Music. Not affiliated with Google LLC, YouTube Music, or Spotify.
+        </p>
       </div>
-
-      <div class="footer-links">
-        <a href="https://github.com/hehewhy321-afk/openchord" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a href="https://github.com/hehewhy321-afk/openchord/releases" target="_blank" rel="noopener noreferrer">Releases</a>
-        <a href="https://github.com/hehewhy321-afk/openchord/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">GPL-3.0 License</a>
-        <a href="https://github.com/hehewhy321-afk/openchord/blob/main/OPENDECK_ATTRIBUTIONS.md" target="_blank" rel="noopener noreferrer">Attributions</a>
+      <div>
+        <h4>Product</h4>
+        <ul>
+          <li><a href="#live">Live Demos</a></li>
+          <li><a href="#colour">Adaptive Colour</a></li>
+          <li><a href="#screens">Screens</a></li>
+          <li><a href="#everywhere">Platforms</a></li>
+        </ul>
       </div>
-    </div>
-    <div class="container footer-bottom mono muted">
-      <span>OpenChord is an independent third-party client and is not affiliated with Google LLC, YouTube Music, or Spotify.</span>
+      <div>
+        <h4>Project</h4>
+        <ul>
+          <li><a href="https://github.com/hehewhy321-afk/openchord" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+          <li><a href="#releases">Releases</a></li>
+          <li><a href="#activity">Activity</a></li>
+          <li><a href="https://github.com/hehewhy321-afk/openchord/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">GPL-3.0 License</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Support</h4>
+        <ul>
+          <li><a href="#install">Quick Install</a></li>
+          <li><a href="#faq">FAQ</a></li>
+          <li><a href="https://github.com/hehewhy321-afk/openchord/issues" target="_blank" rel="noopener noreferrer">Issues</a></li>
+          <li><a href="https://github.com/hehewhy321-afk/openchord/blob/main/OPENDECK_ATTRIBUTIONS.md" target="_blank" rel="noopener noreferrer">Attributions</a></li>
+        </ul>
+      </div>
     </div>
   </footer>
 
