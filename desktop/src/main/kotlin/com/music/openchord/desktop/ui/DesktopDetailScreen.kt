@@ -39,10 +39,13 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -51,8 +54,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -91,6 +97,7 @@ import com.music.bitchord.ui.icons.OpenChordLikeIcon
 import com.music.bitchord.ui.icons.OpenChordLikeOutlined
 import com.music.bitchord.ui.screens.MoodGenrePlaylistsScreen
 import com.music.openchord.desktop.DesktopDetailPage
+import com.music.openchord.desktop.platform.DesktopLocalPlaylist
 
 /**
  * Detail view for Album, Playlist, Mix, Artist, Mood/Genre category, or Library shelf grid.
@@ -118,9 +125,16 @@ fun DesktopDetailScreen(
     onDownloadSong: (Song) -> Unit = {},
     onCancelDownload: (String) -> Unit = {},
     onRemoveDownload: (String) -> Unit = {},
+    onRenameLocalPlaylist: (String, String) -> Unit = { _, _ -> },
+    onDeleteLocalPlaylist: (String) -> Unit = {},
+    onRemoveFromLocalPlaylist: (String, Song) -> Unit = { _, _ -> },
+    onTextInputFocusChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val minimalMode = LocalMinimalPlayerMode.current
+    val isLocalPlaylist = DesktopLocalPlaylist.isLocalBrowseId(page.browseId)
+    var renameDialogOpen by remember(page.browseId) { mutableStateOf(false) }
+    var deleteDialogOpen by remember(page.browseId) { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxSize()) {
         if (!minimalMode) {
             DetailTopBar(
@@ -189,12 +203,92 @@ fun DesktopDetailScreen(
                     onDownloadSong = onDownloadSong,
                     onCancelDownload = onCancelDownload,
                     onRemoveDownload = onRemoveDownload,
+                    isLocalPlaylist = isLocalPlaylist,
+                    onOpenRename = { renameDialogOpen = true },
+                    onOpenDelete = { deleteDialogOpen = true },
+                    onRemoveFromLocalPlaylist = { song -> onRemoveFromLocalPlaylist(page.browseId, song) },
                     onLoadMore = onLoadMore,
                     onShelfItemClick = onShelfItemClick,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
             }
         }
+    }
+
+    if (renameDialogOpen) {
+        var draftTitle by remember(page.title) { mutableStateOf(page.title) }
+        AlertDialog(
+            onDismissRequest = {
+                onTextInputFocusChanged(false)
+                renameDialogOpen = false
+            },
+            title = { Text("Rename Playlist") },
+            text = {
+                OutlinedTextField(
+                    value = draftTitle,
+                    onValueChange = { draftTitle = it },
+                    singleLine = true,
+                    label = { Text("Playlist name") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = draftTitle.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onRenameLocalPlaylist(page.browseId, trimmed)
+                        }
+                        onTextInputFocusChanged(false)
+                        renameDialogOpen = false
+                    },
+                    enabled = draftTitle.trim().isNotEmpty(),
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        onTextInputFocusChanged(false)
+                        renameDialogOpen = false
+                    },
+                ) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    if (deleteDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { deleteDialogOpen = false },
+            title = { Text("Delete Local Playlist?") },
+            text = {
+                Text("\"${page.title}\" will be removed from your local playlists on this device.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        deleteDialogOpen = false
+                        onDeleteLocalPlaylist(page.browseId)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteDialogOpen = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 }
 
@@ -257,6 +351,10 @@ private fun DetailSongsBody(
     onDownloadSong: (Song) -> Unit,
     onCancelDownload: (String) -> Unit,
     onRemoveDownload: (String) -> Unit,
+    isLocalPlaylist: Boolean = false,
+    onOpenRename: () -> Unit = {},
+    onOpenDelete: () -> Unit = {},
+    onRemoveFromLocalPlaylist: (Song) -> Unit = {},
     onLoadMore: () -> Unit,
     onShelfItemClick: (ShelfItem, HomeShelf?) -> Unit,
     modifier: Modifier = Modifier,
@@ -273,10 +371,13 @@ private fun DetailSongsBody(
                 page = page,
                 songs = loadedSongs,
                 downloadedIds = downloadedIds,
+                isLocalPlaylist = isLocalPlaylist,
                 onPlayAll = { onPlayAll(loadedSongs) },
                 onShuffleAll = { onShuffleAll(loadedSongs) },
                 onAddAllToQueue = { onAddAllToQueue(loadedSongs) },
                 onDownloadAll = { onDownloadAll(loadedSongs) },
+                onOpenRename = onOpenRename,
+                onOpenDelete = onOpenDelete,
             )
             Spacer(Modifier.height(20.dp))
         }
@@ -306,6 +407,17 @@ private fun DetailSongsBody(
             }
 
             is UiState.Success -> {
+                if (state.data.isEmpty()) {
+                    item(key = "empty") {
+                        MessageState(
+                            message = if (isLocalPlaylist) {
+                                "No tracks in this playlist yet."
+                            } else {
+                                "No tracks here"
+                            },
+                        )
+                    }
+                }
                 itemsIndexed(
                     items = state.data,
                     key = { index, song -> "${index}:${song.videoId}" },
@@ -330,6 +442,8 @@ private fun DetailSongsBody(
                         onDownload = { onDownloadSong(song) },
                         onCancelDownload = { onCancelDownload(song.videoId) },
                         onRemoveDownload = { onRemoveDownload(song.videoId) },
+                        canRemoveFromPlaylist = isLocalPlaylist,
+                        onRemoveFromPlaylist = { onRemoveFromLocalPlaylist(song) },
                     )
                     if (index < state.data.lastIndex) {
                         HorizontalDivider(
@@ -403,10 +517,13 @@ private fun DetailHeader(
     page: DesktopDetailPage,
     songs: List<Song>,
     downloadedIds: Set<String>,
+    isLocalPlaylist: Boolean = false,
     onPlayAll: () -> Unit,
     onShuffleAll: () -> Unit,
     onAddAllToQueue: () -> Unit,
     onDownloadAll: () -> Unit,
+    onOpenRename: () -> Unit = {},
+    onOpenDelete: () -> Unit = {},
 ) {
     val playlistStyle = LocalPlaylistStyle.current
     val artShape = if (page.type == BrowseType.ARTIST) CircleShape else coverCornerShape(14.dp)
@@ -416,51 +533,73 @@ private fun DetailHeader(
     val allDownloaded = downloadableSongs.isNotEmpty() && downloadableSongs.all { it.videoId in downloadedIds }
 
     val actionsBlock: @Composable () -> Unit = {
-        if (songs.isNotEmpty()) {
+        if (songs.isNotEmpty() || isLocalPlaylist) {
             FlowRow(
                 modifier = Modifier.padding(top = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Button(onClick = onPlayAll) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Play All")
-                }
-                OutlinedButton(onClick = onShuffleAll) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shuffle,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Shuffle")
-                }
-                OutlinedButton(onClick = onAddAllToQueue) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Add to Queue")
-                }
-                if (downloadableSongs.isNotEmpty()) {
-                    OutlinedButton(
-                        onClick = onDownloadAll,
-                        enabled = !allDownloaded,
-                    ) {
+                if (songs.isNotEmpty()) {
+                    Button(onClick = onPlayAll) {
                         Icon(
-                            imageVector = if (allDownloaded) Icons.Rounded.DownloadDone else BitChordIcons.Download,
+                            imageVector = Icons.Rounded.PlayArrow,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text(if (allDownloaded) "Downloaded" else "Download All")
+                        Text("Play All")
+                    }
+                    OutlinedButton(onClick = onShuffleAll) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shuffle,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Shuffle")
+                    }
+                    OutlinedButton(onClick = onAddAllToQueue) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add to Queue")
+                    }
+                    if (downloadableSongs.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = onDownloadAll,
+                            enabled = !allDownloaded,
+                        ) {
+                            Icon(
+                                imageVector = if (allDownloaded) Icons.Rounded.DownloadDone else BitChordIcons.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (allDownloaded) "Downloaded" else "Download All")
+                        }
+                    }
+                }
+                if (isLocalPlaylist) {
+                    OutlinedButton(onClick = onOpenRename) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Rename")
+                    }
+                    OutlinedButton(onClick = onOpenDelete) {
+                        Icon(
+                            imageVector = Icons.Rounded.Delete,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Delete")
                     }
                 }
             }
@@ -649,6 +788,8 @@ private fun DetailTrackRow(
     onDownload: () -> Unit,
     onCancelDownload: () -> Unit,
     onRemoveDownload: () -> Unit,
+    canRemoveFromPlaylist: Boolean = false,
+    onRemoveFromPlaylist: () -> Unit = {},
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val rowArtShape = coverCornerShape(6.dp)
@@ -856,6 +997,21 @@ private fun DetailTrackRow(
                         onToggleLike()
                     },
                 )
+                if (canRemoveFromPlaylist) {
+                    DropdownMenuItem(
+                        text = { Text("Remove from playlist") },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Rounded.Delete,
+                                contentDescription = null,
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onRemoveFromPlaylist()
+                        },
+                    )
+                }
             }
         }
     }

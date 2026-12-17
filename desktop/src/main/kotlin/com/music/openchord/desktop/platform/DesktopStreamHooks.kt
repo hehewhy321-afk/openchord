@@ -2,6 +2,7 @@ package com.music.openchord.desktop.platform
 
 import com.music.bitchord.data.MonotonicClock
 import com.music.bitchord.data.TrackLog
+import com.music.bitchord.data.YouTubeAddressFamily
 import com.music.bitchord.data.innertube.InnerTubeXResolver
 import com.music.bitchord.data.innertube.Innertube
 import com.music.bitchord.data.innertube.StreamResolver
@@ -9,8 +10,11 @@ import com.music.bitchord.data.innertube.potoken.PoTokenGenerator
 import com.music.openchord.desktop.DesktopAppInfo
 import com.music.openchord.desktop.auth.DesktopPoTokenMinter
 import com.music.openchord.desktop.auth.JavaFxRuntime
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.MessageDigest
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -79,14 +83,77 @@ class FileBackedInnerTubeConfigStore(private val file: Path) : InnerTubeXResolve
 }
 
 /**
+ * Lightweight cached network identity for [YouTubeAddressFamily.networkKey] on desktop.
+ * Distinguishes active interfaces/subnets without enumerating NICs on every DNS lookup.
+ */
+internal object DesktopNetworkKey {
+    private const val CACHE_TTL_MS = 15_000L
+
+    @Volatile
+    private var cachedKey: String = YouTubeAddressFamily.UNKNOWN_NETWORK
+
+    @Volatile
+    private var cachedAtMs: Long = Long.MIN_VALUE
+
+    fun current(): String {
+        val now = MonotonicClock.nowMs()
+        val existing = cachedKey
+        if (cachedAtMs != Long.MIN_VALUE && now - cachedAtMs < CACHE_TTL_MS) {
+            return existing
+        }
+        val computed = computeKey()
+        cachedKey = computed
+        cachedAtMs = now
+        return computed
+    }
+
+    internal fun resetForTest() {
+        cachedKey = YouTubeAddressFamily.UNKNOWN_NETWORK
+        cachedAtMs = Long.MIN_VALUE
+    }
+
+    private fun computeKey(): String {
+        val signature = runCatching {
+            val entries = NetworkInterface.getNetworkInterfaces()
+                ?.asSequence()
+                ?.filter { nic -> nic.isUp && !nic.isLoopback && !nic.isVirtual }
+                ?.mapNotNull { nic ->
+                    val addrs = nic.interfaceAddresses
+                        .mapNotNull { ia ->
+                            val addr = ia.address
+                            if (addr.isLoopbackAddress || addr.isLinkLocalAddress) return@mapNotNull null
+                            val family = if (addr is Inet4Address) "4" else "6"
+                            "$family/${ia.networkPrefixLength}"
+                        }
+                        .distinct()
+                        .sorted()
+                    if (addrs.isEmpty()) null else "${nic.name}:${addrs.joinToString(",")}"
+                }
+                ?.sorted()
+                ?.toList()
+                .orEmpty()
+            if (entries.isEmpty()) return@runCatching null
+            entries.joinToString("|")
+        }.getOrNull() ?: return YouTubeAddressFamily.UNKNOWN_NETWORK
+
+        return runCatching {
+            MessageDigest.getInstance("SHA-256")
+                .digest(signature.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+                .take(16)
+        }.getOrDefault(YouTubeAddressFamily.UNKNOWN_NETWORK)
+    }
+}
+
+/**
  * Installs desktop platform hooks required by `:shared` stream resolution, logging, and InnerTubeX.
  */
 object DesktopStreamHooks {
     private val originNanos = System.nanoTime()
 
     /**
-     * Wires [MonotonicClock], [TrackLog], [StreamResolver], [Innertube], and initializes
-     * [InnerTubeXResolver] with a JavaFX WebView [PoTokenGenerator].
+     * Wires [MonotonicClock], [TrackLog], [YouTubeAddressFamily], [StreamResolver], [Innertube],
+     * and initializes [InnerTubeXResolver] with a JavaFX WebView [PoTokenGenerator].
      */
     fun install(
         dirs: DesktopPaths.Directories,
@@ -95,6 +162,20 @@ object DesktopStreamHooks {
     ) {
         dirs.ensureCreated()
         MonotonicClock.nowMs = { (System.nanoTime() - originNanos) / 1_000_000L }
+
+        val ipv4File = dirs.dataDir.resolve("youtube_ipv4_networks.txt")
+        YouTubeAddressFamily.install(
+            object : YouTubeAddressFamily.Store {
+                override fun read(): String? =
+                    if (Files.isRegularFile(ipv4File)) runCatching { Files.readString(ipv4File) }.getOrNull()
+                    else null
+
+                override fun write(value: String) {
+                    writeTextAtomically(ipv4File, value)
+                }
+            },
+        )
+        YouTubeAddressFamily.networkKey = DesktopNetworkKey::current
 
         TrackLog.echo = if (debugLogging) {
             { level, tag, message, error ->

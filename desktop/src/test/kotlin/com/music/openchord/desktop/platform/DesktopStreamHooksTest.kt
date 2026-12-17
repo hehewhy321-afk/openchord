@@ -2,6 +2,7 @@ package com.music.openchord.desktop.platform
 
 import com.music.bitchord.data.MonotonicClock
 import com.music.bitchord.data.TrackLog
+import com.music.bitchord.data.YouTubeAddressFamily
 import com.music.bitchord.data.innertube.Innertube
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.settings.AudioQuality
@@ -84,7 +85,18 @@ class DesktopStreamHooksTest {
             val headers = TrackLog.headerLines()
             assertTrue(headers.any { it.contains("OpenChord") })
             assertTrue(Files.isDirectory(dirs.dataDir.resolve("innertubex_players")))
+
+            YouTubeAddressFamily.networkKey = { "desktop-net-1" }
+            val trial = YouTubeAddressFamily.beginTrial()
+            assertTrue(trial == "desktop-net-1")
+            YouTubeAddressFamily.endTrial(trial!!, played = true)
+            assertTrue(YouTubeAddressFamily.ipv4Only())
+            val ipv4File = dirs.dataDir.resolve("youtube_ipv4_networks.txt")
+            assertTrue(Files.isRegularFile(ipv4File))
+            assertTrue(Files.readString(ipv4File).contains("desktop-net-1"))
         } finally {
+            DesktopNetworkKey.resetForTest()
+            YouTubeAddressFamily.networkKey = { YouTubeAddressFamily.UNKNOWN_NETWORK }
             tempDir.toFile().deleteRecursively()
         }
     }

@@ -5,6 +5,8 @@ import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.playlist.ImportedTrack
+import com.music.bitchord.data.playlist.PlaylistFileImporter
 import com.music.bitchord.data.sources.TrackMatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -232,81 +234,72 @@ object SpotifyImporter {
     }
 
     /**
-     * Resolves a list of Spotify tracks to full Song objects using Innertube search.
+     * Resolves a list of Spotify tracks to full Song objects using Innertube search
+     * and multi-pass cleaned matching.
      * Optionally filters or prioritizes matches by specified [language].
      * Reports real-time progress via [onProgress].
      */
     suspend fun resolveToSongs(
         tracks: List<SpotifyImportTrack>,
         language: String? = null,
+        onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
+    ): Pair<List<Song>, List<SpotifyImportTrack>> = resolveBatch(tracks, language, onProgress) { imported, cleanLang ->
+        PlaylistFileImporter.resolveSingleTrack(imported, cleanLang)
+    }
+
+    /**
+     * Deeper multi-query fallback for user-triggered auto-find on any missed tracks.
+     */
+    suspend fun autoFindMissingTracks(
+        tracks: List<SpotifyImportTrack>,
+        language: String? = null,
+        onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
+    ): Pair<List<Song>, List<SpotifyImportTrack>> = resolveBatch(tracks, language, onProgress) { imported, cleanLang ->
+        PlaylistFileImporter.autoFindSingleTrack(imported, cleanLang)
+    }
+
+    /**
+     * Returns ranked unique YouTube Music candidates for a missing Spotify track
+     * so the user can pick and add a match manually.
+     */
+    suspend fun searchCandidates(
+        track: SpotifyImportTrack,
+        customQuery: String? = null,
+        language: String? = null,
+        limit: Int = 8,
+    ): List<Song> = PlaylistFileImporter.searchCandidates(
+        track = ImportedTrack(title = track.title, artist = track.artist),
+        customQuery = customQuery,
+        language = language,
+        limit = limit,
+    )
+
+    private suspend fun resolveBatch(
+        tracks: List<SpotifyImportTrack>,
+        language: String?,
         onProgress: (completed: Int, total: Int) -> Unit,
+        resolver: suspend (ImportedTrack, String?) -> Song?,
     ): Pair<List<Song>, List<SpotifyImportTrack>> = coroutineScope {
+        if (tracks.isEmpty()) return@coroutineScope Pair(emptyList(), emptyList())
         val total = tracks.size
         val completedCount = AtomicInteger(0)
-        val semaphore = Semaphore(4) // Bounded concurrency for search queries
-
-        val cleanLang = language?.trim()?.takeIf {
-            !it.equals("No Preference", ignoreCase = true) &&
-            !it.equals("Multilingual", ignoreCase = true) &&
-            it.isNotBlank()
-        }
-
-        val knownLanguages = listOf(
-            "Tamil", "Telugu", "Kannada", "Malayalam", "Hindi",
-            "English", "Punjabi", "Marathi", "Bengali", "Bhojpuri", "Gujarati"
-        )
+        val semaphore = Semaphore(4)
+        val cleanLang = PlaylistFileImporter.cleanLanguage(language)
 
         val deferredResults = tracks.map { track ->
             async(Dispatchers.IO) {
                 semaphore.withPermit {
-                    val query = if (cleanLang != null) {
-                        "${track.title} ${track.artist} $cleanLang".trim()
-                    } else {
-                        "${track.title} ${track.artist}".trim()
-                    }
-
-                    val searchResult = YtMusicRepository.search(query, SearchFilter.SONGS).getOrNull()
-                    val candidates = searchResult?.filterIsInstance<SearchResult.Track>()?.map { it.song }.orEmpty()
-
-                    val target = TrackMatcher.Target(
-                        title = track.title,
-                        artist = track.artist,
+                    val matched = resolver(
+                        ImportedTrack(title = track.title, artist = track.artist),
+                        cleanLang,
                     )
-                    val bestMatch = TrackMatcher.best(candidates, target) ?: candidates.firstOrNull()
-
-                    val matchedSong = if (cleanLang != null && candidates.isNotEmpty()) {
-                        val conflictingLangs = knownLanguages.filter { !it.equals(cleanLang, ignoreCase = true) }
-                        val nonConflictingCandidates = candidates.filter { candidate ->
-                            val meta = "${candidate.title} ${candidate.artist} ${candidate.albumName.orEmpty()}".lowercase()
-                            !conflictingLangs.any {
-                                meta.contains("(${it.lowercase()})") ||
-                                meta.contains("${it.lowercase()} version") ||
-                                meta.contains("${it.lowercase()} song")
-                            }
-                        }
-                        TrackMatcher.best(nonConflictingCandidates, target)
-                            ?: nonConflictingCandidates.firstOrNull()
-                            ?: bestMatch
-                    } else {
-                        bestMatch
-                    }
-
-                    val done = completedCount.incrementAndGet()
-                    onProgress(done, total)
-
-                    if (matchedSong != null) {
-                        Pair(matchedSong, null)
-                    } else {
-                        Pair(null, track)
-                    }
+                    onProgress(completedCount.incrementAndGet(), total)
+                    if (matched != null) Pair(matched, null) else Pair(null, track)
                 }
             }
         }
 
         val results = deferredResults.awaitAll()
-        val songs = results.mapNotNull { it.first }
-        val unmatched = results.mapNotNull { it.second }
-
-        Pair(songs, unmatched)
+        Pair(results.mapNotNull { it.first }, results.mapNotNull { it.second })
     }
 }

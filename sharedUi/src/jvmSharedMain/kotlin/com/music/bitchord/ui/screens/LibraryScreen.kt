@@ -87,6 +87,7 @@ fun LibraryScreen(
     onShelfItemLongPress: (ShelfItem) -> Unit,
     onNewPlaylist: () -> Unit,
     onImportSpotifyPlaylist: (() -> Unit)? = null,
+    onImportPlaylistFile: (() -> Unit)? = null,
     /**
      * A shelf's "Show all" — every shelf's row here stops at five cards (see
      * [LibraryGridShelf]), so this is the only way to reach whatever didn't
@@ -159,14 +160,19 @@ fun LibraryScreen(
             }
             if (!signedIn) {
                 item(key = "shelf:$PLAYLISTS") {
-                    val emptyPlaylists = HomeShelf(PLAYLISTS, emptyList())
+                    val playlistsShelf = (state as? UiState.Success)?.data?.shelves
+                        ?.firstOrNull { it.title == PLAYLISTS }
+                        ?.pinnedFirst(pinnedPlaylists)
+                        ?: HomeShelf(PLAYLISTS, emptyList())
                     PlaylistShelf(
-                        shelf = emptyPlaylists,
+                        shelf = playlistsShelf,
                         onItemClick = onShelfItemClick,
                         onItemLongPress = onShelfItemLongPress,
                         onNewPlaylist = onNewPlaylist,
                         onImportSpotifyPlaylist = onImportSpotifyPlaylist,
-                        onShowAll = { onShowAll(emptyPlaylists) },
+                        onImportPlaylistFile = onImportPlaylistFile,
+                        onShowAll = { onShowAll(playlistsShelf) },
+                        pinnedPlaylists = pinnedPlaylists,
                     )
                 }
                 item {
@@ -198,6 +204,7 @@ fun LibraryScreen(
                                 onItemLongPress = onShelfItemLongPress,
                                 onNewPlaylist = onNewPlaylist,
                                 onImportSpotifyPlaylist = onImportSpotifyPlaylist,
+                                onImportPlaylistFile = onImportPlaylistFile,
                                 onShowAll = { onShowAll(emptyPlaylists) },
                             )
                         }
@@ -212,6 +219,7 @@ fun LibraryScreen(
                                     onItemLongPress = onShelfItemLongPress,
                                     onNewPlaylist = onNewPlaylist,
                                     onImportSpotifyPlaylist = onImportSpotifyPlaylist,
+                                    onImportPlaylistFile = onImportPlaylistFile,
                                     onShowAll = { onShowAll(pinnedFirst) },
                                     pinnedPlaylists = pinnedPlaylists,
                                 )
@@ -311,6 +319,7 @@ private fun PlaylistShelf(
     onItemLongPress: (ShelfItem) -> Unit,
     onNewPlaylist: () -> Unit,
     onImportSpotifyPlaylist: (() -> Unit)? = null,
+    onImportPlaylistFile: (() -> Unit)? = null,
     onShowAll: () -> Unit,
     pinnedPlaylists: List<String> = emptyList(),
 ) {
@@ -322,6 +331,14 @@ private fun PlaylistShelf(
                 subtitle = stringResource(Res.string.saved_to_youtube_music),
                 onClick = onNewPlaylist,
             )
+            if (onImportPlaylistFile != null) {
+                NewShelfCard(
+                    icon = BitChordIcons.Download,
+                    label = stringResource(Res.string.import_playlist_file),
+                    subtitle = stringResource(Res.string.import_playlist_file_subtitle),
+                    onClick = onImportPlaylistFile,
+                )
+            }
             if (onImportSpotifyPlaylist != null) {
                 NewShelfCard(
                     icon = BitChordIcons.Download,

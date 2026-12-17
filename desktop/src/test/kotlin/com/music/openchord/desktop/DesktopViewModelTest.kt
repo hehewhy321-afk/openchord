@@ -8,6 +8,7 @@ import com.music.bitchord.data.model.LibraryPage
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.MoodGenre
 import com.music.bitchord.data.model.MoodGenreSection
+import com.music.bitchord.data.model.PlaylistPrivacy
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.ShelfItem
@@ -21,6 +22,8 @@ import com.music.openchord.desktop.audio.MpvIpcSession
 import com.music.openchord.desktop.auth.DesktopAccountSession
 import com.music.openchord.desktop.auth.DesktopAuthStore
 import com.music.openchord.desktop.platform.DesktopLikesStore
+import com.music.openchord.desktop.platform.DesktopLocalPlaylist
+import com.music.openchord.desktop.platform.DesktopLocalPlaylistStore
 import com.music.openchord.desktop.platform.DesktopSettingsStore
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
@@ -513,6 +516,114 @@ class DesktopViewModelTest {
             engine.shutdown()
         }
     }
+
+    @Test(timeout = 15_000L)
+    fun `local playlists merge into signed-out and signed-in Library and support open append rename remove delete`(): Unit =
+        runBlocking {
+            val fakeSession = FakeMpvIpcSession()
+            val engine = MpvAudioEngine(sessionFactory = { fakeSession })
+            val tempDir = Files.createTempDirectory("openchord-vm-local-pl-test")
+            val authStore = DesktopAuthStore(tempDir.resolve("auth.json"))
+            val localStore = DesktopLocalPlaylistStore(tempDir.resolve("local_playlists.json"))
+            val track1 = Song(videoId = "s1", title = "Track One", artist = "Artist 1", thumbnailUrl = "https://img/1.jpg")
+            val track2 = Song(videoId = "s2", title = "Track Two", artist = "Artist 2", thumbnailUrl = null)
+            val track3 = Song(videoId = "s3", title = "Track Three", artist = "Artist 3", thumbnailUrl = null)
+
+            val vm = DesktopViewModel(
+                settings = settings,
+                engine = engine,
+                authStore = authStore,
+                localPlaylistStore = localStore,
+                fetchHome = { Result.success(HomeFeed(emptyList(), continuation = null)) },
+                fetchLibrary = {
+                    Result.success(
+                        LibraryPage(
+                            likedSongs = emptyList(),
+                            librarySongs = emptyList(),
+                            shelves = listOf(
+                                HomeShelf(
+                                    title = YtMusicRepository.PLAYLISTS_SHELF,
+                                    items = listOf(
+                                        ShelfItem("Remote PL", "3 songs", null, null, "VL_remote"),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    )
+                },
+                fetchLibraryPlaylists = {
+                    Result.success(listOf(ShelfItem("Remote PL", "3 songs", null, null, "VL_remote")))
+                },
+                autoLoadHome = false,
+            )
+            try {
+                // Signed-out import saves locally and exposes Playlists shelf in Library
+                val created = vm.createImportedPlaylist("My Local Mix", PlaylistPrivacy.PRIVATE, listOf(track1)).getOrThrow()
+                assertTrue(created.isLocal)
+                assertTrue(DesktopLocalPlaylist.isLocalBrowseId(created.playlistId))
+
+                val signedOutState = vm.libraryState.value as UiState.Success
+                val signedOutPlaylistsShelf = signedOutState.data.shelves.first { it.title == YtMusicRepository.PLAYLISTS_SHELF }
+                assertEquals(listOf("My Local Mix"), signedOutPlaylistsShelf.items.map { it.title })
+
+                // Append recovered track deduped
+                val added = vm.appendSongsToImportedPlaylist(created.playlistId, listOf(track1, track2)).getOrThrow()
+                assertEquals(1, added)
+                assertEquals(2, localStore.getPlaylist(created.playlistId)!!.songs.size)
+
+                // Open detail view, rename, remove track
+                vm.openBrowse(browseId = created.playlistId, title = created.title)
+                val opened = vm.detailStack.value.last()
+                assertEquals(listOf("s1", "s2"), (opened.songs as UiState.Success).data.map { it.videoId })
+
+                vm.renameLocalPlaylist(created.playlistId, "Renamed Local Mix")
+                assertEquals("Renamed Local Mix", vm.detailStack.value.last().title)
+
+                vm.removeSongFromLocalPlaylist(created.playlistId, track1)
+                assertEquals(listOf("s2"), (vm.detailStack.value.last().songs as UiState.Success).data.map { it.videoId })
+
+                // Sign in: local playlist merges into Playlists shelf ahead of remote playlists
+                vm.completeSignIn("SID=abc; SAPISID=xyz")
+                withTimeout(5_000) {
+                    vm.libraryState.first { state ->
+                        state is UiState.Success &&
+                            state.data.shelves.any { shelf ->
+                                shelf.title == YtMusicRepository.PLAYLISTS_SHELF &&
+                                    shelf.items.any { it.browseId == "VL_remote" }
+                            }
+                    }
+                }
+                val mergedItems = (vm.libraryState.value as UiState.Success)
+                    .data.shelves.first { it.title == YtMusicRepository.PLAYLISTS_SHELF }.items
+                assertEquals(listOf("Renamed Local Mix", "Remote PL"), mergedItems.map { it.title })
+
+                // Signed-in import with remote failure falls back to local store
+                val fallbackVm = DesktopViewModel(
+                    settings = settings,
+                    engine = engine,
+                    authStore = authStore,
+                    localPlaylistStore = localStore,
+                    createRemotePlaylist = { _, _, _ -> Result.failure(IllegalStateException("network down")) },
+                    autoLoadHome = false,
+                )
+                try {
+                    val fallbackCreated = fallbackVm.createImportedPlaylist("Fallback Mix", PlaylistPrivacy.PRIVATE, listOf(track3)).getOrThrow()
+                    assertTrue(fallbackCreated.isLocal)
+                    assertEquals(2, localStore.playlists.value.size)
+                } finally {
+                    fallbackVm.close()
+                }
+
+                // Delete local playlist pops detail page and updates Library
+                vm.deleteLocalPlaylist(created.playlistId)
+                assertTrue(vm.detailStack.value.none { it.browseId == created.playlistId })
+                assertNull(localStore.getPlaylist(created.playlistId))
+            } finally {
+                vm.close()
+                engine.shutdown()
+                tempDir.toFile().deleteRecursively()
+            }
+        }
 
     private class FakeMpvIpcSession : MpvIpcSession {
         private val _events = MutableSharedFlow<MpvEvent>(

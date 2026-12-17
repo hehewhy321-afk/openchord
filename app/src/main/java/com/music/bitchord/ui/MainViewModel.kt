@@ -1238,6 +1238,125 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    data class ImportedPlaylistResult(
+        val browseId: String,
+        val title: String,
+        val savedLocally: Boolean,
+    )
+
+    /**
+     * Creates a playlist from imported [songs] on YouTube Music when signed in,
+     * falling back to [LocalPlaylistStore] on failure or when signed out, and
+     * returns the created playlist's browse ID.
+     */
+    suspend fun createImportedPlaylist(
+        title: String,
+        privacy: PlaylistPrivacy,
+        songs: List<Song>,
+    ): ImportedPlaylistResult {
+        val name = title.trim().ifBlank { text(R.string.new_playlist) }
+        val uniqueSongs = songs.distinctBy { it.videoId }
+        val videoIds = uniqueSongs.map { it.videoId }
+        if (authStore.isSignedIn) {
+            val initialBatch = videoIds.take(50)
+            val playlistId = YtMusicRepository.createPlaylist(
+                title = name,
+                privacy = privacy,
+                videoIds = initialBatch,
+            ).getOrNull()
+            if (playlistId != null) {
+                if (videoIds.size > 50) {
+                    videoIds.drop(50).chunked(50).forEach { chunk ->
+                        YtMusicRepository.addToPlaylist(playlistId, chunk)
+                    }
+                }
+                val subtitle = getApplication<Application>().resources.getQuantityString(
+                    R.plurals.song_count_plural, uniqueSongs.size, uniqueSongs.size,
+                )
+                publishCreatedPlaylist(
+                    playlistId = playlistId,
+                    title = name,
+                    subtitle = subtitle,
+                    thumbnailUrl = uniqueSongs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
+                )
+                return ImportedPlaylistResult(
+                    browseId = "VL$playlistId",
+                    title = name,
+                    savedLocally = false,
+                )
+            }
+        }
+        val local = com.music.bitchord.data.spotify.LocalPlaylistStore.savePlaylist(name, uniqueSongs)
+        return ImportedPlaylistResult(
+            browseId = local.browseId,
+            title = local.title,
+            savedLocally = true,
+        )
+    }
+
+    /**
+     * Appends newly matched or manually picked [songs] to an imported playlist
+     * identified by [playlistId] (either a `VL...` YouTube Music playlist or a
+     * `local:playlist:...` local store entry).
+     */
+    suspend fun appendSongsToImportedPlaylist(
+        playlistId: String,
+        songs: List<Song>,
+    ): Result<Int> {
+        if (songs.isEmpty()) return Result.success(0)
+        val localBefore = com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(playlistId)
+        if (localBefore != null || playlistId.startsWith("local:playlist:")) {
+            val beforeCount = localBefore?.songs?.size ?: 0
+            val updated = com.music.bitchord.data.spotify.LocalPlaylistStore.appendSongs(playlistId, songs)
+                ?: return Result.failure(IllegalStateException("Local playlist not found"))
+            val addedCount = (updated.songs.size - beforeCount).coerceAtLeast(0)
+            reloadLocalDetail(updated.browseId)
+            return Result.success(addedCount)
+        }
+        val cleanId = playlistId.removePrefix("VL")
+        val browseId = "VL$cleanId"
+        val uniqueSongs = songs.distinctBy { it.videoId }
+        val openSongs = (_detailStack.value.firstOrNull { it.browseId == browseId }
+            ?.songs as? UiState.Success)?.data
+        val known = openSongs ?: YtMusicRepository.allSongs(browseId).getOrNull()
+        val knownIds = known?.mapTo(HashSet()) { it.videoId }.orEmpty()
+        val toAdd = uniqueSongs.filterNot { it.videoId in knownIds }
+        if (toAdd.isEmpty()) return Result.success(0)
+
+        var addedCount = 0
+        var lastError: Throwable? = null
+        toAdd.chunked(50).forEach { chunk ->
+            YtMusicRepository.addToPlaylist(cleanId, chunk.map { it.videoId }).fold(
+                onSuccess = { returned ->
+                    libraryStale = true
+                    addedCount += chunk.size
+                    chunk.forEach { song ->
+                        appendToOpenPlaylist(browseId, song, returned[song.videoId])
+                    }
+                },
+                onFailure = { error ->
+                    lastError = error
+                },
+            )
+        }
+        if (addedCount > 0) {
+            val totalSongs = (known?.size ?: 0) + addedCount
+            val subtitle = getApplication<Application>().resources.getQuantityString(
+                R.plurals.song_count_plural, totalSongs, totalSongs,
+            )
+            _playlists.value = _playlists.value.map {
+                if (it.playlistId == cleanId) it.copy(subtitle = subtitle) else it
+            }
+            editPlaylistShelf { items ->
+                items.map {
+                    if (it.browseId == browseId) it.copy(subtitle = subtitle) else it
+                }
+            }
+            return Result.success(addedCount)
+        }
+        return Result.failure(lastError ?: IllegalStateException("Failed to add songs"))
+    }
+
     fun createPlaylistWithVideoIds(
         title: String,
         privacy: PlaylistPrivacy,
@@ -3208,7 +3327,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val state = localPageState(browseId) ?: return@launch
             _detailStack.value = _detailStack.value.map {
                 if (it.browseId == browseId) {
-                    it.copy(songs = state)
+                    val localPlaylist = com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(browseId)
+                    if (localPlaylist != null) {
+                        it.copy(
+                            songs = state,
+                            subtitle = getApplication<Application>().getString(
+                                R.string.local_playlist_subtitle,
+                                localPlaylist.songs.size,
+                            ),
+                            thumbnailUrl = it.thumbnailUrl
+                                ?: localPlaylist.songs.firstOrNull { s -> !s.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
+                        )
+                    } else {
+                        it.copy(songs = state)
+                    }
                 } else it
             }
         }

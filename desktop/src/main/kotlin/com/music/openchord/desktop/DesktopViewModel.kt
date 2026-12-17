@@ -24,6 +24,7 @@ import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.MoodGenre
 import com.music.bitchord.data.model.MoodGenreSection
 import com.music.bitchord.data.model.PlaybackSourceType
+import com.music.bitchord.data.model.PlaylistPrivacy
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchHistoryEntity
 import com.music.bitchord.data.model.SearchResult
@@ -63,6 +64,8 @@ import com.music.openchord.desktop.platform.DesktopDownloadsManager
 import com.music.openchord.desktop.platform.DesktopLikesStore
 import com.music.openchord.desktop.platform.DesktopListenTogetherClient
 import com.music.openchord.desktop.platform.DesktopListeningStats
+import com.music.openchord.desktop.platform.DesktopLocalPlaylist
+import com.music.openchord.desktop.platform.DesktopLocalPlaylistStore
 import com.music.openchord.desktop.platform.DesktopPaths
 import com.music.openchord.desktop.platform.DesktopReplaySnapshot
 import com.music.openchord.desktop.platform.DesktopSettingsStore
@@ -141,6 +144,14 @@ data class DesktopDetailPage(
 data class ResolvedStream(
     val url: String,
     val headers: Map<String, String> = emptyMap(),
+)
+
+/** Result of creating or importing a playlist on desktop (YouTube Music or local store). */
+data class ImportedPlaylistResult(
+    val playlistId: String,
+    val title: String,
+    val isLocal: Boolean,
+    val addedCount: Int,
 )
 
 /**
@@ -252,6 +263,13 @@ class DesktopViewModel(
         MpvVideoController.Companion::defaultVideoStreamResolver,
     private val deferredStartupDelayMs: Long = 0L,
     private val mediaKeysBridgeFactory: (() -> MediaKeysBridge)? = null,
+    val localPlaylistStore: DesktopLocalPlaylistStore? = null,
+    private val createRemotePlaylist: suspend (String, PlaylistPrivacy, List<String>) -> Result<String> = { title, privacy, ids ->
+        YtMusicRepository.createPlaylist(title, privacy, ids)
+    },
+    private val addToRemotePlaylist: suspend (String, List<String>) -> Result<Map<String, String>> = { playlistId, ids ->
+        YtMusicRepository.addToPlaylist(playlistId, ids)
+    },
 ) {
     interface DiscordPresenceBridge : Closeable {
         fun updatePresence(song: Song?, isPlaying: Boolean, positionMs: Long, durationMs: Long)
@@ -344,9 +362,14 @@ class DesktopViewModel(
 
     // ── Library ──────────────────────────────────────────────────────────────
 
+    val localPlaylists: StateFlow<List<DesktopLocalPlaylist>> =
+        localPlaylistStore?.playlists ?: MutableStateFlow(emptyList<DesktopLocalPlaylist>()).asStateFlow()
+
+    private val _remoteLibraryState = MutableStateFlow<UiState<LibraryPage>>(UiState.Loading)
     private val _libraryState = MutableStateFlow<UiState<LibraryPage>>(UiState.Loading)
     val libraryState: StateFlow<UiState<LibraryPage>> = _libraryState.asStateFlow()
 
+    private val _remoteLibraryPlaylists = MutableStateFlow<List<ShelfItem>>(emptyList())
     private val _libraryPlaylists = MutableStateFlow<List<ShelfItem>>(emptyList())
     val libraryPlaylists: StateFlow<List<ShelfItem>> = _libraryPlaylists.asStateFlow()
 
@@ -604,6 +627,17 @@ class DesktopViewModel(
         if (likesStore?.isHydrated == true) {
             likesStore.seedToLikeState(onlyPending = false)
         }
+        recomputeLibraryState()
+        recomputeLibraryPlaylists()
+
+        if (localPlaylistStore != null) {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                localPlaylistStore.playlists.collect {
+                    recomputeLibraryState()
+                    recomputeLibraryPlaylists()
+                }
+            }
+        }
 
         if (autoLoadHome) {
             loadHome()
@@ -755,6 +789,8 @@ class DesktopViewModel(
             refreshAccount()
             loadLibraryPlaylists()
         }
+        recomputeLibraryState()
+        recomputeLibraryPlaylists()
         if (settings.localFolders.value.isNotEmpty()) {
             scanLocalLibrary()
         }
@@ -932,8 +968,10 @@ class DesktopViewModel(
         mixesAttempted = false
         libraryAttempted = false
         _mixesState.value = UiState.Loading
-        _libraryState.value = UiState.Loading
-        _libraryPlaylists.value = emptyList()
+        _remoteLibraryState.value = UiState.Loading
+        _remoteLibraryPlaylists.value = emptyList()
+        recomputeLibraryState()
+        recomputeLibraryPlaylists()
         loadHome()
     }
 
@@ -1161,22 +1199,31 @@ class DesktopViewModel(
     // ── Library ──────────────────────────────────────────────────────────────
 
     fun loadLibrary() {
-        if (!signedIn.value) return
+        if (!signedIn.value) {
+            recomputeLibraryState()
+            return
+        }
         libraryAttempted = true
         libraryLoadJob?.cancel()
-        _libraryState.value = UiState.Loading
+        _remoteLibraryState.value = UiState.Loading
+        recomputeLibraryState()
         libraryLoadJob = scope.launch {
             val result = fetchLibrary()
             result.onSuccess { page -> seedLikedSongsFromRemote(page.likedSongs) }
-            _libraryState.value = result.fold(
+            _remoteLibraryState.value = result.fold(
                 onSuccess = { page -> UiState.Success(page) },
                 onFailure = { err -> UiState.Error(err.message ?: "Failed to load Library") },
             )
+            recomputeLibraryState()
         }
     }
 
     fun refreshLibrary() {
-        if (!signedIn.value || _libraryRefreshing.value) return
+        if (!signedIn.value || _libraryRefreshing.value) {
+            recomputeLibraryState()
+            recomputeLibraryPlaylists()
+            return
+        }
         _libraryRefreshing.value = true
         scope.launch {
             try {
@@ -1184,11 +1231,13 @@ class DesktopViewModel(
                 fetchLibrary().fold(
                     onSuccess = { page ->
                         seedLikedSongsFromRemote(page.likedSongs)
-                        _libraryState.value = UiState.Success(page)
+                        _remoteLibraryState.value = UiState.Success(page)
+                        recomputeLibraryState()
                     },
                     onFailure = { err ->
-                        if (_libraryState.value !is UiState.Success) {
-                            _libraryState.value = UiState.Error(err.message ?: "Failed to refresh Library")
+                        if (_remoteLibraryState.value !is UiState.Success) {
+                            _remoteLibraryState.value = UiState.Error(err.message ?: "Failed to refresh Library")
+                            recomputeLibraryState()
                         } else {
                             showMessage(err.message ?: "Library refresh failed")
                         }
@@ -1201,10 +1250,237 @@ class DesktopViewModel(
     }
 
     fun loadLibraryPlaylists() {
-        if (!signedIn.value) return
+        if (!signedIn.value) {
+            recomputeLibraryPlaylists()
+            return
+        }
         scope.launch {
             fetchLibraryPlaylists().onSuccess { items ->
-                _libraryPlaylists.value = items
+                _remoteLibraryPlaylists.value = items
+                recomputeLibraryPlaylists()
+            }
+        }
+    }
+
+    private fun recomputeLibraryState() {
+        val localItems = localPlaylists.value.map(DesktopLocalPlaylist::toShelfItem)
+        val remote = _remoteLibraryState.value
+        _libraryState.value = when {
+            !signedIn.value -> {
+                if (localItems.isEmpty()) {
+                    UiState.Loading
+                } else {
+                    UiState.Success(
+                        LibraryPage(
+                            likedSongs = emptyList(),
+                            librarySongs = emptyList(),
+                            shelves = listOf(HomeShelf(title = YtMusicRepository.PLAYLISTS_SHELF, items = localItems)),
+                        ),
+                    )
+                }
+            }
+            remote is UiState.Success -> {
+                if (localItems.isEmpty()) {
+                    remote
+                } else {
+                    val existingShelves = remote.data.shelves
+                    val hasPlaylistsShelf = existingShelves.any { it.title == YtMusicRepository.PLAYLISTS_SHELF }
+                    val mergedShelves = if (hasPlaylistsShelf) {
+                        existingShelves.map { shelf ->
+                            if (shelf.title == YtMusicRepository.PLAYLISTS_SHELF) {
+                                shelf.copy(items = (localItems + shelf.items).distinctBy { it.browseId ?: it.title })
+                            } else {
+                                shelf
+                            }
+                        }
+                    } else {
+                        listOf(HomeShelf(title = YtMusicRepository.PLAYLISTS_SHELF, items = localItems)) + existingShelves
+                    }
+                    UiState.Success(remote.data.copy(shelves = mergedShelves))
+                }
+            }
+            else -> remote
+        }
+    }
+
+    private fun recomputeLibraryPlaylists() {
+        val localItems = localPlaylists.value.map(DesktopLocalPlaylist::toShelfItem)
+        _libraryPlaylists.value = (localItems + _remoteLibraryPlaylists.value).distinctBy { it.browseId ?: it.title }
+    }
+
+    /**
+     * Imports a playlist either to YouTube Music (when signed in and creation succeeds)
+     * or to [localPlaylistStore] as a persistent local playlist fallback.
+     */
+    suspend fun createImportedPlaylist(
+        title: String,
+        privacy: PlaylistPrivacy,
+        songs: List<Song>,
+    ): Result<ImportedPlaylistResult> {
+        val cleanTitle = title.trim().ifBlank { "Imported Playlist" }
+        val uniqueSongs = songs.filter { it.videoId.isNotBlank() }.distinctBy { it.videoId }
+        if (uniqueSongs.isEmpty()) {
+            return Result.failure(IllegalArgumentException("No matched tracks to save"))
+        }
+        if (signedIn.value) {
+            val remoteResult = createRemotePlaylist(cleanTitle, privacy, uniqueSongs.map { it.videoId })
+            if (remoteResult.isSuccess) {
+                val rawId = remoteResult.getOrThrow().removePrefix("VL")
+                val browseId = "VL$rawId"
+                val createdItem = ShelfItem(
+                    title = cleanTitle,
+                    subtitle = if (uniqueSongs.size == 1) "1 song" else "${uniqueSongs.size} songs",
+                    thumbnailUrl = uniqueSongs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
+                    videoId = null,
+                    browseId = browseId,
+                )
+                _remoteLibraryPlaylists.update { list ->
+                    listOf(createdItem) + list.filterNot { it.browseId == browseId }
+                }
+                val currentRemote = _remoteLibraryState.value
+                if (currentRemote is UiState.Success) {
+                    val shelves = currentRemote.data.shelves
+                    val updatedShelves = if (shelves.any { it.title == YtMusicRepository.PLAYLISTS_SHELF }) {
+                        shelves.map { shelf ->
+                            if (shelf.title == YtMusicRepository.PLAYLISTS_SHELF) {
+                                shelf.copy(items = listOf(createdItem) + shelf.items.filterNot { it.browseId == browseId })
+                            } else {
+                                shelf
+                            }
+                        }
+                    } else {
+                        listOf(HomeShelf(title = YtMusicRepository.PLAYLISTS_SHELF, items = listOf(createdItem))) + shelves
+                    }
+                    _remoteLibraryState.value = UiState.Success(currentRemote.data.copy(shelves = updatedShelves))
+                }
+                recomputeLibraryState()
+                recomputeLibraryPlaylists()
+                loadLibrary()
+                loadLibraryPlaylists()
+                return Result.success(
+                    ImportedPlaylistResult(
+                        playlistId = rawId,
+                        title = cleanTitle,
+                        isLocal = false,
+                        addedCount = uniqueSongs.size,
+                    ),
+                )
+            }
+        }
+        val store = localPlaylistStore
+            ?: return Result.failure(IllegalStateException("Local playlist store is unavailable"))
+        val saved = store.savePlaylist(cleanTitle, uniqueSongs)
+        recomputeLibraryState()
+        recomputeLibraryPlaylists()
+        return Result.success(
+            ImportedPlaylistResult(
+                playlistId = saved.browseId,
+                title = saved.title,
+                isLocal = true,
+                addedCount = saved.songs.size,
+            ),
+        )
+    }
+
+    /**
+     * Appends newly matched tracks to an existing imported playlist (local or YouTube Music),
+     * returning the number of tracks added.
+     */
+    suspend fun appendSongsToImportedPlaylist(
+        playlistId: String,
+        songs: List<Song>,
+    ): Result<Int> {
+        val uniqueSongs = songs.filter { it.videoId.isNotBlank() }.distinctBy { it.videoId }
+        if (uniqueSongs.isEmpty()) return Result.success(0)
+
+        if (DesktopLocalPlaylist.isLocalBrowseId(playlistId) || localPlaylistStore?.getPlaylist(playlistId) != null) {
+            val store = localPlaylistStore
+                ?: return Result.failure(IllegalStateException("Local playlist store is unavailable"))
+            val beforeCount = store.getPlaylist(playlistId)?.songs?.size ?: 0
+            val updated = store.appendSongs(playlistId, uniqueSongs)
+                ?: return Result.failure(IllegalStateException("Local playlist not found"))
+            syncLocalDetailPage(updated)
+            recomputeLibraryState()
+            recomputeLibraryPlaylists()
+            return Result.success((updated.songs.size - beforeCount).coerceAtLeast(0))
+        }
+
+        val cleanId = playlistId.removePrefix("VL")
+        val remoteResult = addToRemotePlaylist(cleanId, uniqueSongs.map { it.videoId })
+        if (remoteResult.isFailure) {
+            return Result.failure(remoteResult.exceptionOrNull() ?: IllegalStateException("Failed to add tracks"))
+        }
+        val browseId = "VL$cleanId"
+        _detailStack.update { stack ->
+            stack.map { page ->
+                if (page.browseId == browseId && page.songs is UiState.Success) {
+                    val existing = page.songs.data
+                    val seen = existing.mapTo(HashSet()) { it.videoId }
+                    val added = uniqueSongs.filter { seen.add(it.videoId) }
+                    page.copy(songs = UiState.Success(existing + added))
+                } else {
+                    page
+                }
+            }
+        }
+        loadLibrary()
+        loadLibraryPlaylists()
+        return Result.success(uniqueSongs.size)
+    }
+
+    fun renameLocalPlaylist(browseId: String, newTitle: String) {
+        val store = localPlaylistStore ?: return
+        val updated = store.renamePlaylist(browseId, newTitle)
+        if (updated != null) {
+            syncLocalDetailPage(updated)
+            recomputeLibraryState()
+            recomputeLibraryPlaylists()
+            showMessage("Renamed playlist to \"${updated.title}\"")
+        }
+    }
+
+    fun removeSongFromLocalPlaylist(browseId: String, song: Song) {
+        val store = localPlaylistStore ?: return
+        val updated = store.removeSong(browseId, song)
+        if (updated != null) {
+            syncLocalDetailPage(updated)
+            recomputeLibraryState()
+            recomputeLibraryPlaylists()
+            showMessage("Removed \"${song.title}\" from playlist")
+        }
+    }
+
+    fun deleteLocalPlaylist(browseId: String) {
+        val store = localPlaylistStore ?: return
+        if (store.deletePlaylist(browseId)) {
+            _detailStack.update { stack ->
+                stack.filterNot {
+                    it.browseId == browseId || it.browseId == "${DesktopLocalPlaylist.BROWSE_ID_PREFIX}$browseId"
+                }
+            }
+            recomputeLibraryState()
+            recomputeLibraryPlaylists()
+            showMessage("Deleted local playlist")
+        }
+    }
+
+    private fun localPlaylistSubtitle(trackCount: Int): String =
+        if (trackCount == 1) "1 track · Local playlist" else "$trackCount tracks · Local playlist"
+
+    private fun syncLocalDetailPage(playlist: DesktopLocalPlaylist) {
+        _detailStack.update { stack ->
+            stack.map { page ->
+                if (page.browseId == playlist.browseId) {
+                    page.copy(
+                        title = playlist.title,
+                        subtitle = localPlaylistSubtitle(playlist.songs.size),
+                        thumbnailUrl = playlist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
+                        songs = UiState.Success(playlist.songs),
+                        type = BrowseType.PLAYLIST,
+                    )
+                } else {
+                    page
+                }
             }
         }
     }
@@ -1616,6 +1892,23 @@ class DesktopViewModel(
         initialArt: String?,
     ) {
         detailLoadJobs[browseId]?.cancel()
+        val localPlaylist = localPlaylistStore?.getPlaylist(browseId)
+        if (localPlaylist != null) {
+            syncLocalDetailPage(localPlaylist)
+            return
+        }
+        if (DesktopLocalPlaylist.isLocalBrowseId(browseId)) {
+            _detailStack.update { stack ->
+                stack.map { page ->
+                    if (page.browseId == browseId && page.songs is UiState.Loading) {
+                        page.copy(songs = UiState.Error("Playlist not found"))
+                    } else {
+                        page
+                    }
+                }
+            }
+            return
+        }
         detailLoadJobs[browseId] = scope.launch {
             if (resolvedType == BrowseType.ARTIST) {
                 val result = fetchArtistPage(browseId)
@@ -2812,7 +3105,8 @@ class DesktopViewModel(
         browseId.startsWith("UC") -> BrowseType.ARTIST
         browseId.startsWith("MPREb") || browseId.startsWith("VLOLAK") || browseId.startsWith("OLAK") ->
             BrowseType.ALBUM
-        browseId.startsWith("VL") || browseId.startsWith("PL") || browseId.startsWith("RD") ->
+        browseId.startsWith("VL") || browseId.startsWith("PL") || browseId.startsWith("RD") ||
+            DesktopLocalPlaylist.isLocalBrowseId(browseId) ->
             BrowseType.PLAYLIST
         else -> BrowseType.OTHER
     }

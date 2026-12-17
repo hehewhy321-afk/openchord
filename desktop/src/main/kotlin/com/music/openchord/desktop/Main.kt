@@ -45,6 +45,7 @@ import com.music.openchord.desktop.platform.DesktopDownloadsManager
 import com.music.openchord.desktop.platform.DesktopImageLoader
 import com.music.openchord.desktop.platform.DesktopLikesStore
 import com.music.openchord.desktop.platform.DesktopListeningStats
+import com.music.openchord.desktop.platform.DesktopLocalPlaylistStore
 import com.music.openchord.desktop.platform.DesktopPaths
 import com.music.openchord.desktop.platform.DesktopPlayerHost
 import com.music.openchord.desktop.platform.DesktopSettingsStore
@@ -143,6 +144,10 @@ fun main() {
         deferLoad = true,
     )
     val listeningStats = DesktopListeningStats(dirs.dataDir.resolve("listening"), deferLoad = true)
+    val localPlaylistStore = DesktopLocalPlaylistStore(
+        file = dirs.dataDir.resolve("local_playlists.json"),
+        deferLoad = true,
+    )
 
     val engine = MpvAudioEngine(
         dataDir = dirs.dataDir,
@@ -157,6 +162,7 @@ fun main() {
         likesStore = likesStore,
         downloadsManager = downloadsManager,
         listeningStats = listeningStats,
+        localPlaylistStore = localPlaylistStore,
         checkUpdatesOnStartup = false,
         deferredStartupDelayMs = 150L,
         mediaKeysBridgeFactory = PlatformMediaKeysBridge::create,
@@ -223,6 +229,7 @@ fun main() {
                 likesStore.hydrate(seedLikeState = true)
                 downloadsManager.hydrate()
                 listeningStats.hydrate()
+                localPlaylistStore.hydrate()
                 viewModel.runPostFrameAccountRefreshAndScan(checkUpdates = true)
             }
             launch(Dispatchers.IO) {

@@ -186,6 +186,7 @@ import com.music.openchord.desktop.auth.DesktopAccountSession
 import com.music.openchord.desktop.auth.DesktopSignInDialog
 import com.music.openchord.desktop.os.DesktopFilePicker
 import com.music.openchord.desktop.os.TrayController
+import com.music.openchord.desktop.platform.DesktopLocalPlaylist
 import com.music.openchord.desktop.platform.DesktopLyricsPreset
 import com.music.openchord.desktop.platform.DesktopReplayEntity
 import com.music.openchord.desktop.platform.DesktopReplaySnapshot
@@ -405,6 +406,7 @@ fun DesktopShell(
     var playerMenuOpen by remember { mutableStateOf(false) }
     var lyricsOffsetOpen by remember { mutableStateOf(false) }
     var videoLyricsSplit by remember { mutableStateOf(true) }
+    var playlistImportMode by remember { mutableStateOf<DesktopPlaylistImportMode?>(null) }
 
     var pendingSearchFocus by remember { mutableStateOf(false) }
     LaunchedEffect(searchFocusRequestCount) {
@@ -665,6 +667,10 @@ fun DesktopShell(
                                         onDownloadSong = viewModel::downloadSong,
                                         onCancelDownload = viewModel::cancelDownload,
                                         onRemoveDownload = viewModel::removeDownload,
+                                        onRenameLocalPlaylist = viewModel::renameLocalPlaylist,
+                                        onDeleteLocalPlaylist = viewModel::deleteLocalPlaylist,
+                                        onRemoveFromLocalPlaylist = viewModel::removeSongFromLocalPlaylist,
+                                        onTextInputFocusChanged = onTextInputFocusChanged,
                                     )
                                 } else {
                                     when (activeTab) {
@@ -880,6 +886,12 @@ fun DesktopShell(
                                                     onShelfItemLongPress = { item -> viewModel.openShelfItem(item) },
                                                     onNewPlaylist = {
                                                         viewModel.showMessage("Creating playlists on desktop arrives in Milestone 3")
+                                                    },
+                                                    onImportSpotifyPlaylist = {
+                                                        playlistImportMode = DesktopPlaylistImportMode.SPOTIFY
+                                                    },
+                                                    onImportPlaylistFile = {
+                                                        playlistImportMode = DesktopPlaylistImportMode.FILE
                                                     },
                                                     onShowAll = viewModel::openLibraryShelfGrid,
                                                     replay = {
@@ -1439,6 +1451,33 @@ fun DesktopShell(
                         onLeaveRoom = viewModel::leaveListenTogetherRoom,
                         onTextInputFocusChanged = onTextInputFocusChanged,
                         onDismiss = viewModel::closeListenTogether,
+                    )
+                }
+
+                playlistImportMode?.let { mode ->
+                    DesktopPlaylistImportDialog(
+                        initialMode = mode,
+                        signedIn = signedIn,
+                        onCreatePlaylist = viewModel::createImportedPlaylist,
+                        onAppendSongsToPlaylist = viewModel::appendSongsToImportedPlaylist,
+                        onOpenImportedPlaylist = { playlistId, title ->
+                            val browseId = if (
+                                DesktopLocalPlaylist.isLocalBrowseId(playlistId) ||
+                                playlistId.startsWith("VL")
+                            ) {
+                                playlistId
+                            } else {
+                                "VL$playlistId"
+                            }
+                            viewModel.openBrowse(
+                                browseId = browseId,
+                                title = title,
+                                type = BrowseType.PLAYLIST,
+                            )
+                        },
+                        onShowMessage = viewModel::showMessage,
+                        onTextInputFocusChanged = onTextInputFocusChanged,
+                        onDismiss = { playlistImportMode = null },
                     )
                 }
 

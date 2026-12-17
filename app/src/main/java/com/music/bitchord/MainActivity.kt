@@ -188,6 +188,7 @@ import com.music.bitchord.ui.navigation.AppDestination
 import com.music.bitchord.ui.navigation.AppRoute
 import com.music.bitchord.ui.screens.EqualizerPresetPage
 import com.music.bitchord.ui.screens.SettingsChoicePage
+import com.music.bitchord.ui.components.PlaylistFileImportAlert
 import com.music.bitchord.ui.components.SpotifyImportAlert
 import com.music.bitchord.ui.screens.WearOsScreen
 import com.music.bitchord.ui.screens.DriveBackupScreen
@@ -832,6 +833,7 @@ private fun BitChordApp(
     var offlinePlaylistTarget by remember { mutableStateOf<Song?>(null) }
     var creatingOfflinePlaylist by remember { mutableStateOf(false) }
     var showSpotifyImportDialog by remember { mutableStateOf(false) }
+    var showPlaylistFileImportDialog by remember { mutableStateOf(false) }
     // Which album or playlist the collection menu is open on, or null when it
     // is shut. One slot for every surface that can open it — the shelves on
     // three tabs, the search rows, the artist page's carousels, the release
@@ -3087,11 +3089,12 @@ private fun BitChordApp(
         // Everything a page's menu floats over, and so what [pageBackdrop]
         // takes its still of; the menus themselves are drawn outside it. On the
         // window's background, which the pages don't paint: see `paintBackdrop`.
-        Row(
-            Modifier
-                .fillMaxSize()
-                .snapshotBackdropSource(pageBackdrop, floor = MaterialTheme.colorScheme.background),
-        ) {
+        Isolated {
+            Row(
+                Modifier
+                    .fillMaxSize()
+                    .snapshotBackdropSource(pageBackdrop, floor = MaterialTheme.colorScheme.background),
+            ) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 AnimatedContent(
                     // Whatever is on top of the back stack — see [AppNavigator].
@@ -4040,6 +4043,7 @@ private fun BitChordApp(
                                 onShelfItemLongPress = onBrowseLongPress,
                                 onNewPlaylist = { creatingPlaylist = true },
                                 onImportSpotifyPlaylist = { showSpotifyImportDialog = true },
+                                onImportPlaylistFile = { showPlaylistFileImportDialog = true },
                                 onShowAll = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
                                 replay = {
                                     LibraryReplayEntry(
@@ -4657,6 +4661,7 @@ private fun BitChordApp(
                 }
             }
 
+            }
         }
 
         val playerRaised = showNowPlaying && playerSong != null
@@ -5538,32 +5543,39 @@ private fun BitChordApp(
             )
         }
 
-        if (showSpotifyImportDialog) {
-            BackHandler { showSpotifyImportDialog = false }
-            SpotifyImportAlert(
-                hazeState = hazeState,
-                signedIn = signedIn,
-                onImported = { title, privacy, songs ->
-                    viewModel.createPlaylistWithVideoIds(
-                        title,
-                        privacy,
-                        songs.map { it.videoId },
-                        songs,
-                    ) { browseId, pTitle, savedLocally ->
-                        showQueueNotice(
-                            context.getString(
-                                if (savedLocally && signedIn) R.string.spotify_import_local_fallback
-                                else R.string.spotify_import_done,
-                                pTitle,
-                            ),
-                        )
-                        browseId?.let { id ->
-                            viewModel.openDetail(id, pTitle, "${songs.size} songs", songs.firstOrNull()?.thumbnailUrl)
-                        }
-                    }
-                },
-                onDismiss = { showSpotifyImportDialog = false },
-            )
+        if (showSpotifyImportDialog || showPlaylistFileImportDialog) {
+            val onPlaylistCreated: (MainViewModel.ImportedPlaylistResult, Int) -> Unit = { result, count ->
+                showQueueNotice(
+                    context.getString(
+                        if (result.savedLocally && signedIn) R.string.spotify_import_local_fallback
+                        else R.string.spotify_import_done,
+                        result.title,
+                    ),
+                )
+                viewModel.openDetail(result.browseId, result.title, "$count songs", null)
+            }
+            if (showSpotifyImportDialog) {
+                BackHandler { showSpotifyImportDialog = false }
+                SpotifyImportAlert(
+                    hazeState = hazeState,
+                    signedIn = signedIn,
+                    onCreatePlaylist = viewModel::createImportedPlaylist,
+                    onAppendSongs = viewModel::appendSongsToImportedPlaylist,
+                    onPlaylistCreated = onPlaylistCreated,
+                    onDismiss = { showSpotifyImportDialog = false },
+                )
+            }
+            if (showPlaylistFileImportDialog) {
+                BackHandler { showPlaylistFileImportDialog = false }
+                PlaylistFileImportAlert(
+                    hazeState = hazeState,
+                    signedIn = signedIn,
+                    onCreatePlaylist = viewModel::createImportedPlaylist,
+                    onAppendSongs = viewModel::appendSongsToImportedPlaylist,
+                    onPlaylistCreated = onPlaylistCreated,
+                    onDismiss = { showPlaylistFileImportDialog = false },
+                )
+            }
         }
 
         // ---- Album / playlist actions ----

@@ -1,5 +1,6 @@
 package com.music.openchord.desktop.audio
 
+import com.metrolist.innertubex.extraction.StreamResolveException
 import com.music.bitchord.data.model.Song
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -444,5 +445,68 @@ class MpvVideoControllerTest {
             audioSupervisor.close()
             videoSupervisor.close()
         }
+    }
+
+    @Test
+    fun `resolveVideoWithFallbacks uses hedged visionOS client and NewPipe fallback`(): Unit = runBlocking {
+        val visionStream = DesktopVideoStream(
+            videoId = "vid_1",
+            url = "https://example.com/vision.mp4",
+            height = 720,
+        )
+        val hedged = MpvVideoController.resolveVideoWithFallbacks(
+            videoId = "vid_1",
+            visionOsDelayMs = 20L,
+            extractUsual = { _, _, _ ->
+                delay(200L)
+                DesktopVideoStream("vid_1", "https://example.com/slow.mp4", height = 1080)
+            },
+            extractVisionOs = { _, _ -> visionStream },
+            extractNewPipe = { _, _ -> null },
+        )
+        assertEquals("https://example.com/vision.mp4", hedged?.url)
+
+        val ageRecovered = MpvVideoController.resolveVideoWithFallbacks(
+            videoId = "vid_2",
+            visionOsDelayMs = 500L,
+            extractUsual = { _, _, ageRestricted ->
+                if (!ageRestricted) {
+                    throw StreamResolveException(StreamResolveException.Reason.AGE_RESTRICTED, "age gate")
+                }
+                DesktopVideoStream("vid_2", "https://example.com/age.mp4", height = 720)
+            },
+            extractVisionOs = { _, _ -> null },
+            extractNewPipe = { _, _ -> null },
+        )
+        assertEquals("https://example.com/age.mp4", ageRecovered?.url)
+
+        val newPipeRecovered = MpvVideoController.resolveVideoWithFallbacks(
+            videoId = "vid_3",
+            visionOsDelayMs = 50L,
+            extractUsual = { _, _, _ ->
+                throw StreamResolveException(StreamResolveException.Reason.NO_PLAYABLE_STREAM, "refused")
+            },
+            extractVisionOs = { _, _ -> null },
+            extractNewPipe = { _, _ ->
+                DesktopVideoStream("vid_3", "https://example.com/newpipe.mp4", height = 720)
+            },
+        )
+        assertEquals("https://example.com/newpipe.mp4", newPipeRecovered?.url)
+
+        var newPipeCalledForNoMusicVideo = false
+        val noVideo = MpvVideoController.resolveVideoWithFallbacks(
+            videoId = "vid_4",
+            visionOsDelayMs = 50L,
+            extractUsual = { _, _, _ ->
+                throw StreamResolveException(StreamResolveException.Reason.NO_MUSIC_VIDEO, "still cover")
+            },
+            extractVisionOs = { _, _ -> null },
+            extractNewPipe = { _, _ ->
+                newPipeCalledForNoMusicVideo = true
+                DesktopVideoStream("vid_4", "https://example.com/unused.mp4", height = 720)
+            },
+        )
+        assertNull(noVideo)
+        assertFalse(newPipeCalledForNoMusicVideo)
     }
 }

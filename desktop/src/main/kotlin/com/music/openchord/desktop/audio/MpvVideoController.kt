@@ -1,5 +1,7 @@
 package com.music.openchord.desktop.audio
 
+import com.metrolist.innertubex.extraction.StreamResolveException
+import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.innertube.InnerTubeXResolver
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.model.Song
@@ -9,14 +11,18 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -482,6 +488,20 @@ class MpvVideoController(
         private const val DEFAULT_MAX_VIDEO_HEIGHT = 1080
         private const val FALLBACK_SMOOTH_VIDEO_HEIGHT = 720
         private const val DEFAULT_MAX_VIDEO_FPS = 60
+        internal const val VISIONOS_DELAY_MS = 2_000L
+        private const val VIDEO_TAG = "DesktopVideo"
+
+        private val ESCALATED_REASONS = setOf(
+            StreamResolveException.Reason.AGE_RESTRICTED,
+            StreamResolveException.Reason.NO_PLAYABLE_STREAM,
+        )
+
+        private val NEWPIPE_REASONS = setOf(
+            StreamResolveException.Reason.UNAVAILABLE,
+            StreamResolveException.Reason.NO_PLAYABLE_STREAM,
+            StreamResolveException.Reason.EXPLICIT_UNSUPPORTED,
+            StreamResolveException.Reason.UNKNOWN,
+        )
 
         internal fun computeVideoSyncAdjustment(
             audioPositionMs: Long,
@@ -547,9 +567,27 @@ class MpvVideoController(
 
         suspend fun defaultVideoStreamResolver(videoId: String): DesktopVideoStream? {
             if (videoId.isBlank()) return null
-            val primary = runCatching {
-                InnerTubeXResolver.extractVideo(videoId = videoId, maxHeight = DEFAULT_MAX_VIDEO_HEIGHT)
-            }.getOrNull()?.toDesktopVideoStream(videoId)
+            val primary = resolveVideoWithFallbacks(
+                videoId = videoId,
+                maxHeight = DEFAULT_MAX_VIDEO_HEIGHT,
+                extractUsual = { id, height, ageRestricted ->
+                    InnerTubeXResolver.extractVideo(
+                        videoId = id,
+                        maxHeight = height,
+                        ageRestricted = ageRestricted,
+                    )?.toDesktopVideoStream(id)
+                },
+                extractVisionOs = { id, height ->
+                    InnerTubeXResolver.extractVideo(
+                        videoId = id,
+                        maxHeight = height,
+                        client = InnerTubeXResolver.VISIONOS_CLIENT,
+                    )?.toDesktopVideoStream(id)
+                },
+                extractNewPipe = { id, height ->
+                    StreamResolver.newPipeVideo(videoId = id, maxHeight = height)?.toDesktopVideoStream(id)
+                },
+            )
 
             val candidates = mutableListOf<DesktopVideoStream>()
             if (primary != null) {
@@ -570,6 +608,117 @@ class MpvVideoController(
 
             return selectPreferredVideoStream(candidates)
         }
+
+        /**
+         * Resolves a video stream using BitChord v1.11.1's two video fallbacks:
+         * 1. Hedged `VISIONOS_0_1` InnerTubeX ask (starting after [visionOsDelayMs] or on failure),
+         *    plus age-restricted escalation when plain extraction hits `AGE_RESTRICTED` or `NO_PLAYABLE_STREAM`.
+         * 2. Last-resort `StreamResolver.newPipeVideo` when InnerTubeX clients fail with a recoverable reason.
+         */
+        internal suspend fun resolveVideoWithFallbacks(
+            videoId: String,
+            maxHeight: Int = DEFAULT_MAX_VIDEO_HEIGHT,
+            visionOsDelayMs: Long = VISIONOS_DELAY_MS,
+            extractUsual: suspend (videoId: String, maxHeight: Int, ageRestricted: Boolean) -> DesktopVideoStream?,
+            extractVisionOs: suspend (videoId: String, maxHeight: Int) -> DesktopVideoStream?,
+            extractNewPipe: suspend (videoId: String, maxHeight: Int) -> DesktopVideoStream?,
+        ): DesktopVideoStream? {
+            return try {
+                withVisionOsFallback(
+                    videoId = videoId,
+                    maxHeight = maxHeight,
+                    visionOsDelayMs = visionOsDelayMs,
+                    extractUsual = extractUsual,
+                    extractVisionOs = extractVisionOs,
+                )
+            } catch (e: StreamResolveException) {
+                if (e.reason !in NEWPIPE_REASONS) {
+                    TrackLog.w(VIDEO_TAG, "video: no picture (${e.reason}): ${e.message}", about = videoId)
+                    return null
+                }
+                TrackLog.w(VIDEO_TAG, "video: InnerTubeX found no picture (${e.reason}); asking NewPipe", about = videoId)
+                try {
+                    extractNewPipe(videoId, maxHeight)
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (n: Exception) {
+                    TrackLog.w(VIDEO_TAG, "video: NewPipe found none either: ${n.javaClass.simpleName}: ${n.message}", about = videoId)
+                    null
+                }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                TrackLog.w(VIDEO_TAG, "video: failed (${e.javaClass.simpleName}: ${e.message})", about = videoId)
+                null
+            }
+        }
+
+        private suspend fun withVisionOsFallback(
+            videoId: String,
+            maxHeight: Int,
+            visionOsDelayMs: Long,
+            extractUsual: suspend (videoId: String, maxHeight: Int, ageRestricted: Boolean) -> DesktopVideoStream?,
+            extractVisionOs: suspend (videoId: String, maxHeight: Int) -> DesktopVideoStream?,
+        ): DesktopVideoStream? = coroutineScope {
+            val usual = async {
+                attempt { extractUsualWithAgeEscalation(videoId, maxHeight, extractUsual) }
+            }
+            val early = withTimeoutOrNull(visionOsDelayMs) { usual.await() }
+            if (early?.isSuccess == true) {
+                return@coroutineScope early.getOrThrow()
+            }
+
+            TrackLog.d(
+                VIDEO_TAG,
+                if (early == null) "video: nothing after ${visionOsDelayMs}ms; asking visionOS alongside"
+                else "video: usual clients failed; asking visionOS",
+                about = videoId,
+            )
+            val vision = async { attempt { extractVisionOs(videoId, maxHeight) } }
+            val usualFirst = early == null && select {
+                usual.onAwait { true }
+                vision.onAwait { false }
+            }
+            if (usualFirst) {
+                val result = usual.await()
+                if (result.isSuccess) {
+                    vision.cancel()
+                    return@coroutineScope result.getOrThrow()
+                }
+            }
+            val found = vision.await().getOrNull()
+            if (found != null) {
+                usual.cancel()
+                TrackLog.d(VIDEO_TAG, "video: visionOS found the picture", about = videoId)
+                return@coroutineScope found
+            }
+            usual.await().getOrThrow()
+        }
+
+        private suspend fun extractUsualWithAgeEscalation(
+            videoId: String,
+            maxHeight: Int,
+            extractUsual: suspend (videoId: String, maxHeight: Int, ageRestricted: Boolean) -> DesktopVideoStream?,
+        ): DesktopVideoStream? {
+            val plain = try {
+                extractUsual(videoId, maxHeight, false)
+            } catch (e: StreamResolveException) {
+                if (e.reason !in ESCALATED_REASONS) throw e
+                null
+            }
+            if (plain != null) return plain
+            TrackLog.d(VIDEO_TAG, "video: nothing asked plainly; asking as age-restricted", about = videoId)
+            return extractUsual(videoId, maxHeight, true)
+        }
+
+        private suspend inline fun <T> attempt(block: () -> T): Result<T> =
+            try {
+                Result.success(block())
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
 
         private fun InnerTubeXResolver.VideoStream.toDesktopVideoStream(videoId: String): DesktopVideoStream =
             DesktopVideoStream(
