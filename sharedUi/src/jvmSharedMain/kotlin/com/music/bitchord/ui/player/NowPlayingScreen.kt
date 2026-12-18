@@ -155,6 +155,7 @@ import androidx.compose.ui.unit.sp
 import com.music.bitchord.ui.components.ExplicitBadge
 import com.music.bitchord.ui.components.VideoThumbnails
 import com.music.bitchord.ui.components.menuAnchor
+import com.music.bitchord.ui.theme.HideNavBar
 import com.music.bitchord.ui.theme.HideStatusBar
 import com.music.bitchord.ui.theme.rememberScreenOrientation
 import com.music.bitchord.ui.theme.StatusBarIcons
@@ -1050,7 +1051,8 @@ fun NowPlayingScreen(
     val hideStatusBar by PlayerSettings.hideStatusBar.collectAsStateWithLifecycle()
     HideStatusBar(hideStatusBar)
     val hideNavBarInPlayer by PlayerSettings.hideNavBarInPlayer.collectAsStateWithLifecycle()
-    val minimalPlayerMode = hideNavBarInPlayer || com.music.bitchord.ui.components.LocalMinimalPlayerMode.current
+    HideNavBar(hideNavBarInPlayer)
+    val minimalPlayerMode = com.music.bitchord.ui.components.LocalMinimalPlayerMode.current
 
     // Kept local to the player: a modal player is not in the page's Haze
     // source tree, so it needs its own source for the same frosted material as

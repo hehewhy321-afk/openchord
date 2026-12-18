@@ -126,8 +126,7 @@ internal fun ModernStyleHeader(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
-    val hideNavBar by PlayerSettings.hideNavBarInPlayer.collectAsStateWithLifecycle()
-    val minimalMode = hideNavBar || LocalMinimalPlayerMode.current
+    val minimalMode = LocalMinimalPlayerMode.current
     val isDesktop = LocalIsDesktopLayout.current
     val pillBorder = if (isDesktop) tint.copy(alpha = 0.16f) else Color.Transparent
     Row(

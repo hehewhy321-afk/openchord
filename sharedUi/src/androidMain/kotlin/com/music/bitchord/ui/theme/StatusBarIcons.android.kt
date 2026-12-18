@@ -73,6 +73,24 @@ actual fun HideStatusBar(hidden: Boolean) {
 }
 
 @Composable
+actual fun HideNavBar(hidden: Boolean) {
+    val view = LocalView.current
+    if (view.isInEditMode) return
+    val window = findWindow(view) ?: return
+    DisposableEffect(window, hidden) {
+        if (!hidden) return@DisposableEffect onDispose {}
+        val controller = WindowCompat.getInsetsController(window, view)
+        val behavior = controller.systemBarsBehavior
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.navigationBars())
+        onDispose {
+            controller.show(WindowInsetsCompat.Type.navigationBars())
+            controller.systemBarsBehavior = behavior
+        }
+    }
+}
+
+@Composable
 actual fun HideSystemBars(hidden: Boolean) {
     val view = LocalView.current
     if (view.isInEditMode) return

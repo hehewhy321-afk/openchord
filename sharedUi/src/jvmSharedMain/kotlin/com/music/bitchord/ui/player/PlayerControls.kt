@@ -90,6 +90,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -898,6 +899,33 @@ internal fun PlayerActionRow(
                     )
                 }
             }
+            val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+            val showAutoplayBadge = !queueOpen && autoplayEnabled
+            val modeBadge = when {
+                queueOpen -> null
+                repeatMode == RepeatModes.ONE -> QueueModeBadge.REPEAT_ONE
+                shuffleEnabled -> QueueModeBadge.SHUFFLE
+                repeatMode == RepeatModes.ALL -> QueueModeBadge.REPEAT_ALL
+                else -> null
+            }
+            val autoplayBadgeAlpha by if (reduceAnimation) {
+                rememberUpdatedState(if (showAutoplayBadge) 1f else 0f)
+            } else {
+                animateFloatAsState(
+                    targetValue = if (showAutoplayBadge) 1f else 0f,
+                    animationSpec = tween(180, easing = FastOutSlowInEasing),
+                    label = "queueAutoplayBadge",
+                )
+            }
+            val modeBadgeAlpha by if (reduceAnimation) {
+                rememberUpdatedState(if (modeBadge != null) 1f else 0f)
+            } else {
+                animateFloatAsState(
+                    targetValue = if (modeBadge != null) 1f else 0f,
+                    animationSpec = tween(180, easing = FastOutSlowInEasing),
+                    label = "queueModeBadge",
+                )
+            }
             Box(
                 Modifier
                     .align(Alignment.CenterEnd)
@@ -911,7 +939,88 @@ internal fun PlayerActionRow(
                     haptic = if (queueOpen) Haptic.Tap else Haptic.Expand,
                     vibrant = true,
                 )
+                if (modeBadge != null && modeBadgeAlpha > 0f) {
+                    QueueCornerBadge(
+                        alpha = modeBadgeAlpha,
+                        bottom = false,
+                        modifier = Modifier.matchParentSize(),
+                    ) {
+                        when (modeBadge) {
+                            QueueModeBadge.REPEAT_ONE -> Text(
+                                text = "1",
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            QueueModeBadge.REPEAT_ALL -> Icon(
+                                imageVector = BitChordIcons.Repeat,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(11.dp),
+                            )
+                            QueueModeBadge.SHUFFLE -> Icon(
+                                imageVector = BitChordIcons.Shuffle,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(11.dp),
+                            )
+                        }
+                    }
+                }
+                if (autoplayBadgeAlpha > 0f) {
+                    QueueCornerBadge(
+                        alpha = autoplayBadgeAlpha,
+                        bottom = true,
+                        modifier = Modifier.matchParentSize(),
+                    ) {
+                        Icon(
+                            imageVector = BitChordIcons.Infinity,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                }
             }
+        }
+    }
+}
+
+private enum class QueueModeBadge {
+    REPEAT_ONE,
+    REPEAT_ALL,
+    SHUFFLE,
+}
+
+@Composable
+private fun QueueCornerBadge(
+    alpha: Float,
+    bottom: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val scale = 0.8f + 0.2f * alpha
+    Box(
+        modifier = modifier.padding(
+            top = if (bottom) 0.dp else 4.dp,
+            bottom = if (bottom) 4.dp else 0.dp,
+            end = 4.dp,
+        ),
+        contentAlignment = if (bottom) Alignment.BottomEnd else Alignment.TopEnd,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(17.dp)
+                .graphicsLayer {
+                    this.alpha = alpha
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.45f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            content()
         }
     }
 }
