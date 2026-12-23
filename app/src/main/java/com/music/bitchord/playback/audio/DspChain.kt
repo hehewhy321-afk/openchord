@@ -3,6 +3,7 @@ package com.music.bitchord.playback.audio
 import android.util.Log
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.playback.EqualizerProcessor
+import com.music.bitchord.playback.KaraokeProcessor
 import com.music.bitchord.playback.LoudnessProcessor
 import com.music.bitchord.playback.SpatialAudioProcessor
 import com.music.bitchord.playback.TransitionFilterProcessor
@@ -47,6 +48,8 @@ class DspChain(
     val reverb: ReverbFloatProcessor = ReverbFloatProcessor(),
     val eightD: EightDFloatProcessor = EightDFloatProcessor(),
     val volumeCurve: VolumeCurveFloatProcessor = VolumeCurveFloatProcessor(),
+    /** First: the vocal mask was computed from the track as decoded, before any shaping. */
+    val karaoke: KaraokeProcessor = KaraokeProcessor(),
 ) : FloatAudioProcessor {
 
     private var currentSampleRate: Int = 0
@@ -54,6 +57,7 @@ class DspChain(
 
     override fun configure(sampleRate: Int, channelCount: Int) {
         this.currentSampleRate = sampleRate
+        karaoke.configure(sampleRate, channelCount)
         spatial.configure(sampleRate, channelCount)
         equalizer.configure(sampleRate, channelCount)
         mixer.configure(sampleRate, channelCount)
@@ -67,6 +71,7 @@ class DspChain(
 
     /** A new track has begun gaplessly on this sink; see [LoudnessProcessor.onStreamBoundary]. */
     fun onStreamBoundary() {
+        karaoke.onStreamBoundary()
         loudness.onStreamBoundary()
     }
 
@@ -93,6 +98,7 @@ class DspChain(
             }
         }
 
+        karaoke.process(block)
         spatial.process(block)
         equalizer.process(block)
         mixer.process(block)
@@ -128,6 +134,7 @@ class DspChain(
 
     @Suppress("DEPRECATION")
     override fun flush() {
+        karaoke.flush()
         spatial.flush()
         equalizer.flush()
         mixer.flush()
@@ -141,6 +148,7 @@ class DspChain(
 
     override fun reset() {
         processCounter = 0L
+        karaoke.reset()
         spatial.reset()
         equalizer.reset()
         mixer.reset()

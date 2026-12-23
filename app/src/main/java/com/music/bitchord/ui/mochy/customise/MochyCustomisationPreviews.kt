@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -267,6 +268,18 @@ internal fun HomeStylePreview(style: HomeStyle, coverRadius: Dp) {
             Bar(44.dp, 5.dp)
             Spacer(Modifier.height(6.dp))
             Shelf(radius)
+        }
+        HomeStyle.SPEED_DIAL -> Column(Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = 16.dp)) {
+            Bar(48.dp, 6.dp)
+            Spacer(Modifier.height(8.dp))
+            repeat(3) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    repeat(3) {
+                        Box(Modifier.weight(1f).aspectRatio(1f).clip(radius).background(ArtFill))
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+            }
         }
     }
 }

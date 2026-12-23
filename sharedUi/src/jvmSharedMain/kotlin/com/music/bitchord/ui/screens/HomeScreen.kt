@@ -101,7 +101,7 @@ private val HOME_TITLE_LIFT = 28.dp
 private const val RECENTS_TITLE = "Recents"
 private const val RECENT_TRACKS_PER_COLUMN = 4
 
-private fun List<ShelfItem>.playingItemMatcher(song: Song?): (ShelfItem) -> Boolean {
+internal fun List<ShelfItem>.playingItemMatcher(song: Song?): (ShelfItem) -> Boolean {
     song ?: return { false }
     // The card that was played, when the shelf holds it, and only that one —
     // see [com.music.bitchord.data.model.playingRowMatcher], which rows use.
@@ -185,6 +185,15 @@ fun HomeScreen(
 
     val homeStyle = LocalHomeStyle.current
     val isDesktopLayout = LocalIsDesktopLayout.current
+    val speedDialSetting by SpeedDialSetting.enabled.collectAsStateWithLifecycle()
+    val showSpeedDial = homeStyle == HomeStyle.SPEED_DIAL || speedDialSetting
+    val speedDialSource = remember(state, showSpeedDial) {
+        if (!showSpeedDial) null
+        else {
+            val shelves = (state as? UiState.Success)?.data.orEmpty()
+            shelves.firstOrNull { isSpeedDialSource(it.title) } ?: shelves.firstOrNull { it.items.isNotEmpty() }
+        }
+    }
     val heroPick = remember(topPicks, state) {
         topPicks?.firstOrNull() ?: (state as? UiState.Success)?.data?.firstOrNull()?.items?.firstOrNull()
     }
@@ -195,8 +204,8 @@ fun HomeScreen(
             ?.take(4)
             .orEmpty()
     }
-    val deckItems = remember(state, isDesktopLayout) {
-        if (!shouldShowAndroidHomeFannedDeck(isDesktopLayout)) {
+    val deckItems = remember(state, isDesktopLayout, showSpeedDial) {
+        if (showSpeedDial || !shouldShowAndroidHomeFannedDeck(isDesktopLayout)) {
             emptyList()
         } else {
             val shelves = (state as? UiState.Success)?.data.orEmpty()
@@ -237,7 +246,22 @@ fun HomeScreen(
                     )
                 }
             }
-            if (shouldShowAndroidHomeFannedDeck(isDesktopLayout)) {
+            if (showSpeedDial) {
+                if (state is UiState.Loading) {
+                    speedDialSkeleton()
+                } else if (speedDialSource != null) {
+                    item(key = "home-speed-dial") {
+                        SpeedDialShelf(
+                            shelf = speedDialSource,
+                            title = stringResource(Res.string.speed_dial),
+                            onItemClick = { onItemClick(it, speedDialSource.title) },
+                            onItemLongPress = onItemLongPress,
+                            currentSong = currentSong,
+                            isPlaying = isPlaying,
+                        )
+                    }
+                }
+            } else if (shouldShowAndroidHomeFannedDeck(isDesktopLayout)) {
                 item(key = "home-fanned-deck") {
                     HomeFannedCardDeck(
                         items = deckItems,
@@ -312,8 +336,13 @@ fun HomeScreen(
                     if (recentlyPlayedLoading) {
                         recentlyPlayedSkeleton()
                     }
+                    val visibleShelves = if (showSpeedDial && speedDialSource != null && isSpeedDialSource(speedDialSource.title)) {
+                        state.data.filterNot { it === speedDialSource }
+                    } else {
+                        state.data
+                    }
                     itemsIndexedShelves(
-                        shelves = state.data,
+                        shelves = visibleShelves,
                         onMoodClick = onMoodClick,
                         onMoodsShowAll = onMoodsShowAll,
                         onItemClick = onItemClick,
@@ -596,7 +625,7 @@ private const val LOGO_ASPECT = 730f / 484f
  * Home and Explore never pass it, so their heading is unchanged.
  */
 @Composable
-internal fun SectionHeader(title: String, subtitle: String = "", onShowAll: (() -> Unit)? = null) {
+internal fun SectionHeader(title: String, subtitle: String = "", onShowAll: (() -> Unit)? = null, large: Boolean = false) {
     val displayTitle = localizeShelfTitle(title)
     val displaySubtitle = localizeShelfSubtitle(subtitle)
     Row(
@@ -608,7 +637,7 @@ internal fun SectionHeader(title: String, subtitle: String = "", onShowAll: (() 
         Column(Modifier.weight(1f)) {
             Text(
                 text = displayTitle,
-                style = MaterialTheme.typography.titleMedium,
+                style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

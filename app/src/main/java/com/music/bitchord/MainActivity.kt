@@ -207,8 +207,13 @@ import com.music.bitchord.ui.screens.SPOTIFY_BROWSE_ID
 import com.music.bitchord.ui.screens.libraryLinks
 import com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
 import com.music.bitchord.connect.LanConnect
+import com.music.bitchord.data.scrobbling.ResonanceManager
+import com.music.bitchord.playback.karaoke.KaraokeDevice
+import com.music.bitchord.ui.components.ResonanceLoginAlert
 import com.music.bitchord.ui.screens.ConnectPairingAlert
 import com.music.bitchord.ui.screens.ConnectScreen
+import com.music.bitchord.ui.screens.KaraokeAlertHost
+import com.music.bitchord.ui.screens.SpeedDialSetting
 import com.music.bitchord.ui.screens.ListenTogetherScreen
 import com.music.bitchord.ui.screens.PartyServerEditor
 import com.music.bitchord.ui.screens.SignatureApiEditor
@@ -461,6 +466,8 @@ class MainActivity : AppCompatActivity() {
         // Likewise for a link tapped or shared from another app — see [MusicLink].
         MusicLink.consume(intent)
         LanConnect.init(applicationContext)
+        KaraokeDevice.install(applicationContext)
+        SpeedDialSetting.enabled = AppSettings.homeSpeedDial
         setContent {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
             val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
@@ -753,6 +760,7 @@ private fun BitChordApp(
     var showAccountSelector by remember { mutableStateOf(false) }
     var showListenBrainzLogin by remember { mutableStateOf(false) }
     var showLastfmLogin by remember { mutableStateOf(false) }
+    var showResonanceLogin by remember { mutableStateOf(false) }
     var showWebDavEditor by remember { mutableStateOf(false) }
     var showSmbEditor by remember { mutableStateOf(false) }
     // Discord Rich Presence: its own page under Account & integrations (a
@@ -3079,6 +3087,7 @@ private fun BitChordApp(
         BackHandler(enabled = showUpdateDialog) { showUpdateDialog = false }
         BackHandler(enabled = showListenBrainzLogin) { showListenBrainzLogin = false }
         BackHandler(enabled = showLastfmLogin) { showLastfmLogin = false }
+        BackHandler(enabled = showResonanceLogin) { showResonanceLogin = false }
         BackHandler(enabled = discordDialog != null) { discordDialog = null }
         BackHandler(enabled = editingSource != null) { editingSource = null }
         BackHandler(enabled = choosingSourceQuality != null) { choosingSourceQuality = null }
@@ -3305,6 +3314,7 @@ private fun BitChordApp(
                                 onSignOut = { viewModel.signOut() },
                                 onOpenListenBrainzLogin = { showListenBrainzLogin = true },
                                 onOpenLastfmLogin = { showLastfmLogin = true },
+                                onOpenResonanceLogin = { showResonanceLogin = true },
                                 onOpenDiscord = { navigator.push(AppRoute.Discord) },
                                 onOpenSpotify = { navigator.push(AppRoute.Spotify) },
                                 contentPadding = listPadding,
@@ -5562,6 +5572,7 @@ private fun BitChordApp(
                 onDecline = LanConnect::declinePairing,
             )
         }
+        KaraokeAlertHost(hazeState = hazeState)
 
         if (showSpotifyImportDialog || showPlaylistFileImportDialog) {
             val onPlaylistCreated: (MainViewModel.ImportedPlaylistResult, Int) -> Unit = { result, count ->
@@ -6160,6 +6171,49 @@ private fun BitChordApp(
                     showListenBrainzLogin = false
                 },
                 onDismiss = { showListenBrainzLogin = false },
+            )
+        }
+
+        if (showResonanceLogin) {
+            var resServer by remember { mutableStateOf(AppSettings.resonanceServer.value) }
+            var resUser by remember { mutableStateOf(AppSettings.resonanceUsername.value) }
+            var resKey by remember { mutableStateOf(AppSettings.resonanceApiKey.value) }
+            var resError by remember { mutableStateOf<String?>(null) }
+            var resLoading by remember { mutableStateOf(false) }
+            val resScope = rememberCoroutineScope()
+            val invalidMsg = stringResource(R.string.resonance_invalid)
+            ResonanceLoginAlert(
+                hazeState = hazeState,
+                serverInput = resServer,
+                onServerInputChange = { resServer = it; resError = null },
+                usernameInput = resUser,
+                onUsernameInputChange = { resUser = it; resError = null },
+                apiKeyInput = resKey,
+                onApiKeyInputChange = { resKey = it; resError = null },
+                error = resError,
+                loading = resLoading,
+                onSave = {
+                    val norm = ResonanceManager.normalizeServer(resServer)
+                    if (norm.isEmpty()) {
+                        resError = invalidMsg
+                        return@ResonanceLoginAlert
+                    }
+                    resLoading = true
+                    resScope.launch {
+                        val ok = withContext(Dispatchers.IO) {
+                            ResonanceManager.checkCredentials(norm, resUser.trim(), resKey.trim())
+                        }
+                        resLoading = false
+                        if (ok) {
+                            AppSettings.setResonanceCredentials(norm, resUser.trim(), resKey.trim())
+                            AppSettings.setResonanceEnabled(true)
+                            showResonanceLogin = false
+                        } else {
+                            resError = invalidMsg
+                        }
+                    }
+                },
+                onDismiss = { showResonanceLogin = false },
             )
         }
 

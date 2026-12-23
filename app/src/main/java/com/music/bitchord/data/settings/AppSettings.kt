@@ -951,6 +951,18 @@ object AppSettings {
     val listenBrainzEnabled = MutableStateFlow(false)
     val listenBrainzToken = MutableStateFlow("")
     val listenBrainzPrimaryArtistOnly = MutableStateFlow(false)
+    val resonanceEnabled = MutableStateFlow(false)
+    val resonanceServer = MutableStateFlow("")
+    val resonanceUsername = MutableStateFlow("")
+    val resonanceApiKey = MutableStateFlow("")
+    val resonancePrimaryArtistOnly = MutableStateFlow(false)
+    val resonanceThresholdPercent = MutableStateFlow(50)
+    val portraitCoverArt = MutableStateFlow(false)
+    val homeSpeedDial = MutableStateFlow(false)
+    val karaokeFeature = MutableStateFlow(false)
+    val karaokeEnabled = MutableStateFlow(false)
+    val karaokeMix = MutableStateFlow(com.music.bitchord.ui.player.KaraokeMix())
+    val karaokeStatus = MutableStateFlow(com.music.bitchord.ui.player.KaraokeStatus.Off)
     val spotifySpdcToken = MutableStateFlow("")
 
     // ── Discord Rich Presence ───────────────────────────────────────────
@@ -1316,6 +1328,7 @@ object AppSettings {
         signatureApiEnabled.value = prefs.getBoolean(KEY_SIGNATURE_API_ENABLED, false)
         signatureApiUrl.value = normalizeSignatureApiUrl(prefs.getString(KEY_SIGNATURE_API_URL, "").orEmpty())
         fullBleedArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_ARTWORK, true)
+        portraitCoverArt.value = prefs.getBoolean(KEY_PORTRAIT_COVER_ART, false)
         fullBleedDetailArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, false)
         showTotalDuration.value = prefs.getBoolean(KEY_SHOW_TOTAL_DURATION, false)
         // The old legacy mesh switch answers until a theme has been picked.
@@ -1351,6 +1364,14 @@ object AppSettings {
         playlistStyle.value = PlaylistStyle.fromWireName(prefs.getString(KEY_PLAYLIST_STYLE, null))
         playerSliderStyle.value = PlayerSliderStyle.fromWireName(prefs.getString(KEY_PLAYER_SLIDER_STYLE, null))
         homeStyle.value = HomeStyle.fromWireName(prefs.getString(KEY_HOME_STYLE, null))
+        homeSpeedDial.value = prefs.getBoolean(KEY_HOME_SPEED_DIAL, homeStyle.value == HomeStyle.SPEED_DIAL)
+        karaokeFeature.value = prefs.getBoolean(KEY_KARAOKE_FEATURE, false)
+        karaokeMix.value = com.music.bitchord.ui.player.KaraokeMix(
+            vocals = prefs.getFloat(KEY_KARAOKE_LEVEL, 0.2f).coerceIn(0f, 1f),
+            drums = prefs.getFloat(KEY_KARAOKE_DRUMS, 1f).coerceIn(0f, 1f),
+            bass = prefs.getFloat(KEY_KARAOKE_BASS, 1f).coerceIn(0f, 1f),
+            other = prefs.getFloat(KEY_KARAOKE_OTHER, 1f).coerceIn(0f, 1f),
+        )
         blurStrengthDp.value = CustomizationDefaults.clampBlurStrength(
             prefs.getFloat(KEY_BLUR_STRENGTH_DP, CustomizationDefaults.BLUR_STRENGTH_DP),
         )
@@ -1415,6 +1436,12 @@ object AppSettings {
         listenBrainzEnabled.value = prefs.getBoolean(KEY_LISTENBRAINZ_ENABLED, false)
         listenBrainzToken.value = secret(KEY_LISTENBRAINZ_TOKEN)
         listenBrainzPrimaryArtistOnly.value = prefs.getBoolean(KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY, false)
+        resonanceEnabled.value = prefs.getBoolean(KEY_RESONANCE_ENABLED, false)
+        resonanceServer.value = prefs.getString(KEY_RESONANCE_SERVER, "").orEmpty()
+        resonanceUsername.value = prefs.getString(KEY_RESONANCE_USERNAME, "").orEmpty()
+        resonanceApiKey.value = secret(KEY_RESONANCE_API_KEY)
+        resonancePrimaryArtistOnly.value = prefs.getBoolean(KEY_RESONANCE_PRIMARY_ARTIST_ONLY, false)
+        resonanceThresholdPercent.value = prefs.getInt(KEY_RESONANCE_THRESHOLD_PERCENT, 50).coerceIn(10, 100)
         spotifySpdcToken.value = secret(KEY_SPOTIFY_SPDC_TOKEN)
         replayGenres.value = prefs.getBoolean(KEY_REPLAY_GENRES, true)
         filterNonMusicAudio.value = prefs.getBoolean(KEY_FILTER_NON_MUSIC_AUDIO, true)
@@ -2182,6 +2209,11 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_FULL_BLEED_ARTWORK, value).apply()
     }
 
+    fun setPortraitCoverArt(value: Boolean) {
+        portraitCoverArt.value = value
+        prefs.edit().putBoolean(KEY_PORTRAIT_COVER_ART, value).apply()
+    }
+
     fun setFullBleedDetailArtwork(value: Boolean) {
         fullBleedDetailArtwork.value = value
         prefs.edit().putBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, value).apply()
@@ -2314,7 +2346,50 @@ object AppSettings {
         homeStyle.value = value
         if (::prefs.isInitialized) {
             prefs.edit().putString(KEY_HOME_STYLE, value.wireName).apply()
+            val speedDialOn = value == HomeStyle.SPEED_DIAL
+            if (homeSpeedDial.value != speedDialOn) {
+                homeSpeedDial.value = speedDialOn
+                prefs.edit().putBoolean(KEY_HOME_SPEED_DIAL, speedDialOn).apply()
+            }
         }
+    }
+
+    fun setHomeSpeedDial(value: Boolean) {
+        homeSpeedDial.value = value
+        prefs.edit().putBoolean(KEY_HOME_SPEED_DIAL, value).apply()
+        val targetStyle = if (value) HomeStyle.SPEED_DIAL else if (homeStyle.value == HomeStyle.SPEED_DIAL) HomeStyle.LISTEN_NOW else homeStyle.value
+        if (homeStyle.value != targetStyle) {
+            homeStyle.value = targetStyle
+            prefs.edit().putString(KEY_HOME_STYLE, targetStyle.wireName).apply()
+        }
+    }
+
+    fun setKaraokeFeature(value: Boolean) {
+        karaokeFeature.value = value
+        prefs.edit().putBoolean(KEY_KARAOKE_FEATURE, value).apply()
+        if (!value) {
+            karaokeEnabled.value = false
+            karaokeStatus.value = com.music.bitchord.ui.player.KaraokeStatus.Off
+        } else {
+            com.music.bitchord.playback.smart.AutomixModels.downloadKaraoke()
+        }
+    }
+
+    fun setKaraokeEnabled(enabled: Boolean) {
+        karaokeEnabled.value = enabled && karaokeFeature.value
+        if (!karaokeEnabled.value) karaokeStatus.value = com.music.bitchord.ui.player.KaraokeStatus.Off
+    }
+
+    fun setKaraokeLevel(stem: com.music.bitchord.ui.player.KaraokeStem, level: Float) {
+        val clamped = level.coerceIn(0f, 1f)
+        karaokeMix.value = karaokeMix.value.with(stem, clamped)
+        val key = when (stem) {
+            com.music.bitchord.ui.player.KaraokeStem.Vocals -> KEY_KARAOKE_LEVEL
+            com.music.bitchord.ui.player.KaraokeStem.Drums -> KEY_KARAOKE_DRUMS
+            com.music.bitchord.ui.player.KaraokeStem.Bass -> KEY_KARAOKE_BASS
+            com.music.bitchord.ui.player.KaraokeStem.Other -> KEY_KARAOKE_OTHER
+        }
+        prefs.edit().putFloat(key, clamped).apply()
     }
 
     fun setBlurStrengthDp(value: Float) {
@@ -2660,6 +2735,52 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY, value).apply()
     }
 
+    fun setResonanceEnabled(value: Boolean) {
+        resonanceEnabled.value = value
+        prefs.edit().putBoolean(KEY_RESONANCE_ENABLED, value).apply()
+    }
+
+    fun setResonanceCredentials(server: String, username: String, apiKey: String) {
+        val normalized = com.music.bitchord.data.scrobbling.ResonanceManager.normalizeServer(server)
+        val cleanUser = username.trim()
+        resonanceServer.value = normalized
+        resonanceUsername.value = cleanUser
+        resonanceApiKey.value = apiKey
+        prefs.edit()
+            .putString(KEY_RESONANCE_SERVER, normalized)
+            .putString(KEY_RESONANCE_USERNAME, cleanUser)
+            .apply()
+        putSecret(KEY_RESONANCE_API_KEY, apiKey)
+        if (!com.music.bitchord.data.scrobbling.ResonanceManager.isConfigured(normalized, cleanUser, apiKey)) {
+            ScrobbleRetry.clearResonance()
+        }
+    }
+
+    fun setResonancePrimaryArtistOnly(value: Boolean) {
+        resonancePrimaryArtistOnly.value = value
+        prefs.edit().putBoolean(KEY_RESONANCE_PRIMARY_ARTIST_ONLY, value).apply()
+    }
+
+    fun setResonanceThresholdPercent(value: Int) {
+        val clamped = value.coerceIn(10, 100)
+        resonanceThresholdPercent.value = clamped
+        prefs.edit().putInt(KEY_RESONANCE_THRESHOLD_PERCENT, clamped).apply()
+    }
+
+    fun clearResonance() {
+        resonanceEnabled.value = false
+        resonanceServer.value = ""
+        resonanceUsername.value = ""
+        resonanceApiKey.value = ""
+        prefs.edit()
+            .putBoolean(KEY_RESONANCE_ENABLED, false)
+            .remove(KEY_RESONANCE_SERVER)
+            .remove(KEY_RESONANCE_USERNAME)
+            .apply()
+        putSecret(KEY_RESONANCE_API_KEY, "")
+        ScrobbleRetry.clearResonance()
+    }
+
     /** Writes through to the encrypted store; pass "" to disconnect. */
     fun setDiscordToken(value: String) {
         discordToken.value = value
@@ -2990,6 +3111,7 @@ object AppSettings {
         KEY_LASTFM_API_KEY,
         KEY_LASTFM_SECRET,
         KEY_LISTENBRAINZ_TOKEN,
+        KEY_RESONANCE_API_KEY,
         KEY_SPOTIFY_SPDC_TOKEN,
     )
 
@@ -3127,6 +3249,7 @@ object AppSettings {
     private const val KEY_SIGNATURE_API_ENABLED = "signature_api_enabled"
     private const val KEY_SIGNATURE_API_URL = "signature_api_url"
     private const val KEY_FULL_BLEED_ARTWORK = "full_bleed_artwork"
+    private const val KEY_PORTRAIT_COVER_ART = "portrait_cover_art"
     private const val KEY_FULL_BLEED_DETAIL_ARTWORK = "full_bleed_detail_artwork"
     private const val KEY_SHOW_TOTAL_DURATION = "show_total_duration"
     private const val KEY_PLAYER_THEME = "player_theme"
@@ -3141,6 +3264,12 @@ object AppSettings {
     private const val KEY_PLAYLIST_STYLE = "playlist_style"
     private const val KEY_PLAYER_SLIDER_STYLE = "player_slider_style"
     private const val KEY_HOME_STYLE = "home_style"
+    private const val KEY_HOME_SPEED_DIAL = "home_speed_dial"
+    private const val KEY_KARAOKE_FEATURE = "karaoke_feature"
+    private const val KEY_KARAOKE_LEVEL = "karaoke_vocal_level"
+    private const val KEY_KARAOKE_DRUMS = "karaoke_drums_level"
+    private const val KEY_KARAOKE_BASS = "karaoke_bass_level"
+    private const val KEY_KARAOKE_OTHER = "karaoke_other_level"
     private const val KEY_BLUR_STRENGTH_DP = "blur_strength_dp"
     private const val KEY_BLUR_QUALITY = "blur_quality"
     private const val KEY_ELEMENT_BLUR = "element_blur"
@@ -3204,6 +3333,12 @@ object AppSettings {
     private const val KEY_LISTENBRAINZ_ENABLED = "listenbrainz_enabled"
     private const val KEY_LISTENBRAINZ_TOKEN = "listenbrainz_token"
     private const val KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY = "listenbrainz_primary_artist_only"
+    private const val KEY_RESONANCE_ENABLED = "resonance_enabled"
+    private const val KEY_RESONANCE_SERVER = "resonance_server"
+    private const val KEY_RESONANCE_USERNAME = "resonance_username"
+    private const val KEY_RESONANCE_API_KEY = "resonance_api_key"
+    private const val KEY_RESONANCE_PRIMARY_ARTIST_ONLY = "resonance_primary_artist_only"
+    private const val KEY_RESONANCE_THRESHOLD_PERCENT = "resonance_threshold_percent"
     private const val KEY_SPOTIFY_SPDC_TOKEN = "spotify_spdc_token"
 
     private const val KEY_DISCORD_USERNAME = "discord_username"

@@ -1689,4 +1689,28 @@
     <string name="hide_player_handle_subtitle">Hide the top drag pill inside Now Playing (swipe down still closes)</string>
     <string name="bluetooth_auto_play">Auto-play on Bluetooth connect</string>
     <string name="bluetooth_auto_play_subtitle">Resume paused music when headphones or a car connect</string>
+
+    <string name="ok">OK</string>
+    <string name="resonance">Resonance</string>
+    <string name="resonance_login">Sign in to Resonance</string>
+    <string name="resonance_login_description">Scrobble your plays to a self-hosted Resonance server using your username and API key.</string>
+    <string name="resonance_server">Server URL</string>
+    <string name="resonance_server_hint">https://resonance.example.com</string>
+    <string name="resonance_api_key">API key</string>
+    <string name="resonance_enter_details">Enter server URL, username, and API key.</string>
+    <string name="resonance_invalid">Invalid Resonance server URL or credentials.</string>
+    <string name="resonance_https_required">Use HTTPS for non-local Resonance servers.</string>
+    <string name="resonance_threshold">Scrobble threshold</string>
+    <string name="resonance_threshold_subtitle">Send a listen after playing %1$d%% of the track</string>
+    <string name="karaoke_setting">Karaoke vocal separation</string>
+    <string name="karaoke_setting_subtitle">Separate vocals on-device using an optional 26 MB AI model</string>
+    <string name="karaoke_setting_unsupported">Not supported on this device</string>
+    <string name="karaoke_enable_title">Enable Karaoke?</string>
+    <string name="karaoke_enable_warning">Karaoke downloads a 26 MB on-device AI model to separate vocals and instruments in real time. Audio processing uses extra battery and CPU while enabled.</string>
+    <string name="karaoke_enable">Enable</string>
+    <string name="speed_dial">Speed dial</string>
+    <string name="speed_dial_subtitle">Show a 3-row quick-access grid at the top of Home</string>
+    <string name="portrait_cover_art">4:3 cover art</string>
+    <string name="player_theme_glassy">Simple Glassy</string>
+    <string name="player_theme_glassy_subtitle">Blurred artwork backdrop with frosted controls card</string>
 </resources>

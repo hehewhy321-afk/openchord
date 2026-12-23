@@ -74,6 +74,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -290,6 +291,7 @@ fun SettingsScreen(
     val signatureApiEnabled by AppSettings.signatureApiEnabled.collectAsStateWithLifecycle()
     val signatureApiUrl by AppSettings.signatureApiUrl.collectAsStateWithLifecycle()
     val fullBleedArtwork by AppSettings.fullBleedArtwork.collectAsStateWithLifecycle()
+    val portraitCoverArt by AppSettings.portraitCoverArt.collectAsStateWithLifecycle()
     val fullBleedDetailArtwork by AppSettings.fullBleedDetailArtwork.collectAsStateWithLifecycle()
     val showTotalDuration by AppSettings.showTotalDuration.collectAsStateWithLifecycle()
     val playerTheme by AppSettings.playerTheme.collectAsStateWithLifecycle()
@@ -361,6 +363,9 @@ fun SettingsScreen(
     val hideHomeVideos by AppSettings.hideHomeVideos.collectAsStateWithLifecycle()
     val hideTopPicks by AppSettings.hideTopPicks.collectAsStateWithLifecycle()
     val hideHomeMoods by AppSettings.hideHomeMoods.collectAsStateWithLifecycle()
+    val homeSpeedDial by AppSettings.homeSpeedDial.collectAsStateWithLifecycle()
+    val karaokeFeature by AppSettings.karaokeFeature.collectAsStateWithLifecycle()
+    val karaokeUnsupported by com.music.bitchord.playback.karaoke.KaraokeDevice.unsupported.collectAsStateWithLifecycle()
     val smartVersionAlignment by AppSettings.smartVersionAlignment.collectAsStateWithLifecycle()
     val filterNonMusicAudio by AppSettings.filterNonMusicAudio.collectAsStateWithLifecycle()
     val localMusicFolderUri by AppSettings.localMusicFolderUri.collectAsStateWithLifecycle()
@@ -1203,6 +1208,21 @@ fun SettingsScreen(
                     onClick = { AppSettings.setHideHomeMoods(!hideHomeMoods) },
                 )
             }
+            val speedDialTitle = stringResource(R.string.speed_dial)
+            row(speedDialTitle, "speed dial", "listen again", "grid", "home") {
+                SettingsRow(
+                    icon = SfIcons.AutoAwesome,
+                    title = speedDialTitle,
+                    subtitle = stringResource(R.string.speed_dial_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = homeSpeedDial,
+                            onCheckedChange = AppSettings::setHomeSpeedDial,
+                        )
+                    },
+                    onClick = { AppSettings.setHomeSpeedDial(!homeSpeedDial) },
+                )
+            }
             val squareVideoThumbnailsTitle = stringResource(R.string.square_video_thumbnails)
             row(squareVideoThumbnailsTitle, "video", "thumbnail", "cover", "artwork", "player") {
                 SettingsRow(
@@ -1408,6 +1428,16 @@ fun SettingsScreen(
                         },
                         onClick = { AppSettings.setFullBleedArtwork(!fullBleedArtwork) },
                     )
+                }
+                if (fullBleedArtwork) {
+                    val portraitCoverArtTitle = stringResource(R.string.portrait_cover_art)
+                    row(portraitCoverArtTitle, "4:3", "3:4", "portrait", "artwork", "cover", divided = false) {
+                        SettingsSubRow(
+                            title = portraitCoverArtTitle,
+                            checked = portraitCoverArt,
+                            onCheckedChange = AppSettings::setPortraitCoverArt,
+                        )
+                    }
                 }
             }
             // Listed at every width: the page itself keeps the framed sleeve
@@ -2116,6 +2146,35 @@ fun SettingsScreen(
                     onClick = { AppSettings.setShowQueueHistory(!showQueueHistory) },
                 )
             }
+            val karaokeSettingTitle = stringResource(R.string.karaoke_setting)
+            row(karaokeSettingTitle, "karaoke", "vocal", "vocals", "mic", "stems", "sing") {
+                SettingsRow(
+                    icon = androidx.compose.material.icons.Icons.Rounded.Mic,
+                    title = karaokeSettingTitle,
+                    subtitle = if (karaokeUnsupported) {
+                        stringResource(R.string.karaoke_setting_unsupported)
+                    } else {
+                        stringResource(R.string.karaoke_setting_subtitle)
+                    },
+                    enabled = !karaokeUnsupported || karaokeFeature,
+                    trailing = {
+                        IosSwitch(
+                            checked = karaokeFeature,
+                            enabled = !karaokeUnsupported || karaokeFeature,
+                            onCheckedChange = { on ->
+                                if (on) KaraokeAlert.asking = true else AppSettings.setKaraokeFeature(false)
+                            },
+                        )
+                    },
+                    onClick = {
+                        if (karaokeFeature) {
+                            AppSettings.setKaraokeFeature(false)
+                        } else if (!karaokeUnsupported) {
+                            KaraokeAlert.asking = true
+                        }
+                    },
+                )
+            }
             val hideSongStatusTitle = stringResource(R.string.hide_song_status)
             row(hideSongStatusTitle, "player", "playing from", "played by") {
                 SettingsRow(
@@ -2590,6 +2649,7 @@ private fun PlayerTheme.localizedLabel(): String = stringResource(
         PlayerTheme.DEFAULT -> R.string.player_theme_default
         PlayerTheme.LEGACY -> R.string.player_theme_legacy
         PlayerTheme.SIMPLE -> R.string.player_theme_simple
+        PlayerTheme.GLASSY -> R.string.player_theme_glassy
     },
 )
 
@@ -2599,6 +2659,7 @@ private fun PlayerTheme.description(): String = stringResource(
         PlayerTheme.DEFAULT -> R.string.player_theme_default_subtitle
         PlayerTheme.LEGACY -> R.string.player_theme_legacy_subtitle
         PlayerTheme.SIMPLE -> R.string.player_theme_simple_subtitle
+        PlayerTheme.GLASSY -> R.string.player_theme_glassy_subtitle
     },
 )
 

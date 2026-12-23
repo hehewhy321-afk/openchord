@@ -8,6 +8,7 @@ import com.music.bitchord.data.innertube.InnertubeParser
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.appearance.PlayerSliderStyle
 import com.music.bitchord.data.innertube.StreamResolver
+import com.music.bitchord.data.scrobbling.ResonanceManager
 import com.music.bitchord.data.sources.builtin.SharedSourceManager
 import com.music.openchord.desktop.platform.DesktopSourceRuntime
 import com.music.bitchord.data.lyrics.LyricLine
@@ -587,6 +588,8 @@ class DesktopViewModel(
     private var activePlayStartNano: Long? = null
     private var accumulatedSongMs: Long = 0L
     private var countedPlayForCurrentLoad: Boolean = false
+    private var resonanceScrobbledForCurrentLoad: Boolean = false
+    private var activeSongStartedEpochSec: Long = 0L
 
     private var lastMediaSongId: String? = null
     private var lastMediaPlaying: Boolean? = null
@@ -2879,6 +2882,8 @@ class DesktopViewModel(
             activeStatsSong = song
             accumulatedSongMs = 0L
             countedPlayForCurrentLoad = false
+            resonanceScrobbledForCurrentLoad = false
+            activeSongStartedEpochSec = clockMs() / 1000L
         }
         val generation = loadGeneration.incrementAndGet()
         trackLoadJob?.cancel()
@@ -2955,6 +2960,27 @@ class DesktopViewModel(
                 }
                 if (activePlayStartNano == null) {
                     activePlayStartNano = System.nanoTime()
+                    if (settings.resonanceEnabled.value) {
+                        val srv = settings.resonanceServer.value
+                        val usr = settings.resonanceUsername.value
+                        val key = settings.resonanceApiKey.value
+                        if (ResonanceManager.isConfigured(srv, usr, key)) {
+                            val posMs = engine.state.value.positionMs.coerceAtLeast(0L)
+                            val durMs = engine.state.value.durationMs.takeIf { it > 0L }
+                            val primaryOnly = settings.resonancePrimaryArtistOnly.value
+                            scope.launch(ioDispatcher) {
+                                ResonanceManager.submitPlayingNow(
+                                    server = srv,
+                                    username = usr,
+                                    apiKey = key,
+                                    song = song,
+                                    positionMs = posMs,
+                                    durationMsOverride = durMs,
+                                    primaryArtistOnly = primaryOnly,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         } else {
@@ -2995,12 +3021,50 @@ class DesktopViewModel(
                     timestampMs = clockMs(),
                 )
             }
+            if (!resonanceScrobbledForCurrentLoad && settings.resonanceEnabled.value) {
+                val srv = settings.resonanceServer.value
+                val usr = settings.resonanceUsername.value
+                val key = settings.resonanceApiKey.value
+                if (ResonanceManager.isConfigured(srv, usr, key)) {
+                    val durMs = engine.state.value.durationMs.takeIf { it > 0L }
+                    val threshold = if (durMs != null) {
+                        ResonanceManager.thresholdMs(durMs, settings.resonanceThresholdPercent.value)
+                    } else {
+                        PLAY_COUNT_THRESHOLD_MS
+                    }
+                    val crossed = (threshold > 0L && accumulatedSongMs >= threshold) ||
+                        (forceCountPlay && accumulatedSongMs >= PLAY_COUNT_THRESHOLD_MS)
+                    if (crossed) {
+                        resonanceScrobbledForCurrentLoad = true
+                        val artist = if (settings.resonancePrimaryArtistOnly.value) {
+                            ResonanceManager.primaryArtistOf(song.artist)
+                        } else {
+                            song.artist
+                        }
+                        val listenedAt = activeSongStartedEpochSec.takeIf { it > 0L } ?: (clockMs() / 1000L)
+                        scope.launch(ioDispatcher) {
+                            ResonanceManager.submitListen(
+                                server = srv,
+                                username = usr,
+                                apiKey = key,
+                                artist = artist,
+                                track = song.title,
+                                album = song.albumName,
+                                durationMs = durMs,
+                                listenedAtSeconds = listenedAt,
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         if (resetTrack) {
             activeStatsSong = null
             accumulatedSongMs = 0L
             countedPlayForCurrentLoad = false
+            resonanceScrobbledForCurrentLoad = false
+            activeSongStartedEpochSec = 0L
         }
     }
 

@@ -101,6 +101,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.appearance.LyricsWordAnimation
 import com.music.bitchord.data.appearance.PlayerSliderStyle
+import com.music.bitchord.data.scrobbling.ResonanceManager
 import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.AutomixPerformanceMode
 import com.music.bitchord.playback.EqLayout
@@ -552,7 +553,7 @@ fun DesktopSettingsScreen(
                         )
                         val showAccounts = shouldShowSection(
                             isSearching, normalizedQuery, selectedCategory, SettingsCategory.ACCOUNTS,
-                            "accounts youtube login sign in devices connect phone pc pair handoff discord rich presence details audio quality activity lastfm last.fm scrobble listenbrainz token",
+                            "accounts youtube login sign in devices connect phone pc pair handoff discord rich presence details audio quality activity lastfm last.fm scrobble listenbrainz resonance api key server token",
                         )
                         val showContent = shouldShowSection(
                             isSearching, normalizedQuery, selectedCategory, SettingsCategory.CONTENT,
@@ -642,6 +643,7 @@ fun DesktopSettingsScreen(
                                 onOpenDevices = onOpenDevices,
                                 onOpenSignIn = onOpenSignIn,
                                 onDiscordRpcEnabledChange = onDiscordRpcEnabledChange,
+                                onShowMessage = onShowMessage,
                                 onTextInputFocusChanged = onTextInputFocusChanged,
                             )
                         }
@@ -1879,6 +1881,7 @@ private fun AccountsScrobbleDiscordSection(
     onOpenDevices: () -> Unit,
     onOpenSignIn: () -> Unit,
     onDiscordRpcEnabledChange: (Boolean) -> Unit,
+    onShowMessage: (String) -> Unit,
     onTextInputFocusChanged: (Boolean) -> Unit,
 ) {
     val discordRpcEnabled by settings.discordRpcEnabled.collectAsStateWithLifecycle()
@@ -1897,8 +1900,20 @@ private fun AccountsScrobbleDiscordSection(
     val listenBrainzToken by settings.listenBrainzToken.collectAsStateWithLifecycle()
     val listenBrainzPrimaryArtistOnly by settings.listenBrainzPrimaryArtistOnly.collectAsStateWithLifecycle()
 
+    val resonanceEnabled by settings.resonanceEnabled.collectAsStateWithLifecycle()
+    val resonanceServer by settings.resonanceServer.collectAsStateWithLifecycle()
+    val resonanceUsername by settings.resonanceUsername.collectAsStateWithLifecycle()
+    val resonanceApiKey by settings.resonanceApiKey.collectAsStateWithLifecycle()
+    val resonancePrimaryArtistOnly by settings.resonancePrimaryArtistOnly.collectAsStateWithLifecycle()
+    val resonanceThresholdPercent by settings.resonanceThresholdPercent.collectAsStateWithLifecycle()
+
     var discordNameInput by remember(discordActivityName) { mutableStateOf(discordActivityName) }
     var lbTokenInput by remember(listenBrainzToken) { mutableStateOf(listenBrainzToken) }
+    var resServerInput by remember(resonanceServer) { mutableStateOf(resonanceServer) }
+    var resUserInput by remember(resonanceUsername) { mutableStateOf(resonanceUsername) }
+    var resKeyInput by remember(resonanceApiKey) { mutableStateOf(resonanceApiKey) }
+    var checkingResonance by remember { mutableStateOf(false) }
+    val scrobbleScope = rememberCoroutineScope()
 
     SettingsSectionCard(
         icon = Icons.Rounded.Devices,
@@ -2053,6 +2068,91 @@ private fun AccountsScrobbleDiscordSection(
                 .fillMaxWidth()
                 .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
         )
+    }
+
+    SettingsSectionCard(
+        icon = Icons.Rounded.Sync,
+        title = "Resonance Scrobbling",
+        subtitle = "Self-hosted Resonance server scrobbling (/api/v1/users/{name}/listens)",
+        trailing = {
+            Switch(
+                checked = resonanceEnabled,
+                onCheckedChange = settings::setResonanceEnabled,
+            )
+        },
+    ) {
+        SettingsSwitchRow(
+            title = "Primary Artist Only",
+            subtitle = "Send only the lead artist credit to Resonance",
+            checked = resonancePrimaryArtistOnly,
+            onCheckedChange = settings::setResonancePrimaryArtistOnly,
+        )
+        SettingsSliderRow(
+            label = "Scrobble Threshold",
+            valueText = "$resonanceThresholdPercent%",
+            value = resonanceThresholdPercent.toFloat(),
+            valueRange = 10f..100f,
+            onValueChange = { settings.setResonanceThresholdPercent(it.roundToInt()) },
+        )
+        OutlinedTextField(
+            value = resServerInput,
+            onValueChange = {
+                resServerInput = it
+                settings.setResonanceServer(it)
+            },
+            singleLine = true,
+            label = { Text("Server URL") },
+            placeholder = { Text("https://resonance.env.pm") },
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
+        )
+        OutlinedTextField(
+            value = resUserInput,
+            onValueChange = {
+                resUserInput = it
+                settings.setResonanceUsername(it)
+            },
+            singleLine = true,
+            label = { Text("Username") },
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
+        )
+        OutlinedTextField(
+            value = resKeyInput,
+            onValueChange = {
+                resKeyInput = it
+                settings.setResonanceApiKey(it)
+            },
+            singleLine = true,
+            label = { Text("API Key") },
+            placeholder = { Text("Bearer API key") },
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
+        )
+        OutlinedButton(
+            enabled = !checkingResonance && ResonanceManager.isConfigured(resServerInput, resUserInput, resKeyInput),
+            onClick = {
+                checkingResonance = true
+                scrobbleScope.launch {
+                    val ok = withContext(Dispatchers.IO) {
+                        ResonanceManager.checkCredentials(resServerInput, resUserInput, resKeyInput)
+                    }
+                    checkingResonance = false
+                    onShowMessage(
+                        if (ok) "Resonance connection verified!" else "Resonance rejected those credentials or server URL.",
+                    )
+                }
+            },
+        ) {
+            if (checkingResonance) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(if (checkingResonance) "Checking…" else "Test Connection")
+        }
     }
 }
 

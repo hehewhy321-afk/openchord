@@ -35,6 +35,11 @@ enum class HomeStyle(
         wireName = "hop_in",
         displayName = "Hop In",
         subtitle = "Two-column quick-launch cards at the top of Home",
+    ),
+    SPEED_DIAL(
+        wireName = "speed_dial",
+        displayName = "Speed Dial",
+        subtitle = "3-row horizontal cover grid at the top of Home",
     );
 
     companion object {

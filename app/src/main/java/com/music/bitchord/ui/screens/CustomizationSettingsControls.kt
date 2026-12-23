@@ -254,6 +254,17 @@ internal fun HomeStyleCustomizationRow() {
                             }
                             drawRoundRect(muted, Offset(size.width * 0.12f, size.height * 0.72f), Size(size.width * 0.76f, size.height * 0.14f), CornerRadius(4f))
                         }
+                        HomeStyle.SPEED_DIAL -> {
+                            val cellW = size.width * 0.22f
+                            val cellH = size.height * 0.20f
+                            val gapX = size.width * 0.05f
+                            val gapY = size.height * 0.06f
+                            for (r in 0..2) for (c in 0..2) {
+                                val x = size.width * 0.12f + c * (cellW + gapX)
+                                val y = size.height * 0.15f + r * (cellH + gapY)
+                                drawRoundRect(if (r == 0 && c == 0) accent else muted, Offset(x, y), Size(cellW, cellH), CornerRadius(4f))
+                            }
+                        }
                     }
                 }
             }

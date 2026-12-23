@@ -154,8 +154,12 @@ import com.music.bitchord.data.model.isUnresolvedSpotify
 import com.music.bitchord.data.remote.RemoteArtworkStore
 import com.music.bitchord.data.scrobbling.LastFM
 import com.music.bitchord.data.scrobbling.ListenBrainzManager
+import com.music.bitchord.data.scrobbling.ResonanceManager
 import com.music.bitchord.data.scrobbling.ScrobbleRetry
 import com.music.bitchord.data.scrobbling.ScrobbleManager
+import com.music.bitchord.playback.karaoke.KaraokeMasks
+import com.music.bitchord.playback.karaoke.TrackMasks
+import com.music.bitchord.ui.player.KaraokeStatus
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.BitPerfectMode
@@ -532,6 +536,36 @@ class PlaybackService : MediaLibraryService() {
         feed
     }
 
+    private var cachedExploreSections: Pair<Long, List<com.music.bitchord.data.model.MoodGenreSection>>? = null
+    private val exploreMutex = Mutex()
+    private val EXPLORE_CACHE_TTL_MS = 300_000L
+
+    private suspend fun cachedExploreSections(): List<com.music.bitchord.data.model.MoodGenreSection>? = exploreMutex.withLock {
+        cachedExploreSections?.let { (at, sections) ->
+            if (SystemClock.elapsedRealtime() - at < EXPLORE_CACHE_TTL_MS && sections.isNotEmpty()) return sections
+        }
+        val sections = try {
+            withTimeoutOrNull(4_000L) {
+                YtMusicRepository.moodAndGenres().getOrNull()
+            }
+        } catch (_: Exception) {
+            null
+        }
+        if (!sections.isNullOrEmpty()) {
+            cachedExploreSections = SystemClock.elapsedRealtime() to sections
+        }
+        sections
+    }
+
+    private fun MediaItem.inGroup(title: String): MediaItem {
+        val extras = Bundle(mediaMetadata.extras ?: Bundle.EMPTY).apply {
+            putString(CONTENT_STYLE_GROUP_TITLE, title)
+        }
+        return buildUpon()
+            .setMediaMetadata(mediaMetadata.buildUpon().setExtras(extras).build())
+            .build()
+    }
+
     private var cachedPlaylistCards: Pair<Long, List<ShelfItem>>? = null
     private var cachedPlaylistCookie: String? = null
     private val playlistsMutex = Mutex()
@@ -724,6 +758,63 @@ class PlaybackService : MediaLibraryService() {
      */
     private val loudnessA = LoudnessProcessor().apply { gainFor = ::loudnessGainFor }
     private val loudnessB = LoudnessProcessor().apply { gainFor = ::loudnessGainFor }
+    private val karaokeA = KaraokeProcessor()
+    private val karaokeB = KaraokeProcessor()
+    private val karaokeMasks by lazy { KaraokeMasks(this) }
+    private var karaokeTrack: TrackMasks? = null
+    private var karaokeSongId: String? = null
+    private var karaokeSilentTicks = 0
+    private var resonanceThresholdJob: Job? = null
+    private var resonanceCountedStartMs: Long = 0L
+    private fun resonanceAlreadyCounted(startMs: Long): Boolean = startMs > 0L && resonanceCountedStartMs == startMs
+    private fun activeKaraoke(): KaraokeProcessor = if (activeFilter === transitionFilterA) karaokeA else karaokeB
+    private fun com.music.bitchord.ui.player.KaraokeMix.stemLevels(): FloatArray =
+        FloatArray(com.music.bitchord.playback.karaoke.StemSeparator.STEMS).also {
+            it[com.music.bitchord.playback.karaoke.StemSeparator.DRUMS] = drums
+            it[com.music.bitchord.playback.karaoke.StemSeparator.BASS] = bass
+            it[com.music.bitchord.playback.karaoke.StemSeparator.OTHER] = other
+            it[com.music.bitchord.playback.karaoke.StemSeparator.VOCALS] = vocals
+        }
+    private fun MediaItem.karaokeItem(durationMs: Long): KaraokeMasks.Item? {
+        val uri = localConfiguration?.uri ?: return null
+        val seconds = durationMs.takeIf { it != C.TIME_UNSET && it > 0 }?.div(1000.0) ?: 0.0
+        return KaraokeMasks.Item(mediaId, uri, seconds)
+    }
+    private fun syncKaraoke() {
+        val exoPlayer = player ?: return
+        val on = AppSettings.karaokeEnabled.value
+        val active = activeKaraoke()
+        val spare = if (active === karaokeA) karaokeB else karaokeA
+        spare.enabled = false
+        spare.setSources(null, null)
+        active.enabled = on
+        if (!on) {
+            active.setSources(null, null)
+            karaokeTrack = null
+            karaokeSongId = null
+            karaokeMasks.stop()
+            return
+        }
+        val item = exoPlayer.currentMediaItem
+        if (karaokeSongId == null) karaokeSongId = item?.mediaId
+        active.levels = AppSettings.karaokeMix.value.stemLevels()
+        val (current, upcoming) = karaokeMasks.follow(item?.karaokeItem(exoPlayer.duration), null)
+        karaokeTrack = current
+        active.setSources(current, upcoming)
+    }
+    private fun publishKaraoke() {
+        val exoPlayer = player ?: return
+        if (!AppSettings.karaokeEnabled.value) return
+        val track = karaokeTrack
+        track?.playheadAt(exoPlayer.currentPosition / 1000.0)
+        karaokeSilentTicks = if (exoPlayer.isPlaying && !activeKaraoke().running) karaokeSilentTicks + 1 else 0
+        AppSettings.karaokeStatus.value = when {
+            track?.failed == true -> KaraokeStatus.Failed
+            karaokeSilentTicks > 2 -> KaraokeStatus.NotOnThisOutput
+            track?.ready == true && !karaokeMasks.awaitingModel -> KaraokeStatus.Singing
+            else -> KaraokeStatus.Preparing
+        }
+    }
     private val mixerA = MixerFloatProcessor()
     private val mixerB = MixerFloatProcessor()
     private val stageA = StageFloatProcessor()
@@ -4620,14 +4711,27 @@ class PlaybackService : MediaLibraryService() {
         val ended = previousEnded
         val prevSong = listenBrainzSong
         val prevStart = listenBrainzStartMs
+        cancelResonanceThreshold()
         if (prevSong != null && ended && prevStart > 0L) {
             submitListenBrainzFinished(prevSong, prevStart, listenBrainzDurationMs)
+            if (!resonanceAlreadyCounted(prevStart)) {
+                submitResonanceFinished(prevSong, prevStart, listenBrainzDurationMs)
+            }
         }
+        resonanceCountedStartMs = 0L
         listenBrainzSong = newSong
         listenBrainzStartMs = if (exoPlayer.isPlaying) System.currentTimeMillis() else 0L
         listenBrainzDurationMs = durationMs
         if (newSong != null && exoPlayer.isPlaying) {
             submitListenBrainzPlayingNow(newSong, 0L, durationMs)
+            submitResonancePlayingNow(newSong, 0L, durationMs)
+            scheduleResonanceThreshold(newSong, durationMs)
+        }
+        // Karaoke is a per-song choice: turn it off when moving to a different track.
+        if (AppSettings.karaokeEnabled.value && karaokeSongId != null && mediaItem?.mediaId != karaokeSongId) {
+            AppSettings.setKaraokeEnabled(false)
+        } else if (AppSettings.karaokeEnabled.value) {
+            syncKaraoke()
         }
 
         // The renderer is still configured for the track that just ended at
@@ -7792,6 +7896,7 @@ class PlaybackService : MediaLibraryService() {
                 reverb = if (isChainA) reverbA else reverbB,
                 eightD = if (isChainA) eightDA else eightDB,
                 volumeCurve = if (isChainA) volumeCurveA else volumeCurveB,
+                karaoke = if (isChainA) karaokeA else karaokeB,
             )
             val precision = PrecisionAudioSink(
                 delegate = defaultSink,
@@ -8165,6 +8270,28 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             AppSettings.smartFadeEnabled.collect { enabled ->
                 if (!enabled) crossfade?.cancelAutoMixVisual()
+            }
+        }
+        scope.launch {
+            AppSettings.karaokeEnabled.collect { on ->
+                karaokeSilentTicks = 0
+                if (on && AppSettings.smartFadeEnabled.value) {
+                    crossfade?.cancelAutoMixVisual()
+                }
+                syncKaraoke()
+                if (on) {
+                    while (isActive && AppSettings.karaokeEnabled.value) {
+                        publishKaraoke()
+                        delay(500L)
+                    }
+                }
+            }
+        }
+        scope.launch {
+            AppSettings.karaokeMix.collect { mix ->
+                val levels = mix.stemLevels()
+                karaokeA.levels = levels
+                karaokeB.levels = levels
             }
         }
         scope.launch {
@@ -8832,6 +8959,71 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    private fun isResonanceScrobbling(): Boolean =
+        AppSettings.scrobblingAvailable &&
+            AppSettings.resonanceEnabled.value &&
+            ResonanceManager.isConfigured(
+                AppSettings.resonanceServer.value,
+                AppSettings.resonanceUsername.value,
+                AppSettings.resonanceApiKey.value,
+            )
+
+    private fun submitResonancePlayingNow(song: Song, positionMs: Long, durationMs: Long?) {
+        if (!isResonanceScrobbling()) return
+        val server = AppSettings.resonanceServer.value
+        val username = AppSettings.resonanceUsername.value
+        val apiKey = AppSettings.resonanceApiKey.value
+        val primaryOnly = AppSettings.resonancePrimaryArtistOnly.value
+        scope.launch {
+            ResonanceManager.submitPlayingNow(server, username, apiKey, song, positionMs, durationMs, primaryOnly)
+        }
+    }
+
+    private fun submitResonanceFinished(song: Song, startMs: Long, durationMs: Long?) {
+        if (!isResonanceScrobbling()) return
+        val endMs = System.currentTimeMillis()
+        scope.launch {
+            ScrobbleRetry.submitResonance(
+                song = song,
+                startMs = startMs,
+                endMs = endMs,
+                durationMs = durationMs,
+                primaryArtistOnly = AppSettings.resonancePrimaryArtistOnly.value,
+            )
+        }
+    }
+
+    private fun cancelResonanceThreshold() {
+        resonanceThresholdJob?.cancel()
+        resonanceThresholdJob = null
+    }
+
+    private fun scheduleResonanceThreshold(song: Song, durationMs: Long?) {
+        cancelResonanceThreshold()
+        if (!isResonanceScrobbling()) return
+        val resolvedMs = durationMs ?: player?.duration?.takeIf { it > 0L } ?: 0L
+        val targetMs = ResonanceManager.thresholdMs(resolvedMs, AppSettings.resonanceThresholdPercent.value)
+        if (targetMs < 0L) {
+            resonanceThresholdJob = scope.launch {
+                delay(2_000L)
+                if (listenBrainzSong?.videoId == song.videoId && player?.isPlaying == true) {
+                    scheduleResonanceThreshold(song, player?.duration?.takeIf { it > 0L })
+                }
+            }
+            return
+        }
+        val alreadyPlayedMs = (player?.currentPosition ?: 0L).coerceAtLeast(0L)
+        val remaining = (targetMs - alreadyPlayedMs).coerceAtLeast(0L)
+        resonanceThresholdJob = scope.launch {
+            delay(remaining)
+            val startMs = listenBrainzStartMs
+            if (listenBrainzSong?.videoId == song.videoId && startMs > 0L && !resonanceAlreadyCounted(startMs)) {
+                resonanceCountedStartMs = startMs
+                submitResonanceFinished(song, startMs, resolvedMs.takeIf { it > 0L })
+            }
+        }
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
         mediaSession
 
@@ -8862,6 +9054,8 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         crossfade?.cancelAutoMixVisual()
+        cancelResonanceThreshold()
+        karaokeMasks.stop()
         invalidateQueueUndo()
         queueUndoRestoreBatch = null
         queueUndoMutationSettled = null
@@ -9923,19 +10117,41 @@ class PlaybackService : MediaLibraryService() {
             pageSize: Int,
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future(Dispatchers.IO) {
-            val isGridFolder = parentId == MEDIA_ROOT_ID || parentId == MEDIA_PLAYLISTS_ID
+            val isGridFolder = parentId == MEDIA_ROOT_ID || parentId == MEDIA_PLAYLISTS_ID || parseMoodMediaId(parentId) != null
             val items: List<MediaItem> = when (parentId) {
+                // Four, because Android Auto draws the root as tabs and drops
+                // every child past KEY_ROOT_CHILDREN_LIMIT (4): a fifth tab took
+                // Downloads, the one folder that plays with no signal, with it.
                 MEDIA_ROOT_ID -> listOf(
-                    createFolderItem(MEDIA_QUICK_PICKS_ID, getString(R.string.auto_quick_picks), folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS),
-                    createFolderItem(MEDIA_RECENTS_ID, getString(R.string.auto_recents), folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS),
-                    createFolderItem(MEDIA_PLAYLISTS_ID, getString(R.string.playlists), folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS, isGrid = true),
+                    createFolderItem(MEDIA_QUICK_PICKS_ID, getString(R.string.shelf_quick_picks), folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS),
+                    createFolderItem(MEDIA_RECENTS_ID, getString(R.string.shelf_recents), folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS),
                     createFolderItem(MEDIA_LIKED_ID, getString(R.string.auto_liked), folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS),
-                    createFolderItem(MEDIA_MORE_ID, getString(R.string.more), folderType = MediaMetadata.FOLDER_TYPE_MIXED),
+                    createFolderItem(MEDIA_MORE_ID, getString(R.string.library), folderType = MediaMetadata.FOLDER_TYPE_MIXED),
                 )
                 MEDIA_MORE_ID -> listOf(
+                    createFolderItem(MEDIA_PLAYLISTS_ID, getString(R.string.playlists), folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS, isGrid = true),
+                    createFolderItem(MEDIA_EXPLORE_ID, getString(R.string.explore), folderType = MediaMetadata.FOLDER_TYPE_MIXED),
                     createFolderItem(MEDIA_DOWNLOADS_ID, getString(R.string.downloads), folderType = MediaMetadata.FOLDER_TYPE_MIXED),
                     createFolderItem(MEDIA_LOCAL_MUSIC_ID, getString(R.string.local_music), folderType = MediaMetadata.FOLDER_TYPE_MIXED),
                 )
+                MEDIA_EXPLORE_ID -> {
+                    val sections = cachedExploreSections()
+                    when {
+                        sections.isNullOrEmpty() || sections.none { it.items.isNotEmpty() } -> listOf(
+                            createInfoItem("msg:empty_explore", getString(R.string.nothing_to_explore)),
+                        )
+                        else -> sections.flatMap { section ->
+                            section.items.map { mood ->
+                                createFolderItem(
+                                    moodMediaId(mood.browseId, mood.params),
+                                    mood.title,
+                                    folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS,
+                                    isGrid = true,
+                                ).inGroup(section.title)
+                            }
+                        }
+                    }
+                }
                 MEDIA_RECENTS_ID -> {
                     val snapshot = snapshotRecents()
                     val songs = if (snapshot.isNotEmpty()) {
@@ -9972,10 +10188,13 @@ class PlaybackService : MediaLibraryService() {
                                 ?.mapNotNull { it.toSongOrNull() }
                                 ?.distinctBy { it.videoId }
                                 .orEmpty()
+                        }.ifEmpty {
+                            // No signal on a cold start: the first tab still plays, from downloads.
+                            Downloads.getDownloadedSongs(this@PlaybackService).take(MAX_AUTO_PAGE_SIZE)
                         }
                     }
                     songs.forEach { songCache[it.videoId] = it }
-                    if (songs.isNotEmpty()) autoBrowseItems(songs, QueueSource(getString(R.string.auto_quick_picks), PlaybackSourceType.BROWSE, parentId)) else listOf(
+                    if (songs.isNotEmpty()) autoBrowseItems(songs, QueueSource(getString(R.string.shelf_quick_picks), PlaybackSourceType.BROWSE, parentId)) else listOf(
                         createInfoItem(
                             "msg:empty_quick_picks",
                             getString(R.string.auto_empty_quick_picks_title),
@@ -10069,6 +10288,40 @@ class PlaybackService : MediaLibraryService() {
                 }
                 else -> {
                     when {
+                        parseMoodMediaId(parentId) != null -> {
+                            val (browseId, moodParams) = parseMoodMediaId(parentId)!!
+                            val shelves = try {
+                                withTimeoutOrNull(4_000L) {
+                                    YtMusicRepository.moodGenreShelves(browseId, moodParams).getOrNull()
+                                }
+                            } catch (_: Exception) {
+                                null
+                            }
+                            if (shelves.isNullOrEmpty()) {
+                                listOf(createInfoItem("msg:empty_explore", getString(R.string.nothing_to_explore)))
+                            } else {
+                                val out = mutableListOf<MediaItem>()
+                                val songs = mutableListOf<Song>()
+                                shelves.forEach { shelf ->
+                                    shelf.items.forEach { item ->
+                                        val song = item.toSongOrNull()
+                                        if (song != null) {
+                                            songs.add(song)
+                                        } else if (item.browseId != null) {
+                                            out.add(shelfToGridPlaylistItem(item).inGroup(shelf.title))
+                                        }
+                                    }
+                                }
+                                if (out.isEmpty() && songs.isNotEmpty()) {
+                                    songs.forEach { songCache[it.videoId] = it }
+                                    autoBrowseItems(songs, QueueSource(getString(R.string.explore), PlaybackSourceType.BROWSE, parentId))
+                                } else if (out.isNotEmpty()) {
+                                    out
+                                } else {
+                                    listOf(createInfoItem("msg:empty_explore", getString(R.string.nothing_to_explore)))
+                                }
+                            }
+                        }
                         parentId.startsWith("playlist:") || parentId.startsWith("browse:") -> {
                             val id = parentId.substringAfter(':')
                             val browseId = if (parentId.startsWith("playlist:")) "VL$id" else id
@@ -10132,10 +10385,11 @@ class PlaybackService : MediaLibraryService() {
                             .setFolderType(MediaMetadata.FOLDER_TYPE_MIXED)
                             .build(),
                     ).build()
-                MEDIA_RECENTS_ID -> createFolderItem(MEDIA_RECENTS_ID, getString(R.string.auto_recents), folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS)
-                MEDIA_QUICK_PICKS_ID -> createFolderItem(MEDIA_QUICK_PICKS_ID, getString(R.string.auto_quick_picks), folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS)
+                MEDIA_RECENTS_ID -> createFolderItem(MEDIA_RECENTS_ID, getString(R.string.shelf_recents), folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS)
+                MEDIA_QUICK_PICKS_ID -> createFolderItem(MEDIA_QUICK_PICKS_ID, getString(R.string.shelf_quick_picks), folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS)
                 MEDIA_PLAYLISTS_ID -> createFolderItem(MEDIA_PLAYLISTS_ID, getString(R.string.playlists), folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS, isGrid = true)
-                MEDIA_MORE_ID -> createFolderItem(MEDIA_MORE_ID, getString(R.string.more), folderType = MediaMetadata.FOLDER_TYPE_MIXED)
+                MEDIA_MORE_ID -> createFolderItem(MEDIA_MORE_ID, getString(R.string.library), folderType = MediaMetadata.FOLDER_TYPE_MIXED)
+                MEDIA_EXPLORE_ID -> createFolderItem(MEDIA_EXPLORE_ID, getString(R.string.explore), folderType = MediaMetadata.FOLDER_TYPE_MIXED)
                 MEDIA_LIKED_ID -> createFolderItem(MEDIA_LIKED_ID, getString(R.string.auto_liked), folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS)
                 MEDIA_DOWNLOADS_ID -> createFolderItem(MEDIA_DOWNLOADS_ID, getString(R.string.downloads))
                 MEDIA_LOCAL_MUSIC_ID -> createFolderItem(MEDIA_LOCAL_MUSIC_ID, getString(R.string.local_music))
@@ -10602,6 +10856,15 @@ class PlaybackService : MediaLibraryService() {
         folderType = if (item.browseId.startsWith("MPREb_")) MediaMetadata.FOLDER_TYPE_ALBUMS else MediaMetadata.FOLDER_TYPE_PLAYLISTS,
     )
 
+    /**
+     * How a folder's songs are laid out. Quick picks and Recents are for browsing by eye,
+     * so a grid of large covers; everything long (Liked songs, playlists, downloads)
+     * stays a list, which reads and scrolls better past a screenful.
+     */
+    private fun playableStyleFor(folderId: String): Int =
+        if (folderId == MEDIA_QUICK_PICKS_ID || folderId == MEDIA_RECENTS_ID) CONTENT_STYLE_GRID_ITEM_HINT_VALUE
+        else CONTENT_STYLE_LIST_ITEM_HINT_VALUE
+
     private fun createFolderItem(
         mediaId: String,
         title: String,
@@ -10610,21 +10873,36 @@ class PlaybackService : MediaLibraryService() {
         isGrid: Boolean = false,
     ): MediaItem {
         val style = if (isGrid) CONTENT_STYLE_GRID_ITEM_HINT_VALUE else CONTENT_STYLE_LIST_ITEM_HINT_VALUE
-        val extras = buildContentStyleBundle(style, CONTENT_STYLE_LIST_ITEM_HINT_VALUE)
+        val extras = buildContentStyleBundle(style, playableStyleFor(mediaId))
+        // Root tabs and Library's rows draw an icon beside their label on the head unit.
+        val icon = when (mediaId) {
+            MEDIA_QUICK_PICKS_ID -> R.drawable.ic_auto_tab_quick_picks
+            MEDIA_RECENTS_ID -> R.drawable.ic_auto_tab_recent
+            MEDIA_LIKED_ID -> R.drawable.ic_auto_tab_liked
+            MEDIA_MORE_ID -> R.drawable.ic_auto_tab_library
+            MEDIA_PLAYLISTS_ID -> R.drawable.ic_auto_row_playlists
+            MEDIA_EXPLORE_ID -> R.drawable.ic_auto_row_explore
+            MEDIA_DOWNLOADS_ID -> R.drawable.ic_auto_row_downloads
+            MEDIA_LOCAL_MUSIC_ID -> R.drawable.ic_auto_row_on_device
+            else -> null
+        }
         return MediaItem.Builder()
             .setMediaId(mediaId)
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(title)
                     .setSubtitle(subtitle)
+                    .setArtworkUri(icon?.let { Uri.parse("android.resource://$packageName/$it") })
                     .setIsBrowsable(true)
                     .setIsPlayable(false)
-                    .setFolderType(if (isGrid && folderType == MediaMetadata.FOLDER_TYPE_MIXED) MediaMetadata.FOLDER_TYPE_ALBUMS else folderType)
+                    .setFolderType(if (isGrid && mediaTypeIsMixed(folderType)) MediaMetadata.FOLDER_TYPE_ALBUMS else folderType)
                     .setExtras(extras)
                     .build(),
             )
             .build()
     }
+
+    private fun mediaTypeIsMixed(folderType: Int): Boolean = folderType == MediaMetadata.FOLDER_TYPE_MIXED
 
     private fun MediaItem.withGridStyle(): MediaItem {
         val currentExtras = mediaMetadata.extras ?: Bundle()
@@ -10729,6 +11007,10 @@ class PlaybackService : MediaLibraryService() {
         const val MEDIA_PLAYLISTS_ID = "playlists"
         const val MEDIA_MORE_ID = "more"
         const val MEDIA_LIKED_ID = "liked"
+        /** Library's Explore: YouTube's moods & genres. */
+        const val MEDIA_EXPLORE_ID = "explore"
+        /** Android Auto's section header for consecutive browse rows. */
+        const val CONTENT_STYLE_GROUP_TITLE = "android.media.browse.CONTENT_STYLE_GROUP_TITLE_HINT"
         /** See [scheduleForeignCachePurge]: comfortably past the longest crossfade. */
         const val FOREIGN_CACHE_PURGE_DELAY_MS = 30_000L
         /** How many upcoming tracks [scheduleForeignCachePurge] leaves alone for read-ahead and Automix. */
@@ -10739,10 +11021,22 @@ class PlaybackService : MediaLibraryService() {
         const val MAX_AUTO_SEARCH_QUERY_CHARS = 200
         const val MAX_AUTO_SEARCH_CACHE_ENTRIES = 20
 
+        internal fun moodMediaId(browseId: String, params: String?): String =
+            "mood:$browseId|${params.orEmpty()}"
+
+        internal fun parseMoodMediaId(mediaId: String): Pair<String, String?>? {
+            if (!mediaId.startsWith("mood:")) return null
+            val body = mediaId.removePrefix("mood:")
+            val sep = body.indexOf('|')
+            if (sep <= 0) return null
+            val browseId = body.substring(0, sep)
+            val params = body.substring(sep + 1).ifEmpty { null }
+            return browseId to params
+        }
+
         val ROOT_CHILDREN: List<String> = listOf(
             MEDIA_QUICK_PICKS_ID,
             MEDIA_RECENTS_ID,
-            MEDIA_PLAYLISTS_ID,
             MEDIA_LIKED_ID,
             MEDIA_MORE_ID,
         )

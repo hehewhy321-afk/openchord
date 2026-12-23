@@ -369,6 +369,12 @@ interface PlayerSettingsSource {
      */
     val automixDetail: StateFlow<String?>
     val smartFadeEnabled: StateFlow<Boolean>
+    val portraitCoverArt: StateFlow<Boolean> get() = defaultFalseState
+    val karaokeFeature: StateFlow<Boolean> get() = defaultFalseState
+    val karaokeEnabled: StateFlow<Boolean> get() = defaultFalseState
+    val karaokeMix: StateFlow<KaraokeMix> get() = defaultKaraokeMix
+    val karaokeStatus: StateFlow<KaraokeStatus> get() = defaultKaraokeStatus
+    val karaokeUnsupported: StateFlow<Boolean> get() = defaultFalseState
     val autoMixArtwork: StateFlow<AutoMixArtworkPreferences> get() = defaultAutoMixArtwork
     /** True only while an analysed Automix transition is audibly mixing two tracks. */
     val smartMixInProgress: StateFlow<Boolean>
@@ -408,6 +414,8 @@ interface PlayerSettingsSource {
     fun setLyricsGlow(value: Boolean) = Unit
     fun setLyricsTinted(value: Boolean) = Unit
     fun setPlayerSliderStyle(value: PlayerSliderStyle) = Unit
+    fun setKaraokeEnabled(enabled: Boolean) = Unit
+    fun setKaraokeLevel(stem: KaraokeStem, level: Float) = Unit
 }
 
 /** The player's name for the installed host's settings, read where AppSettings used to be. */
@@ -415,6 +423,8 @@ internal val PlayerSettings: PlayerSettingsSource
     get() = PlayerPlatform.host.settings
 
 private val defaultAutoMixArtwork: StateFlow<AutoMixArtworkPreferences> = MutableStateFlow(AutoMixArtworkPreferences())
+private val defaultKaraokeMix: StateFlow<KaraokeMix> = MutableStateFlow(KaraokeMix())
+private val defaultKaraokeStatus: StateFlow<KaraokeStatus> = MutableStateFlow(KaraokeStatus.Off)
 private val defaultDeckLayout: StateFlow<PlayerAppearanceLayout> = MutableStateFlow(PlayerAppearanceLayout.CLASSIC)
 private val defaultDeckThemeId: StateFlow<String> = MutableStateFlow(DeckSkin.FallbackCream.id)
 private val defaultDeckColorMode: StateFlow<DeckColorMode> = MutableStateFlow(DeckColorMode.ALBUM_ART)

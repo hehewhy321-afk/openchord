@@ -226,6 +226,9 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     private val _fullBleedArtwork = MutableStateFlow(true)
     override val fullBleedArtwork: StateFlow<Boolean> = _fullBleedArtwork.asStateFlow()
 
+    private val _portraitCoverArt = MutableStateFlow(false)
+    override val portraitCoverArt: StateFlow<Boolean> = _portraitCoverArt.asStateFlow()
+
     private val _showTotalDuration = MutableStateFlow(false)
     override val showTotalDuration: StateFlow<Boolean> = _showTotalDuration.asStateFlow()
 
@@ -659,6 +662,24 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     private val _listenBrainzPrimaryArtistOnly = MutableStateFlow(false)
     val listenBrainzPrimaryArtistOnly: StateFlow<Boolean> = _listenBrainzPrimaryArtistOnly.asStateFlow()
 
+    private val _resonanceEnabled = MutableStateFlow(false)
+    val resonanceEnabled: StateFlow<Boolean> = _resonanceEnabled.asStateFlow()
+
+    private val _resonanceServer = MutableStateFlow("")
+    val resonanceServer: StateFlow<String> = _resonanceServer.asStateFlow()
+
+    private val _resonanceUsername = MutableStateFlow("")
+    val resonanceUsername: StateFlow<String> = _resonanceUsername.asStateFlow()
+
+    private val _resonanceApiKey = MutableStateFlow("")
+    val resonanceApiKey: StateFlow<String> = _resonanceApiKey.asStateFlow()
+
+    private val _resonancePrimaryArtistOnly = MutableStateFlow(false)
+    val resonancePrimaryArtistOnly: StateFlow<Boolean> = _resonancePrimaryArtistOnly.asStateFlow()
+
+    private val _resonanceThresholdPercent = MutableStateFlow(50)
+    val resonanceThresholdPercent: StateFlow<Int> = _resonanceThresholdPercent.asStateFlow()
+
     private val _discordUseDetails = MutableStateFlow(false)
     val discordUseDetails: StateFlow<Boolean> = _discordUseDetails.asStateFlow()
 
@@ -939,6 +960,7 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     fun setSpotifyCanvasAutoHide(value: Boolean) = updateBoolean(KEY_SPOTIFY_CANVAS_AUTO_HIDE, value, _spotifyCanvasAutoHide)
     fun setPrioritizeSpotifyCanvas(value: Boolean) = updateBoolean(KEY_PRIORITIZE_SPOTIFY_CANVAS, value, _prioritizeSpotifyCanvas)
     fun setFullBleedArtwork(value: Boolean) = updateBoolean(KEY_FULL_BLEED_ARTWORK, value, _fullBleedArtwork)
+    fun setPortraitCoverArt(value: Boolean) = updateBoolean(KEY_PORTRAIT_COVER_ART, value, _portraitCoverArt)
     fun setShowTotalDuration(value: Boolean) = updateBoolean(KEY_SHOW_TOTAL_DURATION, value, _showTotalDuration)
     fun setHideSongStatus(value: Boolean) = updateBoolean(KEY_HIDE_SONG_STATUS, value, _hideSongStatus)
     fun setHideLyricsPreview(value: Boolean) = updateBoolean(KEY_HIDE_LYRICS_PREVIEW, value, _hideLyricsPreview)
@@ -1225,6 +1247,20 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     fun setListenBrainzPrimaryArtistOnly(value: Boolean) =
         updateBoolean(KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY, value, _listenBrainzPrimaryArtistOnly)
 
+    fun setResonanceEnabled(value: Boolean) = updateBoolean(KEY_RESONANCE_ENABLED, value, _resonanceEnabled)
+    fun setResonanceServer(value: String) =
+        updateString(KEY_RESONANCE_SERVER, value.trim(), _resonanceServer, value.trim())
+    fun setResonanceUsername(value: String) =
+        updateString(KEY_RESONANCE_USERNAME, value.trim(), _resonanceUsername, value.trim())
+    fun setResonanceApiKey(value: String) =
+        updateString(KEY_RESONANCE_API_KEY, value.trim(), _resonanceApiKey, value.trim())
+    fun setResonancePrimaryArtistOnly(value: Boolean) =
+        updateBoolean(KEY_RESONANCE_PRIMARY_ARTIST_ONLY, value, _resonancePrimaryArtistOnly)
+    fun setResonanceThresholdPercent(value: Int) {
+        val clamped = value.coerceIn(10, 100)
+        updateInt(KEY_RESONANCE_THRESHOLD_PERCENT, clamped, _resonanceThresholdPercent)
+    }
+
     fun setDiscordUseDetails(value: Boolean) = updateBoolean(KEY_DISCORD_USE_DETAILS, value, _discordUseDetails)
     fun setDiscordShowAudioQuality(value: Boolean) = updateBoolean(KEY_DISCORD_SHOW_AUDIO_QUALITY, value, _discordShowAudioQuality)
 
@@ -1369,6 +1405,7 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         _prioritizeSpotifyCanvas.value = readBool(KEY_PRIORITIZE_SPOTIFY_CANVAS, false)
         _spotifyCanvasAutoHide.value = readBool(KEY_SPOTIFY_CANVAS_AUTO_HIDE, true)
         _fullBleedArtwork.value = readBool(KEY_FULL_BLEED_ARTWORK, true)
+        _portraitCoverArt.value = readBool(KEY_PORTRAIT_COVER_ART, false)
         _showTotalDuration.value = readBool(KEY_SHOW_TOTAL_DURATION, false)
         _hideSongStatus.value = readBool(KEY_HIDE_SONG_STATUS, false)
         _hideLyricsPreview.value = readBool(KEY_HIDE_LYRICS_PREVIEW, false)
@@ -1565,6 +1602,12 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         _listenBrainzEnabled.value = readBool(KEY_LISTENBRAINZ_ENABLED, false)
         _listenBrainzToken.value = readString(KEY_LISTENBRAINZ_TOKEN).orEmpty().trim()
         _listenBrainzPrimaryArtistOnly.value = readBool(KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY, false)
+        _resonanceEnabled.value = readBool(KEY_RESONANCE_ENABLED, false)
+        _resonanceServer.value = readString(KEY_RESONANCE_SERVER).orEmpty().trim()
+        _resonanceUsername.value = readString(KEY_RESONANCE_USERNAME).orEmpty().trim()
+        _resonanceApiKey.value = readString(KEY_RESONANCE_API_KEY).orEmpty().trim()
+        _resonancePrimaryArtistOnly.value = readBool(KEY_RESONANCE_PRIMARY_ARTIST_ONLY, false)
+        _resonanceThresholdPercent.value = readInt(KEY_RESONANCE_THRESHOLD_PERCENT, 50).coerceIn(10, 100)
         _discordUseDetails.value = readBool(KEY_DISCORD_USE_DETAILS, false)
         _discordShowAudioQuality.value = readBool(KEY_DISCORD_SHOW_AUDIO_QUALITY, true)
         _discordActivityName.value = readString(KEY_DISCORD_ACTIVITY_NAME).orEmpty().trim()
@@ -1784,6 +1827,7 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         const val KEY_SPOTIFY_CANVAS_AUTO_HIDE = "spotify_canvas_auto_hide"
         const val KEY_PRIORITIZE_SPOTIFY_CANVAS = "prioritize_spotify_canvas"
         const val KEY_FULL_BLEED_ARTWORK = "full_bleed_artwork"
+        const val KEY_PORTRAIT_COVER_ART = "portrait_cover_art"
         const val KEY_SHOW_TOTAL_DURATION = "show_total_duration"
         const val KEY_PLAYER_THEME = "player_theme"
         const val KEY_LEGACY_MESH_GRADIENT = "legacy_mesh_gradient"
@@ -1896,6 +1940,12 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         const val KEY_LISTENBRAINZ_ENABLED = "listenbrainz_enabled"
         const val KEY_LISTENBRAINZ_TOKEN = "listenbrainz_token"
         const val KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY = "listenbrainz_primary_artist_only"
+        const val KEY_RESONANCE_ENABLED = "resonance_enabled"
+        const val KEY_RESONANCE_SERVER = "resonance_server"
+        const val KEY_RESONANCE_USERNAME = "resonance_username"
+        const val KEY_RESONANCE_API_KEY = "resonance_api_key"
+        const val KEY_RESONANCE_PRIMARY_ARTIST_ONLY = "resonance_primary_artist_only"
+        const val KEY_RESONANCE_THRESHOLD_PERCENT = "resonance_threshold_percent"
         const val KEY_DISCORD_USE_DETAILS = "discord_use_details"
         const val KEY_DISCORD_SHOW_AUDIO_QUALITY = "discord_show_audio_quality"
         const val KEY_DISCORD_ACTIVITY_NAME = "discord_activity_name"
@@ -1917,6 +1967,7 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
             KEY_LOCAL_FOLDERS,
             KEY_WEBDAV_PASSWORD,
             KEY_SMB_PASSWORD,
+            KEY_RESONANCE_API_KEY,
         )
 
         private val LEGACY_SOURCES = setOf(

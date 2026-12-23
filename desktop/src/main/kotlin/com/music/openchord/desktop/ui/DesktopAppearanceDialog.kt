@@ -242,6 +242,7 @@ fun DesktopAppearanceStudioContent(
     val glassPerformance by settings.glassPerformance.collectAsStateWithLifecycle()
     val progressiveBlur by settings.progressiveBlur.collectAsStateWithLifecycle()
     val fullBleedArtwork by settings.fullBleedArtwork.collectAsStateWithLifecycle()
+    val portraitCoverArt by settings.portraitCoverArt.collectAsStateWithLifecycle()
     val fullBleedDetailArtwork by settings.fullBleedDetailArtwork.collectAsStateWithLifecycle()
 
     val appFont by settings.appFont.collectAsStateWithLifecycle()
@@ -703,6 +704,14 @@ fun DesktopAppearanceStudioContent(
                 checked = fullBleedArtwork,
                 onCheckedChange = settings::setFullBleedArtwork,
             )
+            if (fullBleedArtwork) {
+                StudioSwitchRow(
+                    title = "4:3 Cover Art",
+                    subtitle = "Frame full-bleed cover art in a taller 4:3 portrait ratio",
+                    checked = portraitCoverArt,
+                    onCheckedChange = settings::setPortraitCoverArt,
+                )
+            }
             StudioSwitchRow(
                 title = "Full-Bleed Detail Header",
                 subtitle = "Dissolve album and playlist covers into the page backdrop",
@@ -1304,12 +1313,14 @@ private fun playerThemeLabel(theme: PlayerTheme): String = when (theme) {
     PlayerTheme.DEFAULT -> "Dynamic Mesh"
     PlayerTheme.LEGACY -> "Legacy Blobs"
     PlayerTheme.SIMPLE -> "Blurred Cover"
+    PlayerTheme.GLASSY -> "Simple Glassy"
 }
 
 private fun playerThemeSubtitle(theme: PlayerTheme): String = when (theme) {
     PlayerTheme.DEFAULT -> "Artwork mesh backdrop"
     PlayerTheme.LEGACY -> "Drifting color blobs"
     PlayerTheme.SIMPLE -> "Full-screen cover blur"
+    PlayerTheme.GLASSY -> "Blurred cover + frosted glass deck"
 }
 
 private fun deckColorModeLabel(mode: DeckColorMode): String = when (mode) {

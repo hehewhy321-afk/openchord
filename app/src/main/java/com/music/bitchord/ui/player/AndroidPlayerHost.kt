@@ -146,6 +146,12 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val smartAnalysis get() = AppSettings.smartAnalysis
         override val automixDetail get() = AppSettings.automixDetail
         override val smartFadeEnabled get() = AppSettings.smartFadeEnabled
+        override val portraitCoverArt get() = AppSettings.portraitCoverArt
+        override val karaokeFeature get() = AppSettings.karaokeFeature
+        override val karaokeEnabled get() = AppSettings.karaokeEnabled
+        override val karaokeMix get() = AppSettings.karaokeMix
+        override val karaokeStatus get() = AppSettings.karaokeStatus
+        override val karaokeUnsupported get() = com.music.bitchord.playback.karaoke.KaraokeDevice.unsupported
         override val autoMixArtwork get() = AppSettings.autoMixArtwork
         override val smartMixInProgress get() = AppSettings.smartMixInProgress
         override val smartMixBlend get() = AppSettings.smartMixBlend
@@ -182,6 +188,8 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override fun setLyricsMotionStyle(value: LyricsMotionStyle) = AppSettings.setLyricsMotionStyle(value)
         override fun setLyricsGlow(value: Boolean) = AppSettings.setLyricsGlow(value)
         override fun setLyricsTinted(value: Boolean) = AppSettings.setLyricsTinted(value)
+        override fun setKaraokeEnabled(enabled: Boolean) = AppSettings.setKaraokeEnabled(enabled)
+        override fun setKaraokeLevel(stem: KaraokeStem, level: Float) = AppSettings.setKaraokeLevel(stem, level)
     }
 
     override fun cachedCanvas(song: Song): CanvasArtwork? = CanvasRepository.cached(song)
