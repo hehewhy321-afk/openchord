@@ -196,6 +196,7 @@ import java.awt.Desktop
 import java.net.URI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -407,6 +408,9 @@ fun DesktopShell(
     var lyricsOffsetOpen by remember { mutableStateOf(false) }
     var videoLyricsSplit by remember { mutableStateOf(true) }
     var playlistImportMode by remember { mutableStateOf<DesktopPlaylistImportMode?>(null) }
+    var devicesDialogOpen by remember { mutableStateOf(false) }
+    val emptyPeersFlow = remember { MutableStateFlow(emptyList<com.music.openchord.desktop.connect.DesktopConnectedPeer>()) }
+    val connectedPeers by (viewModel.connectManager?.peers ?: emptyPeersFlow).collectAsStateWithLifecycle()
 
     var pendingSearchFocus by remember { mutableStateOf(false) }
     LaunchedEffect(searchFocusRequestCount) {
@@ -1138,6 +1142,8 @@ fun DesktopShell(
                                                 sourceManager = viewModel.sourceManager,
                                                 audioLabController = viewModel.audioLabController,
                                                 currentVolume = playbackState.volume,
+                                                connectedPeerCount = connectedPeers.size,
+                                                onOpenDevices = { devicesDialogOpen = true },
                                             )
                                         }
                                     }
@@ -1200,6 +1206,8 @@ fun DesktopShell(
                                 onToggleFloatingLyrics = {
                                     viewModel.settings.setFloatingLyricsEnabled(!floatingLyricsEnabled)
                                 },
+                                connectedPeerCount = connectedPeers.size,
+                                onOpenDevices = { devicesDialogOpen = true },
                             )
                         }
                     }
@@ -1452,6 +1460,15 @@ fun DesktopShell(
                         onTextInputFocusChanged = onTextInputFocusChanged,
                         onDismiss = viewModel::closeListenTogether,
                     )
+                }
+
+                if (devicesDialogOpen) {
+                    viewModel.connectManager?.let { connect ->
+                        DesktopDevicesDialog(
+                            connect = connect,
+                            onDismiss = { devicesDialogOpen = false },
+                        )
+                    }
                 }
 
                 playlistImportMode?.let { mode ->

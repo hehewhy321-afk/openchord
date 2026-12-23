@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -54,6 +56,7 @@ import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.CircularProgressIndicator
@@ -193,9 +196,12 @@ fun DesktopSettingsScreen(
     sourceManager: SharedSourceManager = DesktopSourceRuntime.manager,
     audioLabController: AudioLabController? = null,
     currentVolume: Float = 0.7f,
+    connectedPeerCount: Int = 0,
+    onOpenDevices: () -> Unit = {},
 ) {
     var selectedCategory by remember { mutableStateOf(SettingsCategory.APPEARANCE) }
     var searchQuery by remember { mutableStateOf("") }
+    var releaseNotesOpen by remember { mutableStateOf(false) }
     val normalizedQuery = searchQuery.trim().lowercase(Locale.ROOT)
     val isSearching = normalizedQuery.isNotEmpty()
 
@@ -392,6 +398,8 @@ fun DesktopSettingsScreen(
                             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { releaseNotesOpen = true }
                                 .border(
                                     1.dp,
                                     MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
@@ -544,7 +552,7 @@ fun DesktopSettingsScreen(
                         )
                         val showAccounts = shouldShowSection(
                             isSearching, normalizedQuery, selectedCategory, SettingsCategory.ACCOUNTS,
-                            "accounts youtube login sign in discord rich presence details audio quality activity lastfm last.fm scrobble listenbrainz token",
+                            "accounts youtube login sign in devices connect phone pc pair handoff discord rich presence details audio quality activity lastfm last.fm scrobble listenbrainz token",
                         )
                         val showContent = shouldShowSection(
                             isSearching, normalizedQuery, selectedCategory, SettingsCategory.CONTENT,
@@ -630,6 +638,8 @@ fun DesktopSettingsScreen(
                                 settings = settings,
                                 signedIn = signedIn,
                                 accountName = accountName,
+                                connectedPeerCount = connectedPeerCount,
+                                onOpenDevices = onOpenDevices,
                                 onOpenSignIn = onOpenSignIn,
                                 onDiscordRpcEnabledChange = onDiscordRpcEnabledChange,
                                 onTextInputFocusChanged = onTextInputFocusChanged,
@@ -656,6 +666,62 @@ fun DesktopSettingsScreen(
                 }
             }
         }
+    }
+
+    if (releaseNotesOpen) {
+        AlertDialog(
+            onDismissRequest = { releaseNotesOpen = false },
+            title = { Text("OpenChord Desktop v${DesktopAppInfo.versionName()}") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "What's New",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "• OpenChord Connect (Phone ↔ PC): Pair over Wi-Fi, hotspot, or USB tether with encrypted LAN sync and one-tap Play on PC / Play on Phone handoff.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = "• Playlist Search & Sort: Filter tracks inside Albums and Playlists and sort by Default, Title, Artist, or Duration with sorted playback queuing.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = "• Hide Player Handle: Toggle the top drag pill inside Now Playing from Appearance Studio.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = "• Multi-Format Playlist Import: Import CSV, TSV, M3U/M3U8, PLS, XSPF, JSON, and TXT playlists with missing-song auto-find.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = "• Audio Lab & Sources: Full parametric EQ, AutoEQ presets, DSP effects, and pluggable lossless sources.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        releaseNotesOpen = false
+                        onCheckForUpdates()
+                    },
+                ) {
+                    Text("Check for Updates")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { releaseNotesOpen = false }) {
+                    Text("Close")
+                }
+            },
+        )
     }
 }
 
@@ -1809,6 +1875,8 @@ private fun AccountsScrobbleDiscordSection(
     settings: DesktopSettingsStore,
     signedIn: Boolean,
     accountName: String?,
+    connectedPeerCount: Int,
+    onOpenDevices: () -> Unit,
     onOpenSignIn: () -> Unit,
     onDiscordRpcEnabledChange: (Boolean) -> Unit,
     onTextInputFocusChanged: (Boolean) -> Unit,
@@ -1831,6 +1899,21 @@ private fun AccountsScrobbleDiscordSection(
 
     var discordNameInput by remember(discordActivityName) { mutableStateOf(discordActivityName) }
     var lbTokenInput by remember(listenBrainzToken) { mutableStateOf(listenBrainzToken) }
+
+    SettingsSectionCard(
+        icon = Icons.Rounded.Devices,
+        title = "Devices & OpenChord Connect",
+        subtitle = if (connectedPeerCount > 0) {
+            "$connectedPeerCount phone${if (connectedPeerCount == 1) "" else "s"} connected on your local network"
+        } else {
+            "Pair your phone on the same Wi-Fi, hotspot, or USB tether to control playback and hand off tracks"
+        },
+        trailing = {
+            Button(onClick = onOpenDevices) {
+                Text("Open Devices")
+            }
+        },
+    ) {}
 
     SettingsSectionCard(
         icon = Icons.Rounded.AccountCircle,

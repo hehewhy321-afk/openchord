@@ -22,10 +22,12 @@ import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Earbuds
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Laptop
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Tv
@@ -93,6 +95,8 @@ internal fun AudioOutputSheet(
     val outputs = rememberAudioOutputs()
     val cast by PlayerPlatform.host.castState.collectAsStateWithLifecycle()
     val watch by PlayerPlatform.host.watchOutput.collectAsStateWithLifecycle()
+    val connectPeers by PlayerPlatform.host.connectPeers.collectAsStateWithLifecycle()
+    val pcActive = connectPeers.any { it.active }
     // A watch comes and goes; ask again each time the drawer opens.
     LaunchedEffect(Unit) { PlayerPlatform.host.refreshWatchOutput() }
 
@@ -112,9 +116,18 @@ internal fun AudioOutputSheet(
         ) {
             outputs.forEach { device ->
                 OutputRow(
-                    device = device,
+                    device = if (pcActive) device.copy(isActive = false) else device,
                     accountName = accountName,
-                    onSelect = { PlayerPlatform.host.selectAudioOutput(device.id) },
+                    onSelect = {
+                        if (pcActive) PlayerPlatform.host.selectPhoneOutput()
+                        PlayerPlatform.host.selectAudioOutput(device.id)
+                    },
+                )
+            }
+            connectPeers.forEach { peer ->
+                ConnectPeerRow(
+                    peer = peer,
+                    onClick = { PlayerPlatform.host.selectConnectPeer(peer.id) },
                 )
             }
             // One more place to send the music, listed with the others. The
@@ -282,6 +295,71 @@ private fun CastRow(cast: CastUi, onClick: () -> Unit) {
  * lit, with a check, while it is the one playing — because to the listener that
  * is what it is.
  */
+@Composable
+private fun ConnectPeerRow(peer: ConnectPeerUi, onClick: () -> Unit) {
+    val haptics = rememberHaptics()
+    val active = peer.active
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(ROW_SHAPE)
+            .background(Color.White.copy(alpha = if (active) 0.10f else 0.05f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                enabled = !active,
+            ) {
+                haptics.play(Haptic.Select)
+                onClick()
+            }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = if (active) 0.16f else 0.08f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (peer.form == "desktop") Icons.Rounded.Computer else Icons.Rounded.Laptop,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = if (active) 1f else 0.7f),
+                modifier = Modifier.size(21.dp),
+            )
+        }
+        Spacer(Modifier.width(13.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = peer.name,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                ),
+                color = Color.White.copy(alpha = if (active) 1f else 0.85f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = if (active) stringResource(Res.string.audio_output_playing) else "Play on PC",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White.copy(alpha = 0.55f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (active) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun WatchRow(watch: WatchOutputUi, onClick: () -> Unit) {
     val haptics = rememberHaptics()

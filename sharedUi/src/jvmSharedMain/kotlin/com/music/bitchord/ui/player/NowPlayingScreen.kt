@@ -1052,6 +1052,8 @@ fun NowPlayingScreen(
     HideStatusBar(hideStatusBar)
     val hideNavBarInPlayer by PlayerSettings.hideNavBarInPlayer.collectAsStateWithLifecycle()
     HideNavBar(hideNavBarInPlayer)
+    val keepScreenOnInPlayer by PlayerSettings.keepScreenOnInPlayer.collectAsStateWithLifecycle()
+    val hidePlayerHandle by PlayerSettings.hidePlayerHandle.collectAsStateWithLifecycle()
     val minimalPlayerMode = com.music.bitchord.ui.components.LocalMinimalPlayerMode.current
 
     // Kept local to the player: a modal player is not in the page's Haze
@@ -1419,7 +1421,7 @@ fun NowPlayingScreen(
     // recomposition: this is a piece of state on the window, not a per-frame
     // value, and the panel now outlives a track change (see above), so there is
     // no longer a whole-player recomposition standing behind it as a backstop.
-    KeepScreenOn(enabled = lyricsOpen)
+    KeepScreenOn(enabled = lyricsOpen || keepScreenOnInPlayer)
 
     // Back out of full screen to the player, as its corner button does, rather
     // than past it to the mini player: with the phone lying flat no sensor
@@ -3447,27 +3449,29 @@ fun NowPlayingScreen(
                         // the top of the strip. As lyrics or the queue replace the
                         // album-cover player, it glides into the now-empty strip's
                         // vertical centre alongside the caption's fade.
-                        Box(
-                            Modifier
-                                .align(Alignment.TopCenter)
-                                .offset {
-                                    IntOffset(
-                                        x = 0,
-                                        y = lerp(
-                                            6.dp,
-                                            (topStrip - 5.dp).coerceAtLeast(0.dp) / 2,
-                                            p(),
-                                        ).roundToPx(),
-                                    )
-                                }
-                                .width(38.dp)
-                                .height(5.dp)
-                                .graphicsLayer { alpha = spotifyChromeAlpha }
-                                .shadow(2.dp, RoundedCornerShape(3.dp), clip = false)
-                                .clip(RoundedCornerShape(3.dp))
-                                .additiveChrome(LocalPlayerChrome.current)
-                                .background(chromeWhite(0.70f)),
-                        )
+                        if (!hidePlayerHandle) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopCenter)
+                                    .offset {
+                                        IntOffset(
+                                            x = 0,
+                                            y = lerp(
+                                                6.dp,
+                                                (topStrip - 5.dp).coerceAtLeast(0.dp) / 2,
+                                                p(),
+                                            ).roundToPx(),
+                                        )
+                                    }
+                                    .width(38.dp)
+                                    .height(5.dp)
+                                    .graphicsLayer { alpha = spotifyChromeAlpha }
+                                    .shadow(2.dp, RoundedCornerShape(3.dp), clip = false)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .additiveChrome(LocalPlayerChrome.current)
+                                    .background(chromeWhite(0.70f)),
+                            )
+                        }
                         IconButton(
                             onClick = onRequestCollapse,
                             modifier = Modifier

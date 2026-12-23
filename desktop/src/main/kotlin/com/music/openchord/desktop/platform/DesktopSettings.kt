@@ -310,6 +310,9 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     private val _hideNavBarInPlayer = MutableStateFlow(false)
     override val hideNavBarInPlayer: StateFlow<Boolean> = _hideNavBarInPlayer.asStateFlow()
 
+    private val _hidePlayerHandle = MutableStateFlow(false)
+    override val hidePlayerHandle: StateFlow<Boolean> = _hidePlayerHandle.asStateFlow()
+
     private val _swipeDownAnywhereToClose = MutableStateFlow(false)
     override val swipeDownAnywhereToClose: StateFlow<Boolean> = _swipeDownAnywhereToClose.asStateFlow()
 
@@ -1086,6 +1089,7 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     override fun setLyricsTinted(value: Boolean) = updateBoolean(KEY_LYRICS_TINTED, value, _lyricsTinted)
 
     fun setHideNavBarInPlayer(value: Boolean) = updateBoolean(KEY_HIDE_NAV_BAR_IN_PLAYER, value, _hideNavBarInPlayer)
+    fun setHidePlayerHandle(value: Boolean) = updateBoolean(KEY_HIDE_PLAYER_HANDLE, value, _hidePlayerHandle)
     fun setSwipeDownAnywhereToClose(value: Boolean) = updateBoolean(KEY_SWIPE_DOWN_ANYWHERE, value, _swipeDownAnywhereToClose)
 
     fun setThemeMode(value: DesktopThemeMode) = updateString(KEY_THEME, value.name, _themeMode, value)
@@ -1371,6 +1375,7 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         _showQueueHistory.value = readBool(KEY_SHOW_QUEUE_HISTORY, false)
         _hideVolumeBar.value = readBool(KEY_HIDE_VOLUME_BAR, false)
         _hideNavBarInPlayer.value = readBool(KEY_HIDE_NAV_BAR_IN_PLAYER, false)
+        _hidePlayerHandle.value = readBool(KEY_HIDE_PLAYER_HANDLE, false)
         _swipeDownAnywhereToClose.value = readBool(KEY_SWIPE_DOWN_ANYWHERE, false)
         _lastPlayerScreen.value = readEnum(KEY_LAST_PLAYER_SCREEN, LastPlayerScreen.MAIN)
         _playerTheme.value = runCatching {
@@ -1801,6 +1806,7 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         const val KEY_LYRICS_TEXT_SCALE = "lyrics_text_scale"
         const val KEY_LYRICS_LINE_SPACING_SCALE = "lyrics_line_spacing_scale"
         const val KEY_HIDE_NAV_BAR_IN_PLAYER = "hide_nav_bar_in_player"
+        const val KEY_HIDE_PLAYER_HANDLE = "hide_player_handle"
         const val KEY_SWIPE_DOWN_ANYWHERE = "swipe_down_anywhere_to_close"
         const val KEY_SWIPE_RIGHT_ACTION = "swipe_right_action"
         const val KEY_SWIPE_LEFT_ACTION = "swipe_left_action"

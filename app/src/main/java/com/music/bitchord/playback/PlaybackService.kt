@@ -621,6 +621,7 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    private var lastBtAutoPlayAt = 0L
     private val audioManager by lazy { getSystemService(AudioManager::class.java) }
     private val bluetoothTracker by lazy { BluetoothAudioTracker(this) }
     private var currentAudioInputFormat: Format? = null
@@ -635,6 +636,30 @@ class PlaybackService : MediaLibraryService() {
             // would be a picker that had quietly broken the obvious behaviour.
             AudioRouting.forget()
             requestOutputReconfiguration()
+            if (AppSettings.bluetoothAutoPlayOnConnect.value) {
+                val hasBt = addedDevices.any { d ->
+                    d.isSink && (
+                        d.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                            d.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                            d.type == AudioDeviceInfo.TYPE_BLE_SPEAKER ||
+                            d.type == AudioDeviceInfo.TYPE_HEARING_AID
+                        )
+                }
+                if (hasBt) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastBtAutoPlayAt > 2_500L) {
+                        lastBtAutoPlayAt = now
+                        scope.launch {
+                            kotlinx.coroutines.delay(500L)
+                            val p = player ?: return@launch
+                            if (!speakers.active && p.mediaItemCount > 0 && !p.playWhenReady && p.playbackState != Player.STATE_ENDED) {
+                                if (p.playbackState == Player.STATE_IDLE) p.prepare()
+                                p.play()
+                            }
+                        }
+                    }
+                }
+            }
         }
         override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) {
             queueUndoRouteRevision++
@@ -864,8 +889,12 @@ class PlaybackService : MediaLibraryService() {
         WearBridge.createSpeaker(this, scope, localPlayer = { player }, onChanged = { publishWidgetState() })
     }
 
+    private val pcSpeaker by lazy {
+        com.music.bitchord.connect.LanConnect.createSpeaker(localPlayer = { player }, onChanged = { publishWidgetState() })
+    }
+
     /** Every remote speaker, as the one the session player reports. */
-    private val speakers by lazy { Speakers(listOf(castPlayback, watchSpeaker)) }
+    private val speakers by lazy { Speakers(listOf(castPlayback, watchSpeaker, pcSpeaker)) }
 
     /**
      * Binds playback to a Listen Together party, when there is one.
@@ -1957,6 +1986,7 @@ class PlaybackService : MediaLibraryService() {
         // through, and again at every handoff.
         sparePlayer.audioSessionId = exoPlayer.audioSessionId
         audioManager?.registerAudioDeviceCallback(outputDeviceCallback, null)
+        com.music.bitchord.connect.LanConnect.init(applicationContext)
         applyOutputRoute()
 
         AppSettings.audioSessionId.value = exoPlayer.audioSessionId
@@ -8837,6 +8867,7 @@ class PlaybackService : MediaLibraryService() {
         queueUndoMutationSettled = null
         WearBridge.attachStreams(null)
         WearBridge.releaseSpeaker()
+        com.music.bitchord.connect.LanConnect.releaseSpeaker()
         // Let go of the receiver's player but leave its session alone: a
         // service that idles out while casting is not the listener choosing to
         // stop, and the next one picks the session up where it was.

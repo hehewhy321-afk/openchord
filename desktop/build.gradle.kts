@@ -78,6 +78,7 @@ dependencies {
     implementation("net.java.dev.jna:jna-platform:5.19.1")
     implementation("com.hierynomus:smbj:0.15.0")
     implementation("net.jthink:jaudiotagger:3.0.1")
+    implementation("org.jmdns:jmdns:3.5.9")
 
     implementation("org.openjfx:javafx-base:$javafxVersion:$javafxPlatform")
     implementation("org.openjfx:javafx-graphics:$javafxVersion:$javafxPlatform")
@@ -88,6 +89,8 @@ dependencies {
 
     testImplementation(kotlin("test"))
     testImplementation("junit:junit:4.13.2")
+    testImplementation("io.ktor:ktor-server-cio:3.5.2")
+    testImplementation("io.ktor:ktor-server-websockets:3.5.2")
 }
 
 compose.desktop {

@@ -777,6 +777,15 @@ object AppSettings {
     /** Hides system navigation bar hints inside the expanded player where supported. */
     val hideNavBarInPlayer = MutableStateFlow(false)
 
+    /** Keep the screen awake while Now Playing is open (not only on lyrics). */
+    val keepScreenOnInPlayer = MutableStateFlow(false)
+
+    /** Hide the top drag-handle pill inside Now Playing (gesture still works). */
+    val hidePlayerHandle = MutableStateFlow(false)
+
+    /** Resume paused playback automatically when a Bluetooth audio device connects. */
+    val bluetoothAutoPlayOnConnect = MutableStateFlow(false)
+
     /** Allows swiping down from anywhere in Now Playing to collapse the sheet. */
     val swipeDownAnywhereToClose = MutableStateFlow(false)
 
@@ -1360,6 +1369,9 @@ object AppSettings {
             prefs.getFloat(KEY_LYRICS_LINE_SPACING_SCALE, CustomizationDefaults.LYRICS_LINE_SPACING_SCALE),
         )
         hideNavBarInPlayer.value = prefs.getBoolean(KEY_HIDE_NAV_BAR_IN_PLAYER, false)
+        keepScreenOnInPlayer.value = prefs.getBoolean(KEY_KEEP_SCREEN_ON_IN_PLAYER, false)
+        hidePlayerHandle.value = prefs.getBoolean(KEY_HIDE_PLAYER_HANDLE, false)
+        bluetoothAutoPlayOnConnect.value = prefs.getBoolean(KEY_BLUETOOTH_AUTO_PLAY_ON_CONNECT, false)
         swipeDownAnywhereToClose.value = prefs.getBoolean(KEY_SWIPE_DOWN_ANYWHERE, false)
         val defaultRightSwipe = if (swipeToPlayNext.value) SongSwipeAction.PLAY_NEXT else SongSwipeAction.QUEUE
         swipeRightAction.value = SongSwipeAction.fromWireName(
@@ -2379,6 +2391,27 @@ object AppSettings {
         }
     }
 
+    fun setKeepScreenOnInPlayer(value: Boolean) {
+        keepScreenOnInPlayer.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putBoolean(KEY_KEEP_SCREEN_ON_IN_PLAYER, value).apply()
+        }
+    }
+
+    fun setHidePlayerHandle(value: Boolean) {
+        hidePlayerHandle.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putBoolean(KEY_HIDE_PLAYER_HANDLE, value).apply()
+        }
+    }
+
+    fun setBluetoothAutoPlayOnConnect(value: Boolean) {
+        bluetoothAutoPlayOnConnect.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putBoolean(KEY_BLUETOOTH_AUTO_PLAY_ON_CONNECT, value).apply()
+        }
+    }
+
     fun setSwipeDownAnywhereToClose(value: Boolean) {
         swipeDownAnywhereToClose.value = value
         if (::prefs.isInitialized) {
@@ -3118,6 +3151,9 @@ object AppSettings {
     private const val KEY_LYRICS_TEXT_SCALE = "lyrics_text_scale"
     private const val KEY_LYRICS_LINE_SPACING_SCALE = "lyrics_line_spacing_scale"
     private const val KEY_HIDE_NAV_BAR_IN_PLAYER = "hide_nav_bar_in_player"
+    private const val KEY_KEEP_SCREEN_ON_IN_PLAYER = "keep_screen_on_in_player"
+    private const val KEY_HIDE_PLAYER_HANDLE = "hide_player_handle"
+    private const val KEY_BLUETOOTH_AUTO_PLAY_ON_CONNECT = "bluetooth_auto_play_on_connect"
     private const val KEY_SWIPE_DOWN_ANYWHERE = "swipe_down_anywhere_to_close"
     private const val KEY_SWIPE_RIGHT_ACTION = "swipe_right_action"
     private const val KEY_SWIPE_LEFT_ACTION = "swipe_left_action"

@@ -118,6 +118,8 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val elementBlur get() = AppSettings.elementBlur
         override val animationSpeed get() = AppSettings.animationSpeed
         override val hideNavBarInPlayer get() = AppSettings.hideNavBarInPlayer
+        override val keepScreenOnInPlayer get() = AppSettings.keepScreenOnInPlayer
+        override val hidePlayerHandle get() = AppSettings.hidePlayerHandle
         override val swipeDownAnywhereToClose get() = AppSettings.swipeDownAnywhereToClose
         override val posterVisualizer get() = AppSettings.posterVisualizer
         override val ipodTheme get() = AppSettings.ipodTheme
@@ -221,9 +223,10 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         val outputs = rememberAndroidAudioOutputs()
         val cast by CastController.state.collectAsStateWithLifecycle()
         val watch by WearBridge.watchOutput.collectAsStateWithLifecycle()
+        val pcPeer by com.music.bitchord.connect.LanConnect.speakerPeer.collectAsStateWithLifecycle()
         // While a receiver is the speaker no output of this phone is the one
-        // playing, so none of them is lit; the Cast or watch row is.
-        return if (cast.casting || watch.active) outputs.map { it.copy(isActive = false) } else outputs
+        // playing, so none of them is lit; the Cast, watch, or PC row is.
+        return if (cast.casting || watch.active || pcPeer != null) outputs.map { it.copy(isActive = false) } else outputs
     }
 
     @Composable
@@ -233,9 +236,30 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         // Picking an output of this phone is picking this phone: the receiver
         // is let go of, and the music carries on here if it was playing.
         if (CastController.state.value.casting) CastController.disconnect(resumeHere = true)
+        com.music.bitchord.connect.LanConnect.leavePeer(resumeHere = true)
         AudioRouting.select(id)
         WearBridge.leaveWatchOutput()
     }
+
+    override val connectPeers: StateFlow<List<ConnectPeerUi>> by lazy {
+        combine(
+            com.music.bitchord.connect.LanConnect.peers,
+            com.music.bitchord.connect.LanConnect.speakerPeer,
+        ) { peers, activeId ->
+            peers.map { peer ->
+                ConnectPeerUi(
+                    id = peer.id,
+                    name = peer.name,
+                    form = peer.form,
+                    active = peer.id == activeId,
+                )
+            }
+        }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }
+
+    override fun selectConnectPeer(id: String) = com.music.bitchord.connect.LanConnect.selectPeer(id)
+
+    override fun selectPhoneOutput() = com.music.bitchord.connect.LanConnect.leavePeer(resumeHere = true)
 
     override val watchOutput: StateFlow<WatchOutputUi> by lazy {
         WearBridge.watchOutput
@@ -249,6 +273,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         // One speaker at a time: a receiver lets go first, quietly, and the
         // watch picks the queue up from where the phone's player is.
         if (CastController.state.value.casting) CastController.disconnect(resumeHere = false)
+        com.music.bitchord.connect.LanConnect.leavePeer(resumeHere = false)
         WearBridge.selectWatchOutput()
     }
 
@@ -380,10 +405,18 @@ private class CastAwareVolume(
         CastController.state.map { it.casting },
         WearBridge.watchOutput,
         DacVolume.level,
-    ) { phone, receiver, casting, watch, dac ->
+        com.music.bitchord.connect.LanConnect.speakerVolume,
+    ) { values ->
+        val phone = values[0] as Float
+        val receiver = values[1] as Float
+        val casting = values[2] as Boolean
+        val watch = values[3] as com.music.bitchord.wear.WatchOutputState
+        val dac = values[4] as Float?
+        val pcVol = values[5] as Float?
         when {
             casting -> receiver
             watch.active -> watch.volume
+            pcVol != null -> pcVol
             // Direct USB: the music stream no longer reaches the DAC, so its
             // own hardware volume is the only one that means anything.
             dac != null -> dac
@@ -396,6 +429,8 @@ private class CastAwareVolume(
         when {
             CastController.state.value.casting -> CastController.setVolume(level)
             WearBridge.watchOutput.value.active -> WearBridge.setWatchVolume(level)
+            com.music.bitchord.connect.LanConnect.speakerPeer.value != null ->
+                com.music.bitchord.connect.LanConnect.setPeerVolume(level)
             DacVolume.level.value != null -> DacVolume.set(level)
             else -> system.set(level)
         }

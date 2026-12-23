@@ -50,6 +50,10 @@ import com.music.openchord.desktop.auth.DesktopAccountSession
 import com.music.openchord.desktop.auth.DesktopAuthStore
 import com.music.openchord.desktop.auth.hasRequiredYoutubeAuthCookies
 import com.music.openchord.desktop.auth.normalizeCookieHeader
+import com.music.openchord.desktop.connect.DesktopConnectManager
+import com.music.openchord.desktop.connect.DesktopConnectStore
+import com.music.openchord.desktop.connect.DesktopPlaybackAdapter
+import com.music.openchord.desktop.connect.DesktopPlaybackSnapshot
 import com.music.openchord.desktop.media.DesktopLyricsController
 import com.music.openchord.desktop.media.DesktopSmbClient
 import com.music.openchord.desktop.media.DesktopWebDavClient
@@ -270,6 +274,8 @@ class DesktopViewModel(
     private val addToRemotePlaylist: suspend (String, List<String>) -> Result<Map<String, String>> = { playlistId, ids ->
         YtMusicRepository.addToPlaylist(playlistId, ids)
     },
+    connectStoreFile: Path? = DesktopPaths.current().dataDir.resolve("connect_paired.json"),
+    private val enableConnectDiscovery: Boolean = autoLoadHome,
 ) {
     interface DiscordPresenceBridge : Closeable {
         fun updatePresence(song: Song?, isPlaying: Boolean, positionMs: Long, durationMs: Long)
@@ -603,6 +609,67 @@ class DesktopViewModel(
             engine.applyAudioLab(next)
         },
     )
+
+    val connectManager: DesktopConnectManager? = connectStoreFile?.let { file ->
+        DesktopConnectManager(
+            store = DesktopConnectStore(file),
+            adapter = object : DesktopPlaybackAdapter {
+                override fun snapshot(): DesktopPlaybackSnapshot = DesktopPlaybackSnapshot(
+                    active = _currentSong.value != null,
+                    playing = engine.state.value.isPlaying,
+                    buffering = engine.state.value.isLoading,
+                    ended = false,
+                    currentSong = _currentSong.value,
+                    queue = _queue.value,
+                    currentIndex = _currentIndex.value,
+                    positionMs = engine.state.value.positionMs,
+                    durationMs = engine.state.value.durationMs,
+                    volume = engine.state.value.volume,
+                    repeatMode = settings.repeatMode.value,
+                    shuffle = settings.shuffleEnabled.value,
+                )
+
+                override fun play() = engine.setPlaying(true)
+                override fun pause() = engine.setPlaying(false)
+                override fun next() = this@DesktopViewModel.next()
+                override fun previous() = this@DesktopViewModel.previous()
+                override fun seekToMs(ms: Long) = this@DesktopViewModel.seekToMs(ms)
+                override fun setVolume(fraction: Float) = this@DesktopViewModel.setVolume(fraction)
+                override fun setMuted(muted: Boolean) {
+                    engine.setVolume(if (muted) 0f else settings.desktopVolume.value.coerceAtLeast(0.25f))
+                }
+                override fun setRepeatMode(mode: Int) = settings.setRepeatMode(mode)
+                override fun setShuffle(enabled: Boolean) {
+                    if (settings.shuffleEnabled.value != enabled) toggleShuffle()
+                }
+                override fun setAutoplay(enabled: Boolean) = settings.setAutoplay(enabled)
+                override fun playQueue(
+                    songs: List<Song>,
+                    startIndex: Int,
+                    startPositionMs: Long,
+                    autoPlay: Boolean,
+                ) = this@DesktopViewModel.playQueue(
+                    songs = songs,
+                    startIndex = startIndex,
+                    startPositionMs = startPositionMs,
+                    autoPlay = autoPlay,
+                )
+                override fun jumpToIndex(index: Int, id: String?) {
+                    val list = _queue.value
+                    val target = when {
+                        id != null -> list.indexOfFirst { it.videoId == id }.takeIf { it >= 0 } ?: index
+                        else -> index
+                    }
+                    if (target in list.indices) jumpToQueueIndex(target)
+                }
+                override fun onPeerFavorite(videoId: String, liked: Boolean) {
+                    if (isLiked(videoId) != liked) toggleLike(videoId)
+                }
+            },
+            scope = scope,
+            appVersion = DesktopAppInfo.versionName(),
+        )
+    }
     private val discordWorkerJob: Job? = if (discordPresence != null) {
         scope.launch(ioDispatcher) {
             for (action in discordActions) {
@@ -683,6 +750,9 @@ class DesktopViewModel(
             }
             if (checkUpdatesOnStartup) {
                 checkForUpdates(userInitiated = false)
+            }
+            if (enableConnectDiscovery) {
+                connectManager?.start(enableDiscovery = true)
             }
         }
         if (deferredStartupDelayMs > 0L) {
@@ -2243,7 +2313,12 @@ class DesktopViewModel(
         playQueue(listOf(song), startIndex = 0)
     }
 
-    fun playQueue(songs: List<Song>, startIndex: Int = 0) {
+    fun playQueue(
+        songs: List<Song>,
+        startIndex: Int = 0,
+        startPositionMs: Long = 0L,
+        autoPlay: Boolean = true,
+    ) {
         if (songs.isEmpty()) return
         val safeIndex = startIndex.coerceIn(0, songs.lastIndex)
         val snapshot = songs.toList()
@@ -2257,7 +2332,7 @@ class DesktopViewModel(
             _currentIndex.value = safeIndex
             _currentSong.value = snapshot[safeIndex]
         }
-        startLoadingSong(snapshot[safeIndex])
+        startLoadingSong(snapshot[safeIndex], startPositionMs = startPositionMs, startPlaying = autoPlay)
     }
 
     fun enqueueNext(song: Song) {
@@ -2793,7 +2868,11 @@ class DesktopViewModel(
         }
     }
 
-    private fun startLoadingSong(song: Song, startPositionMs: Long = 0L) {
+    private fun startLoadingSong(
+        song: Song,
+        startPositionMs: Long = 0L,
+        startPlaying: Boolean = true,
+    ) {
         flushListeningSegment(forceCountPlay = false, resetTrack = true)
         videoController.setTargetSong(song, _videoModeEnabled.value)
         synchronized(statsLock) {
@@ -2820,15 +2899,15 @@ class DesktopViewModel(
                     generation = generation,
                     url = resolved.url,
                     headers = resolved.headers,
-                    startPlaying = true,
+                    startPlaying = startPlaying,
                     startPositionMs = startPositionMs,
                 )
                 if (!suppressPartyPublish && party.value.inParty && !party.value.controlsLocked) {
                     scope.launch {
                         listenTogetherClient.publishTrackState(
                             song = song,
-                            positionMs = 0L,
-                            isPlaying = true,
+                            positionMs = startPositionMs.coerceAtLeast(0L),
+                            isPlaying = startPlaying,
                         )
                     }
                 }
@@ -3090,6 +3169,7 @@ class DesktopViewModel(
         runCatching { discordPresence?.clearPresence() }
         runCatching { discordPresence?.close() }
         runCatching { smbProxy.close() }
+        runCatching { connectManager?.stop() }
         runCatching { listenTogetherClient.close() }
         runCatching { videoController.shutdown() }
         ownedScope?.cancel()

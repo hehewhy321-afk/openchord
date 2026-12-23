@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -49,6 +50,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -75,6 +77,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.music.bitchord.connect.parseConnectDurationMs
 import com.music.bitchord.data.appearance.PlaylistStyle
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.CARD_ART_PX
@@ -98,6 +101,13 @@ import com.music.bitchord.ui.icons.OpenChordLikeOutlined
 import com.music.bitchord.ui.screens.MoodGenrePlaylistsScreen
 import com.music.openchord.desktop.DesktopDetailPage
 import com.music.openchord.desktop.platform.DesktopLocalPlaylist
+
+private enum class DetailTrackSort(val label: String) {
+    DEFAULT("Default"),
+    TITLE("Title"),
+    ARTIST("Artist"),
+    DURATION("Duration"),
+}
 
 /**
  * Detail view for Album, Playlist, Mix, Artist, Mood/Genre category, or Library shelf grid.
@@ -207,6 +217,7 @@ fun DesktopDetailScreen(
                     onOpenRename = { renameDialogOpen = true },
                     onOpenDelete = { deleteDialogOpen = true },
                     onRemoveFromLocalPlaylist = { song -> onRemoveFromLocalPlaylist(page.browseId, song) },
+                    onTextInputFocusChanged = onTextInputFocusChanged,
                     onLoadMore = onLoadMore,
                     onShelfItemClick = onShelfItemClick,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -355,11 +366,31 @@ private fun DetailSongsBody(
     onOpenRename: () -> Unit = {},
     onOpenDelete: () -> Unit = {},
     onRemoveFromLocalPlaylist: (Song) -> Unit = {},
+    onTextInputFocusChanged: (Boolean) -> Unit = {},
     onLoadMore: () -> Unit,
     onShelfItemClick: (ShelfItem, HomeShelf?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val loadedSongs = (page.songs as? UiState.Success)?.data.orEmpty()
+    var filterQuery by remember(page.browseId) { mutableStateOf("") }
+    var sortOrder by remember(page.browseId) { mutableStateOf(DetailTrackSort.DEFAULT) }
+    val displayedSongs = remember(loadedSongs, filterQuery, sortOrder) {
+        val needle = filterQuery.trim().lowercase()
+        val filtered = if (needle.isEmpty()) {
+            loadedSongs
+        } else {
+            loadedSongs.filter { song ->
+                song.title.lowercase().contains(needle) ||
+                    song.artist.lowercase().contains(needle)
+            }
+        }
+        when (sortOrder) {
+            DetailTrackSort.DEFAULT -> filtered
+            DetailTrackSort.TITLE -> filtered.sortedBy { it.title.lowercase() }
+            DetailTrackSort.ARTIST -> filtered.sortedBy { it.artist.lowercase() }
+            DetailTrackSort.DURATION -> filtered.sortedBy { it.durationText?.let(::parseConnectDurationMs) ?: Long.MAX_VALUE }
+        }
+    }
 
     LazyColumn(
         state = listState,
@@ -369,17 +400,67 @@ private fun DetailSongsBody(
         item(key = "header") {
             DetailHeader(
                 page = page,
-                songs = loadedSongs,
+                songs = displayedSongs.ifEmpty { loadedSongs },
                 downloadedIds = downloadedIds,
                 isLocalPlaylist = isLocalPlaylist,
-                onPlayAll = { onPlayAll(loadedSongs) },
-                onShuffleAll = { onShuffleAll(loadedSongs) },
-                onAddAllToQueue = { onAddAllToQueue(loadedSongs) },
+                onPlayAll = { onPlayAll(displayedSongs) },
+                onShuffleAll = { onShuffleAll(displayedSongs) },
+                onAddAllToQueue = { onAddAllToQueue(displayedSongs) },
                 onDownloadAll = { onDownloadAll(loadedSongs) },
                 onOpenRename = onOpenRename,
                 onOpenDelete = onOpenDelete,
             )
-            Spacer(Modifier.height(20.dp))
+            if (loadedSongs.size > 1) {
+                Spacer(Modifier.height(14.dp))
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = filterQuery,
+                        onValueChange = { filterQuery = it },
+                        placeholder = { Text("Filter tracks…") },
+                        singleLine = true,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        trailingIcon = if (filterQuery.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { filterQuery = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Clear filter",
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        } else null,
+                        modifier = Modifier
+                            .widthIn(min = 220.dp, max = 340.dp)
+                            .onFocusChanged { onTextInputFocusChanged(it.hasFocus) },
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DetailTrackSort.entries.forEach { option ->
+                            FilterChip(
+                                selected = sortOrder == option,
+                                onClick = { sortOrder = option },
+                                label = { Text(option.label) },
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
         }
 
         when (val state = page.songs) {
@@ -417,9 +498,17 @@ private fun DetailSongsBody(
                             },
                         )
                     }
+                } else if (displayedSongs.isEmpty()) {
+                    item(key = "empty-filtered") {
+                        MessageState(
+                            message = "No tracks match \"$filterQuery\"",
+                            actionLabel = "Clear Filter",
+                            onAction = { filterQuery = "" },
+                        )
+                    }
                 }
                 itemsIndexed(
-                    items = state.data,
+                    items = displayedSongs,
                     key = { index, song -> "${index}:${song.videoId}" },
                 ) { index, song ->
                     val isCurrent = currentSong?.videoId == song.videoId
@@ -435,7 +524,7 @@ private fun DetailSongsBody(
                         canDownload = !isDeviceLocal,
                         isDownloaded = song.videoId in downloadedIds,
                         downloadProgress = downloadProgress[song.videoId],
-                        onPlay = { onPlaySongAt(state.data, index) },
+                        onPlay = { onPlaySongAt(displayedSongs, index) },
                         onPlayNext = { onPlayNext(song) },
                         onAddToQueue = { onAddToQueue(song) },
                         onToggleLike = { onToggleLike(song) },
@@ -445,7 +534,7 @@ private fun DetailSongsBody(
                         canRemoveFromPlaylist = isLocalPlaylist,
                         onRemoveFromPlaylist = { onRemoveFromLocalPlaylist(song) },
                     )
-                    if (index < state.data.lastIndex) {
+                    if (index < displayedSongs.lastIndex) {
                         HorizontalDivider(
                             thickness = 0.5.dp,
                             color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),

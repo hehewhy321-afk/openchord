@@ -265,6 +265,7 @@ fun DesktopAppearanceStudioContent(
 
     val minimalPlayerMode by settings.minimalPlayerMode.collectAsStateWithLifecycle()
     val hideNavBarInPlayer by settings.hideNavBarInPlayer.collectAsStateWithLifecycle()
+    val hidePlayerHandle by settings.hidePlayerHandle.collectAsStateWithLifecycle()
     val swipeDownAnywhereToClose by settings.swipeDownAnywhereToClose.collectAsStateWithLifecycle()
 
     val borderEffect by settings.borderEffect.collectAsStateWithLifecycle()
@@ -840,6 +841,12 @@ fun DesktopAppearanceStudioContent(
                 subtitle = "Keep bottom bar hints hidden inside expanded player",
                 checked = hideNavBarInPlayer,
                 onCheckedChange = settings::setHideNavBarInPlayer,
+            )
+            StudioSwitchRow(
+                title = "Hide Player Handle",
+                subtitle = "Hide the top drag pill inside Now Playing (swipe down still closes)",
+                checked = hidePlayerHandle,
+                onCheckedChange = settings::setHidePlayerHandle,
             )
             StudioSwitchRow(
                 title = "Swipe Down Anywhere to Close",

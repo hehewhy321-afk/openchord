@@ -1,6 +1,8 @@
 package com.music.bitchord.ui.player
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.sharedui.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -34,6 +36,8 @@ internal fun outputLabel(device: AudioOutputDevice, accountName: String?): Strin
  */
 @Composable
 internal fun rememberAudioOutputName(accountName: String?): String {
+    val connectPeers by PlayerPlatform.host.connectPeers.collectAsStateWithLifecycle()
+    connectPeers.firstOrNull { it.active }?.let { return it.name }
     val outputs = rememberAudioOutputs()
     val active = outputs.firstOrNull { it.isActive }
         ?: return if (accountName.isNullOrBlank()) {

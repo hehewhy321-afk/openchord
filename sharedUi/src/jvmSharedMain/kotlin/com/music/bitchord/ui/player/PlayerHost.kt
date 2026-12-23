@@ -176,6 +176,15 @@ interface PlayerHost {
     /** Make the watch the speaker. */
     fun selectWatchOutput() = Unit
 
+    /** Connected OpenChord Connect PCs (phone side). Empty where unsupported. */
+    val connectPeers: StateFlow<List<ConnectPeerUi>> get() = NoConnectPeers
+
+    /** Hand playback off to a connected PC peer. */
+    fun selectConnectPeer(id: String) = Unit
+
+    /** Take playback back from a connected PC peer onto this device. */
+    fun selectPhoneOutput() = Unit
+
     /** The device picker the output drawer's Cast row opens, in the pipeline dialog's card. */
     @Composable
     fun CastDialog(hazeState: HazeState, onDismiss: () -> Unit) = Unit
@@ -244,6 +253,16 @@ internal fun MusicVideoSurface(
 
 private val NoWatch = MutableStateFlow(WatchOutputUi())
 
+private val NoConnectPeers = MutableStateFlow<List<ConnectPeerUi>>(emptyList())
+
+/** What the output drawer needs to draw a connected PC row. */
+data class ConnectPeerUi(
+    val id: String,
+    val name: String,
+    val form: String = "desktop",
+    val active: Boolean = false,
+)
+
 /** What the output drawer needs to draw the watch's row. */
 data class WatchOutputUi(
     /** A watch with BitChord on it is in reach. False (and not [active]) hides the row. */
@@ -291,6 +310,8 @@ interface PlayerSettingsSource {
     val hideVolumeBar: StateFlow<Boolean>
     /** Hide the device status bar while the player is up. Always false where there is none. */
     val hideStatusBar: StateFlow<Boolean>
+    val keepScreenOnInPlayer: StateFlow<Boolean> get() = defaultFalseState
+    val hidePlayerHandle: StateFlow<Boolean> get() = defaultFalseState
     val lastPlayerScreen: StateFlow<LastPlayerScreen>
     val playerTheme: StateFlow<PlayerTheme>
     val deckLayout: StateFlow<PlayerAppearanceLayout> get() = defaultDeckLayout

@@ -73,6 +73,8 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -224,6 +226,7 @@ fun SettingsScreen(
     onTranslationLanguage: () -> Unit,
     onSources: () -> Unit,
     onListenTogether: () -> Unit,
+    onConnectToPc: () -> Unit = {},
     onWearOs: () -> Unit,
     onSpotifyCanvasAuth: () -> Unit,
     onAppLanguage: () -> Unit,
@@ -345,6 +348,9 @@ fun SettingsScreen(
     val stopOnTaskRemoved by AppSettings.stopOnTaskRemoved.collectAsStateWithLifecycle()
     val hideVolumeBar by AppSettings.hideVolumeBar.collectAsStateWithLifecycle()
     val hideStatusBarInPlayer by AppSettings.hideStatusBarInPlayer.collectAsStateWithLifecycle()
+    val keepScreenOnInPlayer by AppSettings.keepScreenOnInPlayer.collectAsStateWithLifecycle()
+    val hidePlayerHandle by AppSettings.hidePlayerHandle.collectAsStateWithLifecycle()
+    val bluetoothAutoPlay by AppSettings.bluetoothAutoPlayOnConnect.collectAsStateWithLifecycle()
     val hideSongStatus by AppSettings.hideSongStatus.collectAsStateWithLifecycle()
     val showQueueHistory by AppSettings.showQueueHistory.collectAsStateWithLifecycle()
     val swipeToPlayNext by AppSettings.swipeToPlayNext.collectAsStateWithLifecycle()
@@ -558,6 +564,9 @@ fun SettingsScreen(
                         badge = party.members.size.takeIf { party.inParty && it > 1 }?.toString(),
                         onClick = onListenTogether,
                     )
+                }
+                row(stringResource(R.string.connect_to_pc), "pc", "desktop", "computer", "pair", "lan", "sync") {
+                    ConnectSettingsRow(onClick = onConnectToPc)
                 }
             }
 
@@ -887,6 +896,21 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
+            val btAutoPlayTitle = stringResource(R.string.bluetooth_auto_play)
+            row(btAutoPlayTitle, "bluetooth", "headphones", "car", "autoplay", "connect") {
+                SettingsRow(
+                    icon = SfIcons.Bluetooth,
+                    title = btAutoPlayTitle,
+                    subtitle = stringResource(R.string.bluetooth_auto_play_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = bluetoothAutoPlay,
+                            onCheckedChange = AppSettings::setBluetoothAutoPlayOnConnect,
+                        )
+                    },
+                    onClick = { AppSettings.setBluetoothAutoPlayOnConnect(!bluetoothAutoPlay) },
+                )
             }
             val automixTitle = stringResource(R.string.automix)
             val artTransitionTitle = stringResource(R.string.automix_art_transition)
@@ -2045,6 +2069,36 @@ fun SettingsScreen(
                         )
                     },
                     onClick = { AppSettings.setHideStatusBarInPlayer(!hideStatusBarInPlayer) },
+                )
+            }
+            val keepScreenOnTitle = stringResource(R.string.keep_screen_on_in_player)
+            row(keepScreenOnTitle, "screen", "awake", "sleep", "player") {
+                SettingsRow(
+                    icon = androidx.compose.material.icons.Icons.Rounded.LightMode,
+                    title = keepScreenOnTitle,
+                    subtitle = stringResource(R.string.keep_screen_on_in_player_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = keepScreenOnInPlayer,
+                            onCheckedChange = AppSettings::setKeepScreenOnInPlayer,
+                        )
+                    },
+                    onClick = { AppSettings.setKeepScreenOnInPlayer(!keepScreenOnInPlayer) },
+                )
+            }
+            val hideHandleTitle = stringResource(R.string.hide_player_handle)
+            row(hideHandleTitle, "handle", "pill", "bar", "minimal", "player") {
+                SettingsRow(
+                    icon = androidx.compose.material.icons.Icons.Rounded.Remove,
+                    title = hideHandleTitle,
+                    subtitle = stringResource(R.string.hide_player_handle_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = hidePlayerHandle,
+                            onCheckedChange = AppSettings::setHidePlayerHandle,
+                        )
+                    },
+                    onClick = { AppSettings.setHidePlayerHandle(!hidePlayerHandle) },
                 )
             }
             val showQueueHistoryTitle = stringResource(R.string.show_queue_history)

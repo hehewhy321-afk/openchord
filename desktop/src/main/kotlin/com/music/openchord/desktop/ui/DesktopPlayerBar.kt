@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -89,6 +90,8 @@ fun DesktopPlayerBar(
     onToggleMinimalMode: () -> Unit = {},
     floatingLyricsEnabled: Boolean = false,
     onToggleFloatingLyrics: () -> Unit = {},
+    connectedPeerCount: Int = 0,
+    onOpenDevices: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val artShape = coverCornerShape(8.dp)
@@ -409,6 +412,26 @@ fun DesktopPlayerBar(
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
+                        }
+
+                        IconButton(
+                            onClick = onOpenDevices,
+                            modifier = Modifier.size(actionButtonSize),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Devices,
+                                contentDescription = if (connectedPeerCount > 0) {
+                                    "Devices ($connectedPeerCount connected)"
+                                } else {
+                                    "Devices"
+                                },
+                                tint = if (connectedPeerCount > 0) {
+                                    MaterialTheme.colorScheme.secondary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
 
                         IconButton(

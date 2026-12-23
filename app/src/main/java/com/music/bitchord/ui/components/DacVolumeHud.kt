@@ -106,7 +106,7 @@ object VolumeHud {
 fun handleDacVolumeKey(event: KeyEvent): Boolean {
     val code = event.keyCode
     if (code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) return false
-    if (DacVolume.level.value == null || CastController.state.value.casting || WearBridge.watchOutput.value.active) {
+    if (DacVolume.level.value == null || CastController.state.value.casting || WearBridge.watchOutput.value.active || com.music.bitchord.connect.LanConnect.speakerPeer.value != null) {
         return false
     }
     if (event.action == KeyEvent.ACTION_DOWN) {

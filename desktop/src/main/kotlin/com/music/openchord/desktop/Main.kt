@@ -166,6 +166,7 @@ fun main() {
         checkUpdatesOnStartup = false,
         deferredStartupDelayMs = 150L,
         mediaKeysBridgeFactory = PlatformMediaKeysBridge::create,
+        enableConnectDiscovery = true,
     )
 
     AppUi.install(
