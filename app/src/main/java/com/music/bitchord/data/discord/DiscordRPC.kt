@@ -36,9 +36,9 @@ class DiscordRPC(
     token: String,
 ) : KizzyRPC(
     token = token,
-    os = "Android",
-    browser = "Discord Android",
-    device = android.os.Build.DEVICE,
+    os = SuperProperties.OS,
+    browser = SuperProperties.BROWSER,
+    device = "",
     userAgent = SuperProperties.userAgent,
     superPropertiesBase64 = SuperProperties.superPropertiesBase64,
 ) {

@@ -121,6 +121,10 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Color
@@ -328,6 +332,10 @@ private const val SUBVIEW_STATUS_SCRIM_MIN_ALPHA = 0.40f
  */
 private const val MESH_REFRESH_MS = 3_000L
 
+private const val MESH_LIVE_REFRESH_MS = 100L
+
+private const val MESH_LIVE_CAPTURE_PX = 64
+
 /** How long the mesh's seam takes to reach a clip's edge, in step with the clip's own fade. */
 private const val MESH_SEAM_MOVE_MS = 320
 
@@ -367,8 +375,11 @@ private fun PlayerMeshBackdrop(
     val snapKey = rememberAmbientSnapKey(ambient.snapKey(seed != null))
     val mix = ambient.mixFor(seed != null)
     val url = imageUrl ?: ambient.incoming?.resolvedUrl
-    val frame = canvasFrame()
-    val mesh = key(entry ?: trackKey, snapKey) { rememberArtworkMesh(url, frame, ART_PX, seed, canvasKey) }
+    val currentFrame = rememberUpdatedState(canvasFrame)
+    val live by remember { derivedStateOf { currentFrame.value() != null } }
+    val mesh = key(entry ?: trackKey, snapKey) {
+        rememberArtworkMesh(url, { currentFrame.value() }, ART_PX, seed, canvasKey)
+    }
     val currentSeamTarget by rememberUpdatedState(seamTarget)
     val seam = remember { Animatable(Snapshot.withoutReadObservation { seamTarget() }, Dp.VectorConverter) }
     // Glides to a clip's edge as the clip fades in, and is put straight where
@@ -390,10 +401,15 @@ private fun PlayerMeshBackdrop(
             mix = mix,
             currentIsOutgoing = entry == mix?.outgoing,
             directSelection = ambient.direct,
-            directStill = ambient.direct != null && frame == null,
+            directStill = ambient.direct != null && !live,
+            live = live && !reduceAnimationNow(),
         )
     }
 }
+
+@Composable
+private fun reduceAnimationNow(): Boolean =
+    PlayerSettings.reduceAnimation.collectAsStateWithLifecycle().value
 
 /** The legacy theme's backdrop, in a scope of its own for the same reason. */
 @Composable
@@ -659,6 +675,26 @@ private fun Modifier.artworkBottomFade(shown: () -> Float, fraction: () -> Float
  * artwork — each flip recomposed all of that on a frame of the movement, for
  * one caption or one line of stats coming or going.
  */
+private fun Modifier.artworkEndFade(shown: () -> Float, fraction: Float): Modifier = drawWithContent {
+    drawContent()
+    val share = shown()
+    if (share > 0f) {
+        val rtl = layoutDirection == LayoutDirection.Rtl
+        val start = size.width * (1f - fraction)
+        drawRect(
+            brush = Brush.horizontalGradient(
+                colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
+                    val t = i / FADE_CURVE_STOPS.toFloat()
+                    t to Color.Black.copy(alpha = 1f - share * smootherStep(t))
+                },
+                startX = if (rtl) size.width - start else start,
+                endX = if (rtl) 0f else size.width,
+            ),
+            blendMode = BlendMode.DstIn,
+        )
+    }
+}
+
 @Composable
 private fun WhileShown(shown: () -> Boolean, content: @Composable () -> Unit) {
     if (shown()) content()
@@ -683,7 +719,7 @@ fun fullBleedArtworkAvailable(windowWidth: Dp): Boolean =
  * Whether a player given the whole of a window this wide is still narrow enough
  * to run its artwork edge to edge.
  */
-private fun playerFillsWindow(windowWidth: Dp): Boolean =
+internal fun playerFillsWindow(windowWidth: Dp): Boolean =
     windowWidth <= PLAYER_MAX_WIDTH + PLAYER_GUTTER * 2
 
 /**
@@ -1222,9 +1258,13 @@ fun NowPlayingScreen(
     // Both meshes follow a playing clip's colours. The blurred still cover has
     // nothing to re-tint, and each read is a GPU readback.
     val tintsOffClip = playerTheme != PlayerTheme.SIMPLE && playerTheme != PlayerTheme.GLASSY
-    // How often those colours are re-read — see CanvasArtworkPlayer's
-    // refreshFrameEveryMs.
-    val meshRefreshMs = MESH_REFRESH_MS.takeIf { tintsOffClip }
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val meshRefreshMs = when {
+        !tintsOffClip -> null
+        playerTheme == PlayerTheme.DEFAULT && !reduceAnimation -> MESH_LIVE_REFRESH_MS
+        else -> MESH_REFRESH_MS
+    }
+    val meshCapturePx = if (meshRefreshMs == MESH_LIVE_REFRESH_MS) MESH_LIVE_CAPTURE_PX else CANVAS_FRAME_CAPTURE_PX
 
     val scrub = rememberPlayerScrub(song.videoId, position, durationMs)
     // Read by the scrubber itself — see [PlayerScrubber.shown].
@@ -1665,7 +1705,7 @@ fun NowPlayingScreen(
     // A music video sits in the card's place at its own 16:9, never full bleed.
     val heroMode = !videoMode && (
         spotifyCanvasOnPhone ||
-            (fullBleedArt && playerFillsWindow(windowWidth))
+            (fullBleedArt && (playerFillsWindow(windowWidth) || (!sideways && tabletSizedPlayer(windowWidth))))
         )
 
     // Whether there's a still image to blow out — a placeholder tile is a card
@@ -2096,7 +2136,8 @@ fun NowPlayingScreen(
     val landscape = sideways
     // Tablet-sized players use the full-cover blur in all three states, and so
     // does the phone under the simple theme — see the backdrop.
-    val tabletArtworkBackdrop = tabletSizedPlayer(windowWidth)
+    val tabletArtworkBackdrop = tabletSizedPlayer(windowWidth) && !heroMode &&
+        playerTheme != PlayerTheme.LEGACY
     // Owned by the song-level player composition, not by any one screen state.
     // Opening lyrics/queue, and rotating into or out of landscape, therefore
     // reuse the same tiny pre-blurred bitmap instead of running a screen-sized
@@ -2630,6 +2671,27 @@ fun NowPlayingScreen(
             val versionAligning by PlayerSettings.versionAlignmentInProgress.collectAsStateWithLifecycle()
             val transitionWindow by PlayerSettings.smartTransitionWindow.collectAsStateWithLifecycle()
             val panelOpen = lyricsOpen || queueOpen
+            val landscapeFullBleed = fullBleedArt && !videoMode
+            val landscapeLegacyBackdrop = playerTheme == PlayerTheme.LEGACY
+            val landscapeThemedBackdrop = landscapeLegacyBackdrop ||
+                (landscapeFullBleed && playerTheme != PlayerTheme.SIMPLE && playerTheme != PlayerTheme.GLASSY)
+            val landscapeClipLive = canvas != null && canvasRendered && canvasOwnsAmbient
+            val landscapeBlurAlpha by animateFloatAsState(
+                targetValue = when {
+                    !landscapeThemedBackdrop -> 1f
+                    landscapeLegacyBackdrop -> 0f
+                    panelOpen && blurAvailable && !landscapeClipLive -> 1f
+                    else -> 0f
+                },
+                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                label = "landscapeArtworkBackdropCrossfade",
+            )
+
+            fun landscapeDockCrop(width: Float, height: Float): Rect {
+                if (!landscapeFullBleed) return Rect(0f, 0f, width, height)
+                val side = minOf(width, height)
+                return Rect(Offset((width - side) / 2f, (height - side) / 2f), Size(side, side))
+            }
 
             // Where the sleeve is drawn this frame on its way to or from the mini
             // player's cover, or null when it can't be worked out.
@@ -2650,17 +2712,18 @@ fun NowPlayingScreen(
                 val offset = (dock.offset() ?: return null).toInt().toFloat()
                 val travel = dock.sheetTravel.takeIf { it > 0f } ?: return null
                 if (sleeve.size.width <= 0) return null
+                val crop = landscapeDockCrop(sleeve.size.width.toFloat(), sleeve.size.height.toFloat())
                 val open = Rect(
-                    offset = anchor + host.localPositionOf(sleeve, Offset.Zero),
-                    size = Size(sleeve.size.width.toFloat(), sleeve.size.height.toFloat()),
+                    offset = anchor + host.localPositionOf(sleeve, crop.topLeft),
+                    size = crop.size,
                 )
                 val ride = ((mini.top - open.top) / travel).coerceIn(0f, 1f)
                 val rect = lerp(mini, open.translate(0f, offset * ride), t)
-                // In the player's own pixels, where it sits this frame.
+                val scale = rect.width / open.width
                 return LandscapeDockPose(
-                    left = rect.left - anchor.x,
-                    top = rect.top - anchor.y - offset,
-                    scale = rect.width / open.width,
+                    left = rect.left - anchor.x - crop.left * scale,
+                    top = rect.top - anchor.y - offset - crop.top * scale,
+                    scale = scale,
                 )
             }
             // The sleeve's corner as laid out, rounding off into the cover's as it
@@ -2668,7 +2731,9 @@ fun NowPlayingScreen(
             // radius that comes out right once it has been scaled.
             val landscapeArtShape: () -> Shape = {
                 val t = dockT()
-                if (dock == null || t >= 1f) {
+                if (landscapeFullBleed) {
+                    RectangleShape
+                } else if (dock == null || t >= 1f) {
                     dockFrame.cornerShape(LANDSCAPE_ART_CORNER)
                 } else {
                     val scale = landscapeDockPose()?.scale?.takeIf { it > 0f } ?: 1f
@@ -2686,14 +2751,51 @@ fun NowPlayingScreen(
                     background = { backgroundModifier ->
                         // The whole screen is the sheets' frost source: there is
                         // no full-bleed banner here to be it instead.
-                        fullArtworkBlurContent(
-                            backgroundModifier
-                                .recordBackdrop(backdropLayer)
-                                .hazeSource(playerHaze)
-                                .then(if (!frostOff) Modifier.hazeSource(queueHaze, zIndex = -1f) else Modifier),
-                        )
+                        if (!landscapeThemedBackdrop) {
+                            fullArtworkBlurContent(
+                                backgroundModifier
+                                    .recordBackdrop(backdropLayer)
+                                    .hazeSource(playerHaze)
+                                    .then(if (!frostOff) Modifier.hazeSource(queueHaze, zIndex = -1f) else Modifier),
+                            )
+                        } else {
+                            Box(
+                                backgroundModifier
+                                    .recordBackdrop(backdropLayer)
+                                    .hazeSource(playerHaze),
+                            ) {
+                                val queueFrost = if (!frostOff) Modifier.hazeSource(queueHaze, zIndex = -1f) else Modifier
+                                if (landscapeLegacyBackdrop) {
+                                    LegacyMeshBackdrop(
+                                        ambient = ambient,
+                                        entry = coverEntry,
+                                        imageUrl = remoteArt,
+                                        canvasFrame = { canvasFrame.takeIf { canvasOwnsAmbient } },
+                                        canvasKey = ambientCanvasKey,
+                                        trackKey = song.videoId,
+                                        modifier = Modifier.fillMaxSize().then(queueFrost),
+                                    )
+                                } else {
+                                    PlayerMeshBackdrop(
+                                        ambient = ambient,
+                                        entry = coverEntry,
+                                        trackKey = song.videoId,
+                                        imageUrl = remoteArt,
+                                        canvasFrame = { canvasFrame.takeIf { canvasOwnsAmbient } },
+                                        canvasKey = ambientCanvasKey,
+                                        modifier = Modifier.fillMaxSize().then(queueFrost),
+                                        seamTarget = { 0.dp },
+                                        alpha = { if (landscapeBlurAlpha >= 1f) 0f else 1f },
+                                    )
+                                    fullArtworkBlurContent(
+                                        queueFrost.graphicsLayer { alpha = landscapeBlurAlpha },
+                                    )
+                                }
+                            }
+                        }
                     },
-                    artwork = { artworkModifier ->
+                    fullBleedArtwork = landscapeFullBleed,
+                    artwork = { artworkModifier, overlayPadding ->
                         LandscapeArtwork(
                             art = art,
                             autoMixFrames = autoMixFrames,
@@ -2718,7 +2820,13 @@ fun NowPlayingScreen(
                             sleeveShape = landscapeArtShape,
                             // Let go of on the way to the mini player, whose
                             // cover sits flat in its bar.
-                            shadowFraction = dockT,
+                            shadowFraction = if (landscapeFullBleed) ({ 0f }) else dockT,
+                            clipEndFade = if (landscapeFullBleed) HERO_FADE_FRACTION else 0f,
+                            frameCapturePx = if (landscapeThemedBackdrop && canvasOwnsAmbient) meshCapturePx else 0,
+                            refreshFrameEveryMs = meshRefreshMs.takeIf {
+                                landscapeThemedBackdrop && canvasOwnsAmbient && !dockMoving
+                            },
+                            onFrameCaptured = { if (landscapeThemedBackdrop && canvasOwnsAmbient) canvasFrame = it },
                             modifier = artworkModifier
                                 .then(
                                     if (dock != null) {
@@ -2737,7 +2845,20 @@ fun NowPlayingScreen(
                                         dockFrame.portalLeft = pose.left
                                         dockFrame.portalTop = pose.top
                                         dockFrame.portalScale = pose.scale
-                                        sleeveLayer.record { this@drawWithContent.drawContent() }
+                                        if (landscapeFullBleed) {
+                                            val crop = landscapeDockCrop(size.width, size.height)
+                                            val radius = dock?.miniArtCorner()?.toPx()?.let { corner ->
+                                                corner * (1f - dockT()) / pose.scale.coerceAtLeast(0.01f)
+                                            } ?: 0f
+                                            val cut = Path().apply {
+                                                addRoundRect(RoundRect(crop, CornerRadius(radius)))
+                                            }
+                                            sleeveLayer.record {
+                                                clipPath(cut) { this@drawWithContent.drawContent() }
+                                            }
+                                        } else {
+                                            sleeveLayer.record { this@drawWithContent.drawContent() }
+                                        }
                                     } else {
                                         if (docking()) {
                                             // Nowhere to fly to this frame: the
@@ -2749,16 +2870,21 @@ fun NowPlayingScreen(
                                     }
                                 }
                                 .then(skipSwipeGesture)
-                                .graphicsLayer {
-                                    // The paused shrink and the swipe nudge are
-                                    // let go of on the way, as the portrait
-                                    // sleeve's are: the cover does neither.
-                                    val t = dockT()
-                                    val scale = if (t >= 1f) landscapeArtScale else 1f + (landscapeArtScale - 1f) * t
-                                    scaleX = scale
-                                    scaleY = scale
-                                    translationX = if (t >= 1f) swipeSettle.value else swipeSettle.value * t
-                                }
+                                .then(
+                                    if (landscapeFullBleed) {
+                                        Modifier
+                                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                            .artworkEndFade(dockT, HERO_FADE_FRACTION)
+                                    } else {
+                                        Modifier.graphicsLayer {
+                                            val t = dockT()
+                                            val scale = if (t >= 1f) landscapeArtScale else 1f + (landscapeArtScale - 1f) * t
+                                            scaleX = scale
+                                            scaleY = scale
+                                            translationX = if (t >= 1f) swipeSettle.value else swipeSettle.value * t
+                                        }
+                                    },
+                                )
                                 // With a panel up the sleeve is the way back to
                                 // the player, as the portrait thumbnail is.
                                 .clickable(
@@ -2810,10 +2936,25 @@ fun NowPlayingScreen(
                             }
                             // The stats belong to the player, not to the sleeve, so
                             // they leave it along with the rest of the player.
+                            if (landscapeFullBleed) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopStart)
+                                        .fillMaxWidth()
+                                        .height(overlayPadding.calculateTopPadding())
+                                        .graphicsLayer { alpha = dockFade() }
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(Color.Black.copy(alpha = artworkStatusScrimAlpha), Color.Transparent),
+                                            ),
+                                        ),
+                                )
+                            }
                             SleeveNerdStats(
                                 song = song,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
+                                    .padding(overlayPadding)
                                     .padding(horizontal = 10.dp, vertical = 8.dp)
                                     // Faded with the player rather than flown with
                                     // the sleeve: the cover in the bar has none.
@@ -3251,7 +3392,7 @@ fun NowPlayingScreen(
                             } else null,
                             // Frames only for a mesh that will use them.
                             frameCapturePx = if (!standby && canvasOwnsAmbient && tintsOffClip && !fullscreen && !tabletArtworkBackdrop) {
-                                CANVAS_FRAME_CAPTURE_PX
+                                meshCapturePx
                             } else {
                                 0
                             },
@@ -4284,7 +4425,7 @@ fun NowPlayingScreen(
                                             nowPlaying = true,
                                             organicReveal = if (standby) pair?.standbyReveal(!stillMoving) else null,
                                             frameCapturePx = if (!standby && canvasOwnsAmbient && tintsOffClip && !tabletArtworkBackdrop) {
-                                                CANVAS_FRAME_CAPTURE_PX
+                                                meshCapturePx
                                             } else 0,
                                             onFrameCaptured = {
                                                 if (!standby && canvasOwnsAmbient && !tabletArtworkBackdrop && !lyricsOpen && !queueOpen) {

@@ -30,11 +30,25 @@ class SharedCalls<T>(
                 live
             } else {
                 if (entries.size >= MAX_ENTRIES) prune()
-                Pending(scope.async { produce() }, now()).also { entries[key] = it }
+                Pending(
+                    scope.async {
+                        try {
+                            produce()
+                        } catch (error: Throwable) {
+                            Result.failure(error)
+                        }
+                    },
+                    now(),
+                ).also { entries[key] = it }
             }
         }
-        return entry.work.await().also { result ->
-            if (result.isFailure) entries.remove(key, entry)
+        return try {
+            entry.work.await().also { result ->
+                if (result.isFailure) entries.remove(key, entry)
+            }
+        } catch (error: Throwable) {
+            if (entry.work.isCompleted) entries.remove(key, entry)
+            throw error
         }
     }
 

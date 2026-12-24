@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.player
 
 import android.content.Context
+import android.graphics.SurfaceTexture
 import android.view.TextureView
 import android.view.ViewGroup
 import androidx.compose.animation.core.animateFloatAsState
@@ -20,6 +21,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -102,6 +106,7 @@ object MusicVideoEngine {
     private val scope = MainScope()
 
     private var controller: Player? = null
+    private val attachedControllers = ArrayList<Player>()
     private var player: ExoPlayer? = null
     private class Surface(val view: TextureView, val priority: Int)
 
@@ -257,12 +262,43 @@ object MusicVideoEngine {
 
     /** The app's MediaController, whose position the picture follows. Main thread. */
     fun attach(controller: Player?) {
-        if (this.controller === controller) return
+        attachedControllers.clear()
+        if (controller != null) attachedControllers += controller
+        setActiveController(controller)
+    }
+
+    /**
+     * Multi-owner controller attachment so an overlay activity (such as the
+     * lock screen player) can observe the active controller without clearing
+     * another activity's attachment when it disposes. Main thread.
+     */
+    fun attachOwner(controller: Player?): () -> Unit {
+        if (controller == null) return {}
+        attachedControllers.removeAll { it === controller }
+        attachedControllers += controller
+        setActiveController(attachedControllers.lastOrNull())
+        return {
+            attachedControllers.removeAll { it === controller }
+            setActiveController(attachedControllers.lastOrNull())
+        }
+    }
+
+    private fun setActiveController(next: Player?) {
+        if (this.controller === next) return
         this.controller?.removeListener(controllerListener)
-        this.controller = controller
-        controller?.addListener(controllerListener)
-        _playing.value = controller?.isPlaying == true
+        this.controller = next
+        next?.addListener(controllerListener)
+        _playing.value = next?.isPlaying == true
         refresh()
+    }
+
+    internal fun notifySurfaceFrame(view: TextureView) {
+        val exo = player ?: return
+        val id = loadedId ?: return
+        if (top() === view && exo.playbackState == Player.STATE_READY && (_frameOn.value !== view || _shownVideoId.value != id)) {
+            _frameOn.value = view
+            _shownVideoId.value = id
+        }
     }
 
     /**
@@ -677,6 +713,22 @@ object MusicVideoEngine {
  * landed here, so a caller keeps its still artwork underneath and the picture
  * fades in over it. Holds the picture only while the app is on screen.
  */
+@Composable
+private fun rememberStartedForeground(): Boolean {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var started by remember(lifecycle) {
+        mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { owner, _ ->
+            started = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    return started
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 internal fun AndroidMusicVideo(
@@ -686,13 +738,45 @@ internal fun AndroidMusicVideo(
     modifier: Modifier,
     /** Which surface wins when two are mounted: the full player's, over the mini player's. */
     priority: Int = 1,
+    keepScreenOn: Boolean = true,
+    allowStartedForeground: Boolean = false,
 ) {
-    val foreground = rememberIsForeground()
+    val foreground = if (allowStartedForeground) rememberStartedForeground() else rememberIsForeground()
     var view by remember { mutableStateOf<TextureView?>(null) }
     DisposableEffect(view, foreground, priority) {
         val target = view
-        val release = if (target != null && foreground) MusicVideoEngine.claim(target, priority) else null
-        onDispose { release?.invoke() }
+        var previousListener: TextureView.SurfaceTextureListener? = null
+        val release = if (target != null && foreground) {
+            val claimedRelease = MusicVideoEngine.claim(target, priority)
+            previousListener = target.surfaceTextureListener
+            val delegate = previousListener
+            target.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+                    delegate?.onSurfaceTextureAvailable(surface, width, height)
+                }
+
+                override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+                    delegate?.onSurfaceTextureSizeChanged(surface, width, height)
+                }
+
+                override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean =
+                    delegate?.onSurfaceTextureDestroyed(surface) ?: true
+
+                override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
+                    delegate?.onSurfaceTextureUpdated(surface)
+                    MusicVideoEngine.notifySurfaceFrame(target)
+                }
+            }
+            claimedRelease
+        } else {
+            null
+        }
+        onDispose {
+            if (target != null && release != null) {
+                target.surfaceTextureListener = previousListener
+            }
+            release?.invoke()
+        }
     }
 
     val shown by MusicVideoEngine.shownVideoId.collectAsStateWithLifecycle()
@@ -703,7 +787,7 @@ internal fun AndroidMusicVideo(
 
     // A video being watched keeps the screen awake, as any video player does —
     // only while it plays, and only on the surface its frames are reaching.
-    val awake = rendered && playing
+    val awake = keepScreenOn && rendered && playing
     LaunchedEffect(view, awake) { view?.keepScreenOn = awake }
 
     val report by rememberUpdatedState(onRenderedChanged)

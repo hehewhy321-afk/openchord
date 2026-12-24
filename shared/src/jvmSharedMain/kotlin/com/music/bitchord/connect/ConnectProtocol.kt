@@ -161,7 +161,10 @@ data class Load(
 @Serializable
 @SerialName("control")
 data class Control(
-    /** play, pause, toggle, seek, next, previous, jump, volume, mute, repeat, shuffle, autoplay, stop. */
+    /**
+     * play, pause, toggle, seek, next, previous, jump, volume, mute, repeat, shuffle, autoplay, stop;
+     * sync: change nothing, only report State and Queue now.
+     */
     val action: String,
     val positionMs: Long? = null,
     /** jump: the track to move to, by id, as the last [Queue] listed it. */

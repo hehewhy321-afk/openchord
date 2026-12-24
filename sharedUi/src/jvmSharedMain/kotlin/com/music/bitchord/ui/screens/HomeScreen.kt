@@ -32,6 +32,28 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlinx.coroutines.launch
+import com.music.bitchord.ui.components.CAP_BRIM_WIDTH
+import com.music.bitchord.ui.components.CAP_BRIM_X
+import com.music.bitchord.ui.components.CAP_BRIM_Y
+import com.music.bitchord.ui.components.CAP_UNITS_H
+import com.music.bitchord.ui.components.CAP_UNITS_W
+import com.music.bitchord.ui.components.SantaCap
+import com.music.bitchord.ui.components.Snowfall
+import com.music.bitchord.ui.components.isHolidaySeason
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import com.music.bitchord.ui.components.ShelfRow
@@ -172,7 +194,17 @@ fun HomeScreen(
     onTransportNext: (() -> Unit)? = null,
     /** Plays a selected direct song from Android Home's fanned deck along with its deck queue. */
     onDeckPlaySong: ((List<Song>, Int, String) -> Unit)? = null,
+    /** Over the holidays the wordmark wears a Santa cap, and tapping it plays festive music with snowfall. */
+    onSantaCapTap: (() -> Unit)? = null,
 ) {
+    val holiday = remember { isHolidaySeason() }
+    var snowBurst by remember { mutableIntStateOf(0) }
+    val capTap: (() -> Unit)? = onSantaCapTap?.takeIf { holiday }?.let { tap ->
+        {
+            snowBurst++
+            tap()
+        }
+    }
     // Top Picks' pictures and motion wait for the feed — see LocalArtworkImages.
     val feedReady = state !is UiState.Loading
     CompositionLocalProvider(
@@ -212,11 +244,12 @@ fun HomeScreen(
             buildHomeDeckItems(shelves = shelves)
         }
     }
+    Box(modifier) {
     PullToRefresh(
         refreshing = refreshing,
         onRefresh = onRefresh,
         state = pullState,
-        modifier = modifier,
+        modifier = Modifier.fillMaxSize(),
     ) {
         LazyColumn(
             state = listState,
@@ -233,7 +266,7 @@ fun HomeScreen(
             },
         ) {
             if (title != null) {
-                item { HomeTitle(title, replayYear) }
+                item { HomeTitle(title, replayYear, onSantaCapTap = capTap) }
             }
             if (!signedIn && onSignIn != null) {
                 item {
@@ -376,6 +409,8 @@ fun HomeScreen(
                 if (!loadingMore && total > 0 && lastVisible >= total - 3) loadMore()
             }
         }
+    }
+    Snowfall(snowBurst)
     }
 }
 
@@ -577,37 +612,81 @@ fun CompactTrackRow(
 private fun HomeTitle(
     title: String,
     replayYear: ReplayYearBadge? = null,
+    onSantaCapTap: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val style = MaterialTheme.typography.displayLarge
     val logoHeight = with(LocalDensity.current) { (style.fontSize * LOGO_TO_FONT).toDp() }
-    Column(modifier = modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp)) {
-        // The wordmark, and the year story's button right after it when there
-        // is a year to tell. Sized off the wordmark so the two keep their
-        // proportion under the system font scale.
+    val capWidth = logoHeight * LOGO_ASPECT * (CAP_BRIM_TO_LOGO / CAP_BRIM_WIDTH)
+    val capHeight = capWidth * (CAP_UNITS_H / CAP_UNITS_W)
+    val capX = logoHeight * LOGO_ASPECT * CAP_ANCHOR_X - capWidth * CAP_BRIM_X
+    val capY = logoHeight * CAP_ANCHOR_Y - capHeight * CAP_BRIM_Y
+    val topPadding = if (onSantaCapTap != null) maxOf(8.dp, -capY + 4.dp) else 8.dp
+    Column(modifier = modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = topPadding, bottom = 8.dp)) {
         Row(
             modifier = Modifier.padding(bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_logo),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onBackground,
+            val scope = rememberCoroutineScope()
+            val haptics = LocalHapticFeedback.current
+            val wobble = remember { Animatable(0f) }
+            val capTap: (() -> Unit)? = onSantaCapTap?.let { tap ->
+                {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    tap()
+                    scope.launch {
+                        wobble.snapTo(0f)
+                        wobble.animateTo(0f, spring(dampingRatio = 0.28f, stiffness = 260f), initialVelocity = 420f)
+                    }
+                }
+            }
+            Box(
                 modifier = Modifier
                     .height(logoHeight)
-                    .aspectRatio(LOGO_ASPECT),
-            )
+                    .aspectRatio(LOGO_ASPECT)
+                    .then(
+                        if (capTap != null) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = capTap,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_logo),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (capTap != null) {
+                    val label = stringResource(Res.string.santa_cap_play)
+                    SantaCap(
+                        Modifier
+                            .wrapContentSize(Alignment.TopStart, unbounded = true)
+                            .offset(capX, capY)
+                            .size(capWidth, capHeight)
+                            .graphicsLayer {
+                                rotationZ = CAP_TILT + wobble.value
+                                transformOrigin = TransformOrigin(CAP_BRIM_X, CAP_BRIM_Y)
+                            }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClickLabel = label,
+                                onClick = capTap,
+                            ),
+                    )
+                }
+            }
             if (replayYear != null) {
                 Spacer(Modifier.width(14.dp))
                 ReplayYearButton(replayYear, height = logoHeight * 0.68f)
             }
         }
-        // "Listen now" is hidden for now; the wordmark above stays.
-        // Text(
-        //     text = title,
-        //     style = style,
-        //     color = MaterialTheme.colorScheme.onBackground,
-        // )
     }
 }
 
@@ -616,6 +695,11 @@ private const val LOGO_TO_FONT = 0.9f
 
 /** ic_logo's viewport, 730 x 484. */
 private const val LOGO_ASPECT = 730f / 484f
+
+private const val CAP_BRIM_TO_LOGO = 0.66f
+private const val CAP_ANCHOR_X = 0.52f
+private const val CAP_ANCHOR_Y = 0.21f
+private const val CAP_TILT = -18f
 
 /**
  * Shared by the home feed, Explore and Library so headings line up across tabs.

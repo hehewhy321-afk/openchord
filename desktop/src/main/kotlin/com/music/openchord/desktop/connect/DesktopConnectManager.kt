@@ -113,7 +113,7 @@ class DesktopConnectManager(
     val store: DesktopConnectStore,
     private val adapter: DesktopPlaybackAdapter,
     private val scope: CoroutineScope,
-    private val appVersion: String = "1.12.0",
+    private val appVersion: String = "1.12.1",
 ) {
     val discovery = DesktopConnectDiscovery(scope)
 

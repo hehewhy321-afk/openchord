@@ -23,7 +23,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import android.content.Intent
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.net.toUri
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -144,6 +147,22 @@ fun ConnectScreen(contentPadding: PaddingValues, modifier: Modifier = Modifier) 
             }
         }
 
+        val context = LocalContext.current
+        SettingsGroup {
+            SettingsRow(
+                icon = SfIcons.Download,
+                title = stringResource(R.string.connect_download_pc),
+                subtitle = stringResource(R.string.connect_download_pc_subtitle),
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, PC_APP_URL.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                },
+            )
+        }
+
         Text(
             text = stringResource(R.string.connect_footer),
             style = MaterialTheme.typography.bodySmall,
@@ -152,6 +171,9 @@ fun ConnectScreen(contentPadding: PaddingValues, modifier: Modifier = Modifier) 
         )
     }
 }
+
+/** The OpenChord desktop app: its releases are on this page. */
+private const val PC_APP_URL = "https://github.com/hehewhy321-afk/openchord/releases/latest"
 
 @Composable
 private fun PairedRow(device: PairedDevice, addons: List<ConnectAddon>, subtitle: String) {

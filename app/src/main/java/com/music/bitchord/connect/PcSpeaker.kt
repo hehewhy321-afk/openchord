@@ -87,13 +87,52 @@ internal class PcSpeaker(
         changed()
     }
 
+    /**
+     * The desktop is already playing music of its own: this phone becomes its
+     * remote without sending anything, its queue and track taking the place of
+     * the phone's, as though the phone had handed them over.
+     */
+    fun attach(peer: String, state: State, queue: Queue?) {
+        if (active) return
+        val track = state.track ?: return
+        if (!state.active || !isPortableConnectTrackId(track.id)) return
+        val player = localPlayer() ?: return
+        val sounding = player.playWhenReady &&
+            player.playbackState != Player.STATE_IDLE &&
+            player.playbackState != Player.STATE_ENDED
+        if (sounding) return
+        val (tracks, index) = queue
+            ?.takeIf { it.tracks.getOrNull(it.index)?.id == track.id }
+            ?.let { it.tracks to it.index }
+            ?: (listOf(track) to 0)
+        player.pause()
+        player.stop()
+        player.repeatMode = repeatToPlayer(state.repeat)
+        player.setMediaItems(tracks.map { it.toSong().toMediaItem() }, index, state.positionMs.coerceAtLeast(0L))
+        peerId = peer
+        active = true
+        loading = false
+        status = state
+        statusAt = SystemClock.elapsedRealtime()
+        requestedAt = 0L
+        wantsPlay = state.playing
+        peerQueue = queue
+        sentIds = tracks.map { it.id } + "@$index"
+        sink?.onRemoteRouteChanged()
+        sink?.onRemotePlaybackChanged()
+        changed()
+    }
+
     fun stop(resumeHere: Boolean) {
         if (!active) return
         val peer = peerId
         val s = status
         val wasPlaying = wantsPlay
         val position = positionMs
-        if (peer != null) send(peer, Release(stop = true))
+        if (peer != null) {
+            send(peer, Control("pause"))
+            send(peer, Release(stop = true))
+        }
         active = false
         peerId = null
         status = null
@@ -119,6 +158,7 @@ internal class PcSpeaker(
 
     override fun play() {
         if (!active) return
+        if (loading && wantsPlay) return
         wantsPlay = true
         control(Control("play"))
     }
@@ -168,7 +208,8 @@ internal class PcSpeaker(
         }
         val window = sentWindow()
         val at = window.indexOf(item.mediaId)
-        if (at >= 0 && !loading) {
+        val newQueue = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
+        if (at >= 0 && !loading && !newQueue) {
             requestedPositionMs = 0L
             requestedAt = SystemClock.elapsedRealtime()
             control(Control("jump", id = item.mediaId, index = at))
@@ -184,6 +225,9 @@ internal class PcSpeaker(
             status = status?.copy(shuffle = shuffle)
             control(Control("shuffle", shuffle = shuffle))
         }
+        val current = localPlayer()?.currentMediaItem?.mediaId
+        val desktops = sentWindow().getOrNull(sentIndex())
+        if (current != null && desktops != null && current != desktops) return
         sendQueue()
     }
 

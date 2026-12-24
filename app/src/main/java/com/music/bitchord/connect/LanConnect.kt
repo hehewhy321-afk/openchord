@@ -90,6 +90,7 @@ object LanConnect {
     private const val TAG = "OpenChordConnect"
     private const val PUBLISH_TICK_MS = 250L
     private const val DRIFT_MS = 250L
+    private const val FOLLOW_DELAY_MS = 400L
 
     data class Peer(
         val id: String,
@@ -605,7 +606,32 @@ object LanConnect {
         val name = store?.find(hello.id)?.name ?: hello.name
         _peers.update { list -> list.filterNot { it.id == hello.id } + Peer(hello.id, name, hello.platform, hello.form) }
         sessions[hello.id]?.send(AddonsRequest)
+        sessions[hello.id]?.send(Control("sync"))
         startPublishing()
+    }
+
+    private fun followPeerSoon(id: String) {
+        main.postDelayed({ followPeer(id) }, FOLLOW_DELAY_MS)
+    }
+
+    private fun followPeer(id: String) {
+        val peer = _peers.value.firstOrNull { it.id == id } ?: return
+        val state = peer.state?.takeIf { it.active && it.playing } ?: return
+        if (speaker?.active == true) return
+        if (CastController.state.value.casting || WearBridge.watchOutput.value.active) return
+        if (com.music.bitchord.data.listentogether.ListenTogether.state.value.inParty) return
+        val s = speaker
+        if (s == null) {
+            withController {
+                main.post {
+                    val now = _peers.value.firstOrNull { it.id == id }
+                    val st = now?.state?.takeIf { it.active && it.playing } ?: return@post
+                    if (speaker?.active != true) speaker?.attach(id, st, now.queue)
+                }
+            }
+            return
+        }
+        s.attach(id, state, peer.queue)
     }
 
     private fun removePeer(id: String) {
@@ -621,8 +647,11 @@ object LanConnect {
     private fun dispatch(from: String, message: ConnectMessage) {
         when (message) {
             is State -> {
+                val before = _peers.value.firstOrNull { it.id == from }?.state
                 updatePeer(from) { it.copy(state = message, stateAt = SystemClock.elapsedRealtime()) }
                 speaker?.takeIf { it.peerId == from }?.onState(message)
+                val wasPlaying = before?.active == true && before.playing
+                if (message.active && message.playing && !wasPlaying) followPeerSoon(from)
             }
             is Queue -> {
                 updatePeer(from) { it.copy(queue = message) }
