@@ -29,6 +29,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.music.bitchord.data.innertube.Innertube
 import com.music.bitchord.data.lyrics.LyricsTranslation
 import com.music.bitchord.ui.AppUi
 import com.music.bitchord.ui.player.PlayerBack
@@ -226,6 +227,7 @@ fun main() {
                 authStore.hydrate()
                 DesktopStreamHooks.install(dirs = dirs, settings = settings)
                 authStore.applyToInnertube()
+                runCatching { Innertube.ensureSessionScope() }
                 viewModel.loadHome()
                 likesStore.hydrate(seedLikeState = true)
                 downloadsManager.hydrate()
@@ -273,8 +275,12 @@ fun main() {
             }
         }
         LaunchedEffect(windowVisible, windowState.isMinimized) {
+            val active = windowVisible && !windowState.isMinimized
             desktopLifecycleOwner.registry.currentState =
-                if (windowVisible && !windowState.isMinimized) Lifecycle.State.RESUMED else Lifecycle.State.STARTED
+                if (active) Lifecycle.State.RESUMED else Lifecycle.State.STARTED
+            if (active) {
+                viewModel.onWindowForegrounded()
+            }
         }
         val performShutdown = {
             if (shutdownStarted.compareAndSet(false, true)) {

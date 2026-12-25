@@ -273,6 +273,9 @@ fun DesktopShell(
     val homeState by viewModel.homeState.collectAsStateWithLifecycle()
     val homeRefreshing by viewModel.homeRefreshing.collectAsStateWithLifecycle()
     val homeLoadingMore by viewModel.homeLoadingMore.collectAsStateWithLifecycle()
+    val homeRecentlyPlayedLoading by viewModel.homeRecentlyPlayedLoading.collectAsStateWithLifecycle()
+    val topPicks by viewModel.topPicks.collectAsStateWithLifecycle()
+    val topPicksLoading by viewModel.topPicksLoading.collectAsStateWithLifecycle()
 
     val exploreState by viewModel.exploreState.collectAsStateWithLifecycle()
     val exploreRefreshing by viewModel.exploreRefreshing.collectAsStateWithLifecycle()
@@ -749,9 +752,16 @@ fun DesktopShell(
                                                         onSignIn = viewModel::openSignIn,
                                                         onLoadMore = viewModel::loadMoreHome,
                                                         loadingMore = homeLoadingMore,
+                                                        recentlyPlayedLoading = homeRecentlyPlayedLoading && !hideRecents,
                                                         currentSong = currentSong,
                                                         isPlaying = playbackState.isPlaying,
+                                                        topPicks = topPicks,
+                                                        topPicksLoading = topPicksLoading,
                                                         listenerName = account?.name ?: activeSession?.name,
+                                                        onTopPickClick = viewModel::openTopPick.takeUnless { hideTopPicks },
+                                                        onMoodClick = viewModel::playMood.takeUnless { hideHomeMoods },
+                                                        onMoodsShowAll = { viewModel.selectTab(DesktopTab.EXPLORE) },
+                                                        artworkMotion = true,
                                                         modifier = Modifier.weight(1f).fillMaxWidth(),
                                                     )
                                                 }
@@ -1224,7 +1234,8 @@ fun DesktopShell(
                         val isLiked = likedOverrides[playingSong.videoId] == LikeStatus.LIKE
                         val hasPrevious = currentIndex > 0
                         val hasNext = (currentIndex in 0 until queue.lastIndex) ||
-                            (repeatMode == RepeatModes.ALL && queue.size > 1)
+                            (repeatMode == RepeatModes.ALL && queue.size > 1) ||
+                            (autoplayEnabled && currentSong != null && repeatMode != RepeatModes.ALL)
 
                         if (videoModeEnabled) {
                             DesktopVideoNowPlaying(

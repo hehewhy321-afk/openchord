@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -26,10 +28,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.awt.SwingPanel
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -38,34 +41,16 @@ import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.net.CookieHandler
 import java.net.CookieManager
-import java.net.CookiePolicy
 import java.net.URI
-import javafx.application.Platform
-import javafx.concurrent.Worker
-import javafx.embed.swing.JFXPanel
-import javafx.scene.Scene
-import javafx.scene.web.WebView
-import javax.swing.SwingUtilities
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
-private const val GOOGLE_LOGIN_URL =
-    "https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube&prompt=select_account&continue=https%3A%2F%2Fmusic.youtube.com%2F"
 private const val MUSIC_YOUTUBE_ORIGIN = "https://music.youtube.com"
 private val YOUTUBE_COOKIE_URIS = listOf(
     URI("https://music.youtube.com/"),
     URI("https://www.youtube.com/"),
     URI("https://accounts.google.com/"),
 )
-
-private fun desktopSignInUserAgent(): String {
-    val os = System.getProperty("os.name").orEmpty().lowercase()
-    return if (os.contains("linux")) {
-        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-    } else {
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-    }
-}
 
 private fun openSignInExternalBrowser(url: String) {
     runCatching {
@@ -145,8 +130,9 @@ internal fun extractCookiesForUrl(
 }
 
 /**
- * Desktop Google / YouTube Music sign-in dialog combining an embedded JavaFX WebView
- * (`SwingPanel` + `JFXPanel`) with a Cookie-Paste fallback tab.
+ * Desktop Google / YouTube Music sign-in dialog using a genuine system Chromium browser
+ * (Chrome, Edge, Brave, or Chromium) over localhost CDP with full Passkey and 2FA support,
+ * plus a Cookie-Paste / cURL fallback tab.
  */
 @Composable
 fun DesktopSignInDialog(
@@ -154,8 +140,8 @@ fun DesktopSignInDialog(
     onDismiss: () -> Unit,
     onSessionCaptured: ((cookie: String, pageId: String?, dataSyncId: String?, authUser: String?) -> Unit)? = null,
 ) {
-    val fxSupported = remember { JavaFxRuntime.isSupported() }
-    var selectedTab by remember { mutableIntStateOf(if (fxSupported) 0 else 1) }
+    val detectedBrowser = remember { detectChromiumBrowser() }
+    var selectedTab by remember { mutableIntStateOf(if (detectedBrowser != null) 0 else 1) }
     val handleCaptured: (String, String?, String?, String?) -> Unit = { cookie, pageId, dataSyncId, authUser ->
         if (onSessionCaptured != null) {
             onSessionCaptured(cookie, pageId, dataSyncId, authUser)
@@ -169,11 +155,11 @@ fun DesktopSignInDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
-            modifier = Modifier.width(780.dp).height(660.dp),
+            modifier = Modifier.width(640.dp).height(480.dp),
             shape = MaterialTheme.shapes.large,
             tonalElevation = 6.dp,
         ) {
-            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+            Column(modifier = Modifier.fillMaxSize().padding(20.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -191,9 +177,14 @@ fun DesktopSignInDialog(
                 PrimaryTabRow(selectedTabIndex = selectedTab) {
                     Tab(
                         selected = selectedTab == 0,
-                        enabled = fxSupported,
-                        onClick = { if (fxSupported) selectedTab = 0 },
-                        text = { Text(if (fxSupported) "Browser Sign-In" else "Browser (Unavailable)") },
+                        enabled = detectedBrowser != null,
+                        onClick = { if (detectedBrowser != null) selectedTab = 0 },
+                        text = {
+                            Text(
+                                if (detectedBrowser != null) "Browser Sign-In"
+                                else "Browser (Unavailable)",
+                            )
+                        },
                     )
                     Tab(
                         selected = selectedTab == 1,
@@ -202,17 +193,18 @@ fun DesktopSignInDialog(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-                if (selectedTab == 0 && fxSupported) {
+                if (selectedTab == 0 && detectedBrowser != null) {
                     BrowserSignInTab(
+                        browser = detectedBrowser,
                         onSessionCaptured = handleCaptured,
                         onSwitchToPasteTab = { selectedTab = 1 },
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     )
                 } else {
                     CookiePasteTab(
-                        fxUnavailable = !fxSupported,
+                        browserUnavailable = detectedBrowser == null,
                         onCookieCaptured = { cookie -> handleCaptured(cookie, null, null, null) },
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     )
@@ -222,200 +214,141 @@ fun DesktopSignInDialog(
     }
 }
 
-private data class CapturedYtCfg(
-    val pageId: String? = null,
-    val dataSyncId: String? = null,
-    val authUser: String? = null,
-)
-
 @Composable
 private fun BrowserSignInTab(
+    browser: DetectedBrowser,
     onSessionCaptured: (cookie: String, pageId: String?, dataSyncId: String?, authUser: String?) -> Unit,
     onSwitchToPasteTab: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var currentLocation by remember { mutableStateOf(GOOGLE_LOGIN_URL) }
-    var capturedCookie by remember { mutableStateOf<String?>(null) }
-    var capturedCfg by remember { mutableStateOf(CapturedYtCfg()) }
+    val scope = rememberCoroutineScope()
+    var activeSession by remember { mutableStateOf<BrowserSignInSession?>(null) }
+    var activeJob by remember { mutableStateOf<Job?>(null) }
+    var isWaiting by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
     var statusText by remember {
-        mutableStateOf("Sign in with Google below. If Google blocks the embedded view, use 'Paste Cookie / cURL'.")
+        mutableStateOf("Opens a private, temporary ${browser.name} window for secure Google sign-in with Passkeys & 2FA.")
     }
+    var readySession by remember { mutableStateOf<CapturedBrowserSession?>(null) }
 
-    val refreshFromView: (supplementalDocCookie: String, cfg: CapturedYtCfg?) -> Unit = { docCookie, cfg ->
-        val extracted = extractCookiesFromHandler(
-            handler = CookieHandler.getDefault(),
-            supplementalDocumentCookie = docCookie,
-        )
-        if (cfg != null) {
-            capturedCfg = cfg
-        }
-        if (hasRequiredYoutubeAuthCookies(extracted)) {
-            capturedCookie = extracted
-            statusText = if (currentLocation.startsWith(MUSIC_YOUTUBE_ORIGIN)) {
-                "YouTube Music session ready. Click 'Complete Sign-In' to save."
-            } else {
-                "Google auth cookies detected — finish choosing a channel if asked, or click 'Complete Sign-In'."
-            }
-        } else {
-            capturedCookie = null
-        }
-    }
-
-    val probeWebViewSession = {
-        val view = webViewRef
-        if (view != null) {
-            Platform.runLater {
-                val loc = runCatching { view.engine.location.orEmpty() }.getOrDefault("")
-                val docCookie = if (loc.contains("youtube.com", ignoreCase = true)) {
-                    runCatching { view.engine.executeScript("document.cookie")?.toString().orEmpty() }.getOrDefault("")
-                } else {
-                    ""
-                }
-                val cfgRaw = if (loc.startsWith(MUSIC_YOUTUBE_ORIGIN)) {
-                    runCatching {
-                        view.engine.executeScript(
-                            """
-                            (function(){
-                              try {
-                                var cfg = window.ytcfg;
-                                if (!cfg || typeof cfg.get !== 'function') return '';
-                                return [
-                                  cfg.get('DELEGATED_SESSION_ID') || '',
-                                  cfg.get('DATASYNC_ID') || '',
-                                  cfg.get('SESSION_INDEX') !== undefined ? String(cfg.get('SESSION_INDEX')) : ''
-                                ].join('\n');
-                              } catch (e) { return ''; }
-                            })()
-                            """.trimIndent(),
-                        )?.toString().orEmpty()
-                    }.getOrDefault("")
-                } else {
-                    ""
-                }
-                val cfgParts = cfgRaw.split('\n')
-                val cfg = if (cfgRaw.isNotBlank()) {
-                    CapturedYtCfg(
-                        pageId = cfgParts.getOrNull(0)?.trim()?.takeIf { it.isNotEmpty() },
-                        dataSyncId = cfgParts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
-                            ?.substringBefore("||")?.trim()?.takeIf { it.isNotEmpty() },
-                        authUser = cfgParts.getOrNull(2)?.trim()?.takeIf { it.isNotEmpty() },
-                    )
-                } else {
-                    null
-                }
-                SwingUtilities.invokeLater {
-                    if (loc.isNotBlank()) currentLocation = loc
-                    refreshFromView(docCookie, cfg)
+    val startBrowserSignIn: () -> Unit = {
+        activeJob?.cancel()
+        activeSession?.cancel()
+        readySession = null
+        errorText = null
+        isWaiting = true
+        statusText = "Launching ${browser.name}…"
+        val session = BrowserSignInSession(browser = browser)
+        activeSession = session
+        activeJob = scope.launch {
+            session.run { event ->
+                when (event) {
+                    is BrowserSignInEvent.Waiting -> {
+                        isWaiting = true
+                        errorText = null
+                        statusText = "Waiting for sign-in in ${event.browserName}… It will close automatically once YouTube Music loads."
+                    }
+                    is BrowserSignInEvent.AuthDetected -> {
+                        readySession = session.currentValidSession()
+                        statusText = event.message
+                    }
+                    is BrowserSignInEvent.Completed -> {
+                        isWaiting = false
+                        errorText = null
+                        statusText = "Session captured! Signing in…"
+                        onSessionCaptured(
+                            event.session.cookie,
+                            event.session.pageId,
+                            event.session.dataSyncId,
+                            event.session.authUser,
+                        )
+                    }
+                    is BrowserSignInEvent.Failed -> {
+                        isWaiting = false
+                        errorText = event.message
+                        statusText = "Sign-in did not complete."
+                    }
                 }
             }
-        } else {
-            refreshFromView("", null)
         }
     }
 
     LaunchedEffect(Unit) {
-        while (isActive) {
-            delay(1_000L)
-            probeWebViewSession()
-        }
+        startBrowserSignIn()
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            val view = webViewRef
-            webViewRef = null
-            if (view != null) {
-                Platform.runLater { runCatching { view.engine.load(null) } }
-            }
+            activeJob?.cancel()
+            activeSession?.cancel()
+            activeSession = null
         }
     }
 
-    Column(modifier = modifier) {
-        Text(
-            text = statusText,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (capturedCookie != null) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            SwingPanel(
-                modifier = Modifier.fillMaxSize(),
-                factory = {
-                    if (CookieHandler.getDefault() == null) {
-                        CookieHandler.setDefault(CookieManager(null, CookiePolicy.ACCEPT_ALL))
-                    }
-                    val jfxPanel = JFXPanel()
-                    Platform.runLater {
-                        val webView = WebView()
-                        webViewRef = webView
-                        val engine = webView.engine
-                        engine.isJavaScriptEnabled = true
-                        engine.userAgent = desktopSignInUserAgent()
-                        engine.locationProperty().addListener { _, _, loc ->
-                            SwingUtilities.invokeLater {
-                                currentLocation = loc.orEmpty()
-                                probeWebViewSession()
-                            }
-                        }
-                        engine.loadWorker.stateProperty().addListener { _, _, state ->
-                            if (state == Worker.State.SUCCEEDED) {
-                                SwingUtilities.invokeLater {
-                                    probeWebViewSession()
-                                }
-                            }
-                        }
-                        jfxPanel.scene = Scene(webView)
-                        engine.load(GOOGLE_LOGIN_URL)
-                    }
-                    jfxPanel
-                },
-            )
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Box(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.padding(horizontal = 24.dp),
+            ) {
+                if (isWaiting) {
+                    CircularProgressIndicator(modifier = Modifier.size(36.dp))
+                }
+                Text(
+                    text = "Sign in with ${browser.name}",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = errorText ?: statusText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (errorText != null) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = "Uses your real, up-to-date browser in an isolated profile that is deleted immediately after sign-in.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = {
-                        (CookieHandler.getDefault() as? CookieManager)?.cookieStore?.removeAll()
-                        capturedCookie = null
-                        capturedCfg = CapturedYtCfg()
-                        Platform.runLater { webViewRef?.engine?.load(GOOGLE_LOGIN_URL) }
-                    },
-                ) {
-                    Text("Reset Session")
-                }
-                OutlinedButton(onClick = probeWebViewSession) {
-                    Text("Check Session")
+                OutlinedButton(onClick = startBrowserSignIn) {
+                    Text(if (isWaiting) "Open Browser Again" else "Launch ${browser.name}")
                 }
                 OutlinedButton(onClick = onSwitchToPasteTab) {
-                    Text("Use Browser Cookie")
+                    Text("Use Cookie / cURL")
                 }
             }
 
-            Button(
-                enabled = capturedCookie != null,
-                onClick = {
-                    val cookie = capturedCookie ?: return@Button
-                    onSessionCaptured(
-                        cookie,
-                        capturedCfg.pageId,
-                        capturedCfg.dataSyncId ?: capturedCfg.pageId,
-                        capturedCfg.authUser,
-                    )
-                },
-            ) {
-                Text("Complete Sign-In")
+            if (readySession != null) {
+                Button(
+                    onClick = {
+                        val s = readySession ?: return@Button
+                        activeJob?.cancel()
+                        activeSession?.cancel()
+                        onSessionCaptured(s.cookie, s.pageId, s.dataSyncId, s.authUser)
+                    },
+                ) {
+                    Text("Finish Sign-In")
+                }
             }
         }
     }
@@ -423,7 +356,7 @@ private fun BrowserSignInTab(
 
 @Composable
 private fun CookiePasteTab(
-    fxUnavailable: Boolean,
+    browserUnavailable: Boolean,
     onCookieCaptured: (cookie: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -434,9 +367,9 @@ private fun CookiePasteTab(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (fxUnavailable) {
+        if (browserUnavailable) {
             Text(
-                text = "Embedded browser sign-in is unavailable in this environment. Paste a YouTube Music Cookie header or DevTools cURL command instead.",
+                text = "No supported Chromium browser (Chrome, Edge, Brave, or Chromium) was detected. Paste a YouTube Music Cookie header or DevTools cURL command instead.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -844,6 +844,7 @@ private fun LockScreenChrome(
                     isPlaying = isPlaying,
                     onSeek = { controller?.seekTo(it) },
                     focusTop = LYRICS_FADE_TOP + 8.dp,
+                    durationMs = durationMs,
                     modifier = Modifier
                         .widthIn(max = 560.dp)
                         .fillMaxSize()
@@ -1248,7 +1249,7 @@ private fun rememberLockScreenLyrics(song: Song, durationMs: Long): LockLyrics {
                     album = song.albumName,
                     sources = AppSettings.lyricsSources.value,
                     order = AppSettings.lyricsSourceOrder.value,
-                    prioritizeSyllableSync = AppSettings.prioritizeSyllableSync.value,
+                    prioritizeSyllableSync = true,
                 )
             }.getOrNull()
         }

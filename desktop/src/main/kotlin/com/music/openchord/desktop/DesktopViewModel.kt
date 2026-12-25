@@ -1,6 +1,8 @@
 package com.music.openchord.desktop
 
+import com.music.bitchord.data.AppleArtistPhotos
 import com.music.bitchord.data.LikeState
+import com.music.bitchord.data.TopPicks
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.innertube.InnerTubeXResolver
 import com.music.bitchord.data.innertube.Innertube
@@ -15,6 +17,7 @@ import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.model.ArtistPage
+import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.BrowseItem
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.HomeFeed
@@ -26,11 +29,14 @@ import com.music.bitchord.data.model.MoodGenre
 import com.music.bitchord.data.model.MoodGenreSection
 import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.PlaylistPrivacy
+import com.music.bitchord.data.model.QueueTier
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchHistoryEntity
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.TopPick
+import com.music.bitchord.data.model.TopPickMood
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.withoutRepeatsOf
 import com.music.bitchord.playback.EqLayout
@@ -56,6 +62,7 @@ import com.music.openchord.desktop.connect.DesktopConnectStore
 import com.music.openchord.desktop.connect.DesktopPlaybackAdapter
 import com.music.openchord.desktop.connect.DesktopPlaybackSnapshot
 import com.music.openchord.desktop.media.DesktopLyricsController
+import com.music.openchord.desktop.media.DesktopPlaybackTracker
 import com.music.openchord.desktop.media.DesktopSmbClient
 import com.music.openchord.desktop.media.DesktopWebDavClient
 import com.music.openchord.desktop.media.LocalAudioScanner
@@ -79,7 +86,10 @@ import com.music.openchord.desktop.platform.DesktopUpdater
 import com.music.openchord.desktop.platform.DownloadedTrackEntry
 import com.music.openchord.desktop.platform.ListenTogetherConnectionState
 import java.io.Closeable
+import java.nio.file.Files
 import java.nio.file.Path
+import java.time.LocalDateTime
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.sin
@@ -277,6 +287,17 @@ class DesktopViewModel(
     },
     connectStoreFile: Path? = DesktopPaths.current().dataDir.resolve("connect_paired.json"),
     private val enableConnectDiscovery: Boolean = autoLoadHome,
+    private val fetchHomeRecents: suspend () -> Result<HomeShelf?> = { YtMusicRepository.homeRecentlyPlayed() },
+    private val fetchHomeSupplement: suspend (String) -> Result<List<HomeShelf>> = { browseId ->
+        YtMusicRepository.homeSupplement(browseId)
+    },
+    private val buildTopPicksFn: suspend (List<HomeShelf>, TopPicks.LocalTaste) -> List<TopPick> = { shelves, taste ->
+        TopPicks.build(shelves, taste)
+    },
+    private val fetchRadio: suspend (String, Boolean) -> Result<List<Song>> = { videoId, isVideo ->
+        YtMusicRepository.radio(videoId, preferVideo = isVideo)
+    },
+    val playbackTracker: DesktopPlaybackTracker = DesktopPlaybackTracker(),
 ) {
     interface DiscordPresenceBridge : Closeable {
         fun updatePresence(song: Song?, isPlaying: Boolean, positionMs: Long, durationMs: Long)
@@ -341,8 +362,26 @@ class DesktopViewModel(
     private val _homeLoadingMore = MutableStateFlow(false)
     val homeLoadingMore: StateFlow<Boolean> = _homeLoadingMore.asStateFlow()
 
+    private val _homeRecentlyPlayedLoading = MutableStateFlow(false)
+    val homeRecentlyPlayedLoading: StateFlow<Boolean> = _homeRecentlyPlayedLoading.asStateFlow()
+
+    private val _topPicks = MutableStateFlow<List<TopPick>?>(null)
+    val topPicks: StateFlow<List<TopPick>?> = _topPicks.asStateFlow()
+
+    private val _topPicksLoading = MutableStateFlow(false)
+    val topPicksLoading: StateFlow<Boolean> = _topPicksLoading.asStateFlow()
+
+    private var topPicksJob: Job? = null
+    private var topPicksSlotShown: String? = null
     private var homeContinuation: String? = null
     private var homeLoadJob: Job? = null
+    @Volatile
+    private var homeStale: Boolean = false
+    @Volatile
+    private var lastHomeSyncMs: Long = 0L
+    private var autoplayJob: Job? = null
+    private var autoplaySeedId: String? = null
+    private val recentAutoplayIds = LinkedHashSet<String>()
 
     // ── Explore ──────────────────────────────────────────────────────────────
 
@@ -825,6 +864,15 @@ class DesktopViewModel(
         }
 
         scope.launch {
+            playbackTracker.registeredPlays.drop(1).collect {
+                homeStale = true
+                if (signedIn.value && _homeState.value is UiState.Success) {
+                    refreshHomeRecents()
+                }
+            }
+        }
+
+        scope.launch {
             engine.state.collect { snap ->
                 val err = snap.error
                 if (err != null && err != lastSeenEngineError) {
@@ -837,8 +885,13 @@ class DesktopViewModel(
                 playbackPosition.report(snap.positionMs, isPlaying = snap.isPlaying)
                 updateAudioEnergy(isPlaying = snap.isPlaying && !snap.isLoading)
                 updateListeningStats(isPlaying = snap.isPlaying)
-                publishMediaKeysMetadata(_currentSong.value, snap)
-                publishDiscordPresence(_currentSong.value, snap)
+                val playingSong = _currentSong.value
+                if (playingSong != null && snap.isPlaying && !snap.isLoading) {
+                    playbackTracker.onPlaying(playingSong.videoId)
+                    playbackTracker.onProgress(playingSong.videoId, (snap.positionMs / 1_000L).coerceAtLeast(0L))
+                }
+                publishMediaKeysMetadata(playingSong, snap)
+                publishDiscordPresence(playingSong, snap)
                 activeMediaKeysBridge?.updatePosition(snap.positionMs.coerceAtLeast(0L) * 1_000L)
             }
         }
@@ -877,6 +930,7 @@ class DesktopViewModel(
     fun selectTab(tab: DesktopTab) {
         _activeTab.value = tab
         when (tab) {
+            DesktopTab.HOME -> onHomeShown()
             DesktopTab.EXPLORE -> if (!exploreAttempted) loadExplore()
             DesktopTab.MIXES -> if (signedIn.value && !mixesAttempted) loadMixes()
             DesktopTab.LIBRARY -> if (signedIn.value && !libraryAttempted) {
@@ -995,6 +1049,7 @@ class DesktopViewModel(
         _signInOpen.value = false
 
         scope.launch {
+            runCatching { Innertube.ensureSessionScope() }
             val fetchedAccount = fetchAccount().getOrNull()
             val accountId = pageId?.trim()?.takeIf { it.isNotEmpty() }
                 ?: fetchedAccount?.email?.trim()?.takeIf { it.isNotEmpty() }
@@ -1068,15 +1123,160 @@ class DesktopViewModel(
 
     // ── Home Loading ─────────────────────────────────────────────────────────
 
+    fun onHomeShown() {
+        if (homeStale || (lastHomeSyncMs > 0L && clockMs() - lastHomeSyncMs >= HOME_AUTO_SYNC_INTERVAL_MS)) {
+            if (_homeState.value is UiState.Success) {
+                if (homeStale && clockMs() - lastHomeSyncMs < HOME_AUTO_SYNC_INTERVAL_MS) {
+                    homeStale = false
+                    refreshHomeRecents()
+                } else {
+                    homeStale = false
+                    refreshHome()
+                }
+            } else if (_homeState.value is UiState.Error) {
+                loadHome()
+            }
+        }
+    }
+
+    fun onWindowForegrounded() {
+        if (topPicksSlotShown != null && topPicksSlotShown != topPicksSlot()) {
+            loadTopPicks(rebuild = false)
+        }
+        onHomeShown()
+    }
+
+    private fun refreshHomeRecents() {
+        if (!signedIn.value) return
+        scope.launch {
+            fetchHomeRecents().onSuccess { shelf ->
+                if (shelf != null) {
+                    prependHomeShelf(shelf)
+                }
+            }
+        }
+    }
+
+    private fun prependHomeShelf(shelf: HomeShelf) {
+        _homeState.update { current ->
+            val existing = (current as? UiState.Success)?.data.orEmpty()
+            val key = shelf.title.lowercase(Locale.ROOT)
+            UiState.Success(listOf(shelf) + existing.filterNot { it.title.lowercase(Locale.ROOT) == key })
+        }
+    }
+
+    private fun desktopLocalTaste(): TopPicks.LocalTaste {
+        val snap = listeningStats?.snapshot?.value ?: return TopPicks.LocalTaste()
+        return TopPicks.LocalTaste(
+            artists = snap.topArtists.take(10).map { ArtistRef(name = it.name, browseId = it.id) },
+            songs = snap.topTracks.take(5).map { it.toSong() },
+            genres = emptyList(),
+        )
+    }
+
+    private fun topPicksSlot(now: LocalDateTime = LocalDateTime.now()): String =
+        "${now.toLocalDate()}T%02d".format(now.hour)
+
+    private fun loadTopPicks(rebuild: Boolean) {
+        topPicksJob?.cancel()
+        val cacheFile = DesktopPaths.current().cacheDir.resolve("top_picks.json")
+        val identity = activeSession.value?.accountId ?: account.value?.email
+        val slot = topPicksSlot()
+        topPicksJob = scope.launch {
+            val stored = withContext(ioDispatcher) {
+                runCatching {
+                    if (Files.isRegularFile(cacheFile)) Files.readString(cacheFile) else null
+                }.getOrNull()?.let(TopPicks::decode)
+            }?.takeIf { it.listener == identity && it.picks.isNotEmpty() }
+            stored?.let { AppleArtistPhotos.seed(it.photos) }
+            if (stored != null) {
+                _topPicks.value = stored.picks
+                topPicksSlotShown = stored.day
+            } else if (!rebuild) {
+                _topPicks.value = null
+            }
+            if (!rebuild && stored?.day == slot) {
+                _topPicksLoading.value = false
+                return@launch
+            }
+            _topPicksLoading.value = _topPicks.value == null
+            val shelvesSnapshot = (_homeState.value as? UiState.Success)?.data.orEmpty()
+            val built = runCatching { buildTopPicksFn(shelvesSnapshot, desktopLocalTaste()) }
+                .getOrNull()
+                ?.takeIf { it.isNotEmpty() }
+            _topPicksLoading.value = false
+            if (built == null) {
+                if (_topPicks.value == null) _topPicks.value = emptyList()
+                return@launch
+            }
+            _topPicks.value = built
+            topPicksSlotShown = slot
+            withContext(ioDispatcher) {
+                runCatching {
+                    Files.createDirectories(cacheFile.parent)
+                    Files.writeString(
+                        cacheFile,
+                        TopPicks.encode(TopPicks.Stored(identity, slot, built, AppleArtistPhotos.snapshot())),
+                    )
+                }
+            }
+        }
+    }
+
+    fun openTopPick(pick: TopPick, title: String) {
+        val browseId = pick.browseId
+        if (browseId != null && pick.watch == null) {
+            openBrowse(
+                browseId = browseId,
+                title = pick.title.ifBlank { title },
+                subtitle = pick.subtitle,
+                thumbnailUrl = pick.images.firstOrNull(),
+                type = inferBrowseType(browseId),
+            )
+            return
+        }
+        scope.launch {
+            val songs = TopPicks.queue(pick).getOrNull().orEmpty()
+            if (songs.isNotEmpty()) {
+                playQueue(songs, 0)
+            } else if (browseId != null) {
+                openBrowse(
+                    browseId = browseId,
+                    title = pick.title.ifBlank { title },
+                    subtitle = pick.subtitle,
+                    thumbnailUrl = pick.images.firstOrNull(),
+                    type = inferBrowseType(browseId),
+                )
+            } else {
+                showMessage("Couldn't open \"$title\"")
+            }
+        }
+    }
+
+    fun playMood(mood: TopPickMood, title: String) {
+        scope.launch {
+            val songs = TopPicks.queue(TopPicks.moodStation(mood)).getOrNull().orEmpty()
+            if (songs.isNotEmpty()) {
+                playQueue(songs, 0)
+            } else {
+                showMessage("No tracks found for $title")
+            }
+        }
+    }
+
     fun loadHome() {
         homeLoadJob?.cancel()
         homeContinuation = null
+        homeStale = false
         _homeState.value = UiState.Loading
+        _homeRecentlyPlayedLoading.value = signedIn.value
         homeLoadJob = scope.launch {
+            val recentsDeferred = if (signedIn.value) async { runCatching { fetchHomeRecents().getOrNull() }.getOrNull() } else null
             val result = fetchHome()
             _homeState.value = result.fold(
                 onSuccess = { feed ->
                     homeContinuation = feed.continuation
+                    lastHomeSyncMs = clockMs()
                     if (feed.shelves.isEmpty()) {
                         UiState.Error("No recommendations available")
                     } else {
@@ -1087,17 +1287,42 @@ class DesktopViewModel(
                     UiState.Error(err.message ?: "Failed to load Home feed")
                 },
             )
+            loadTopPicks(rebuild = false)
+            if (recentsDeferred != null) {
+                val recentShelf = recentsDeferred.await()
+                _homeRecentlyPlayedLoading.value = false
+                if (recentShelf != null) {
+                    prependHomeShelf(recentShelf)
+                }
+            }
+            if (_homeState.value is UiState.Success) {
+                for (browseId in YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS) {
+                    launch {
+                        fetchHomeSupplement(browseId).onSuccess { shelves ->
+                            if (shelves.isEmpty()) return@onSuccess
+                            _homeState.update { current ->
+                                val existing = (current as? UiState.Success)?.data ?: return@update current
+                                val fresh = shelves.withoutRepeatsOf(existing)
+                                if (fresh.isEmpty()) current else UiState.Success(existing + fresh)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
     fun refreshHome() {
         if (_homeRefreshing.value) return
         _homeRefreshing.value = true
+        homeStale = false
         scope.launch {
             try {
+                val recentsDeferred = if (signedIn.value) async { runCatching { fetchHomeRecents().getOrNull() }.getOrNull() } else null
                 fetchHome().fold(
                     onSuccess = { feed ->
                         homeContinuation = feed.continuation
+                        lastHomeSyncMs = clockMs()
                         if (feed.shelves.isNotEmpty()) {
                             _homeState.value = UiState.Success(feed.shelves)
                         }
@@ -1110,6 +1335,12 @@ class DesktopViewModel(
                         }
                     },
                 )
+                if (recentsDeferred != null) {
+                    recentsDeferred.await()?.let(::prependHomeShelf)
+                }
+                if (topPicksJob?.isActive != true) {
+                    loadTopPicks(rebuild = true)
+                }
             } finally {
                 _homeRefreshing.value = false
             }
@@ -2464,7 +2695,10 @@ class DesktopViewModel(
     }
 
     fun clearQueue() {
+        playbackTracker.onPlaybackFinished((engine.state.value.positionMs / 1_000L).coerceAtLeast(0L))
         flushListeningSegment(forceCountPlay = false, resetTrack = true)
+        autoplayJob?.cancel()
+        autoplaySeedId = null
         trackLoadJob?.cancel()
         loadGeneration.incrementAndGet()
         synchronized(queueLock) {
@@ -2492,9 +2726,32 @@ class DesktopViewModel(
             _currentIndex.value = entry.canonicalIndex
             _currentSong.value = _queue.value.getOrNull(entry.canonicalIndex)
             entry.canonicalIndex
-        } ?: return
-
-        _queue.value.getOrNull(targetIndex)?.let(::startLoadingSong)
+        }
+        if (targetIndex != null) {
+            _queue.value.getOrNull(targetIndex)?.let(::startLoadingSong)
+            return
+        }
+        // Single-song / end-of-queue skip: fetch AutoPlay tracks on demand and advance immediately.
+        val seed = _currentSong.value ?: return
+        if (!settings.autoplay.value || settings.repeatMode.value == RepeatModes.ALL) return
+        if (!YT_VIDEO_ID_REGEX.matches(seed.videoId)) return
+        autoplayJob?.cancel()
+        autoplaySeedId = seed.videoId
+        autoplayJob = scope.launch {
+            val added = fetchAndAppendAutoplay(seed)
+            if (added > 0) {
+                val nextIdx = synchronized(queueLock) {
+                    val window = queueWindow ?: return@synchronized null
+                    val entry = window.next(repeatAll = false) ?: return@synchronized null
+                    _currentIndex.value = entry.canonicalIndex
+                    _currentSong.value = _queue.value.getOrNull(entry.canonicalIndex)
+                    entry.canonicalIndex
+                }
+                nextIdx?.let { _queue.value.getOrNull(it)?.let(::startLoadingSong) }
+            } else {
+                autoplaySeedId = null
+            }
+        }
     }
 
     fun previous() {
@@ -2561,16 +2818,86 @@ class DesktopViewModel(
     }
 
     fun cycleRepeatMode() {
-        val next = when (settings.repeatMode.value) {
+        val previous = settings.repeatMode.value
+        val next = when (previous) {
             RepeatModes.OFF -> RepeatModes.ALL
             RepeatModes.ALL -> RepeatModes.ONE
             else -> RepeatModes.OFF
         }
         settings.setRepeatMode(next)
+        if (previous == RepeatModes.ALL && next != RepeatModes.ALL && settings.autoplay.value) {
+            maybeQueueAutoplay(force = true)
+        }
     }
 
     fun toggleAutoplay() {
-        settings.setAutoplay(!settings.autoplay.value)
+        val enable = !settings.autoplay.value
+        settings.setAutoplay(enable)
+        if (enable) {
+            maybeQueueAutoplay(force = true)
+        } else {
+            stripUnplayedAutoplay()
+        }
+    }
+
+    private fun stripUnplayedAutoplay() {
+        autoplayJob?.cancel()
+        autoplaySeedId = null
+        synchronized(queueLock) {
+            val cur = _currentIndex.value
+            val list = _queue.value
+            if (cur < 0 || cur >= list.lastIndex) return
+            val kept = list.take(cur + 1) + list.drop(cur + 1).filterNot { it.queueTier == QueueTier.AUTOPLAY }
+            if (kept.size != list.size) {
+                _queue.value = kept
+                queueWindow = QueueWindow.startAt(kept.size, cur, settings.shuffleEnabled.value)
+            }
+        }
+    }
+
+    private fun maybeQueueAutoplay(force: Boolean = false) {
+        if (!settings.autoplay.value || settings.repeatMode.value == RepeatModes.ALL) return
+        val current = _currentSong.value ?: return
+        if (!YT_VIDEO_ID_REGEX.matches(current.videoId)) return
+        val upcomingCount = (_queue.value.size - (_currentIndex.value + 1)).coerceAtLeast(0)
+        if (!force && upcomingCount > AUTOPLAY_PREFETCH_THRESHOLD) return
+        if (!force && autoplaySeedId == current.videoId) return
+        autoplaySeedId = current.videoId
+        autoplayJob?.cancel()
+        autoplayJob = scope.launch {
+            val added = fetchAndAppendAutoplay(current)
+            if (added == 0) {
+                autoplaySeedId = null
+            }
+        }
+    }
+
+    private suspend fun fetchAndAppendAutoplay(seed: Song): Int {
+        val related = fetchRadio(seed.videoId, seed.isVideo).getOrNull().orEmpty()
+        if (related.isEmpty()) return 0
+        if (!settings.autoplay.value || settings.repeatMode.value == RepeatModes.ALL) return 0
+        val existingIds = _queue.value.mapTo(HashSet()) { it.videoId }
+        val fresh = related
+            .filter { YT_VIDEO_ID_REGEX.matches(it.videoId) && it.videoId !in existingIds && it.videoId !in recentAutoplayIds }
+            .distinctBy { it.videoId }
+            .take(MAX_AUTOPLAY_BATCH)
+            .map {
+                it.copy(
+                    queueTier = QueueTier.AUTOPLAY,
+                    playbackSource = seed.playbackSource,
+                    playbackSourceType = seed.playbackSourceType,
+                )
+            }
+        if (fresh.isEmpty()) return 0
+        addAllToQueue(fresh)
+        for (song in fresh) {
+            recentAutoplayIds.add(song.videoId)
+            while (recentAutoplayIds.size > MAX_RECENT_AUTOPLAY_IDS) {
+                val oldest = recentAutoplayIds.firstOrNull() ?: break
+                recentAutoplayIds.remove(oldest)
+            }
+        }
+        return fresh.size
     }
 
     fun selectLyricsProvider(source: LyricsSource) {
@@ -2721,6 +3048,7 @@ class DesktopViewModel(
             }
 
             if (swappedCurrent) {
+                playbackTracker.onVersionSwapped(song.videoId, updatedSong.videoId)
                 _videoModeEnabled.value = updatedSong.isVideo
                 videoController.setTargetSong(updatedSong, updatedSong.isVideo)
                 startLoadingSong(updatedSong, startPositionMs = resumePosMs)
@@ -2825,10 +3153,12 @@ class DesktopViewModel(
     }
 
     private fun handleTrackEnded() {
+        val endedSong = _currentSong.value
+        playbackTracker.onTrackChanged((engine.state.value.positionMs / 1_000L).coerceAtLeast(0L))
         flushListeningSegment(forceCountPlay = true, resetTrack = true)
         val repeatMode = settings.repeatMode.value
         if (repeatMode == RepeatModes.ONE) {
-            _currentSong.value?.let(::startLoadingSong)
+            endedSong?.let(::startLoadingSong)
             return
         }
 
@@ -2844,6 +3174,28 @@ class DesktopViewModel(
 
         if (nextSong != null) {
             startLoadingSong(nextSong)
+        } else if (endedSong != null && settings.autoplay.value && repeatMode != RepeatModes.ALL && YT_VIDEO_ID_REGEX.matches(endedSong.videoId)) {
+            autoplayJob?.cancel()
+            autoplaySeedId = endedSong.videoId
+            autoplayJob = scope.launch {
+                val added = fetchAndAppendAutoplay(endedSong)
+                if (added > 0) {
+                    val autoNext = synchronized(queueLock) {
+                        val window = queueWindow ?: return@synchronized null
+                        val entry = window.advanceAutomatically(repeatAll = false) ?: return@synchronized null
+                        _currentIndex.value = entry.canonicalIndex
+                        _queue.value.getOrNull(entry.canonicalIndex)?.also { _currentSong.value = it }
+                    }
+                    if (autoNext != null) {
+                        startLoadingSong(autoNext)
+                    } else {
+                        engine.setPlaying(false)
+                    }
+                } else {
+                    autoplaySeedId = null
+                    engine.setPlaying(false)
+                }
+            }
         } else {
             engine.setPlaying(false)
         }
@@ -2876,6 +3228,10 @@ class DesktopViewModel(
         startPositionMs: Long = 0L,
         startPlaying: Boolean = true,
     ) {
+        val prevSong = activeStatsSong
+        if (prevSong != null && prevSong.videoId != song.videoId) {
+            playbackTracker.onTrackChanged((engine.state.value.positionMs / 1_000L).coerceAtLeast(0L))
+        }
         flushListeningSegment(forceCountPlay = false, resetTrack = true)
         videoController.setTargetSong(song, _videoModeEnabled.value)
         synchronized(statsLock) {
@@ -2885,6 +3241,7 @@ class DesktopViewModel(
             resonanceScrobbledForCurrentLoad = false
             activeSongStartedEpochSec = clockMs() / 1000L
         }
+        maybeQueueAutoplay()
         val generation = loadGeneration.incrementAndGet()
         trackLoadJob?.cancel()
         _errorBanner.value = null
@@ -3207,6 +3564,10 @@ class DesktopViewModel(
 
     fun close() {
         if (!closed.compareAndSet(false, true)) return
+        playbackTracker.onPlaybackFinished((engine.state.value.positionMs / 1_000L).coerceAtLeast(0L))
+        playbackTracker.close()
+        autoplayJob?.cancel()
+        topPicksJob?.cancel()
         flushListeningSegment(forceCountPlay = false, resetTrack = true)
         trackLoadJob?.cancel()
         versionSwitchJob?.cancel()
@@ -3264,6 +3625,11 @@ class DesktopViewModel(
         const val PARTY_SEEK_DRIFT_MS = 2_500L
         const val EXPLORE_ARTWORK_CONCURRENCY = 4
         const val AUDIO_ENERGY_INTERVAL_MS = 80L
+        const val HOME_AUTO_SYNC_INTERVAL_MS = 180_000L
+        const val AUTOPLAY_PREFETCH_THRESHOLD = 2
+        const val MAX_AUTOPLAY_BATCH = 10
+        const val MAX_RECENT_AUTOPLAY_IDS = 100
+        val YT_VIDEO_ID_REGEX = Regex("""[A-Za-z0-9_-]{11}""")
 
         suspend fun defaultStreamResolver(song: Song): ResolvedStream {
             val local = song.localPath ?: song.localUri

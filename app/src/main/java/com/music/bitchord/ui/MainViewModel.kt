@@ -1792,6 +1792,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * It's re-fetched when the tab is next opened instead.
      */
     private var homeStale = false
+    private var lastHomeSyncMs = 0L
 
     /** Call when the home tab becomes visible. */
     fun onHomeShown() {
@@ -1799,6 +1800,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         homeStale = false
         // A first load already in flight will pick the new play up by itself.
         if (_home.value is UiState.Success) refreshHomeRecents()
+    }
+
+    /**
+     * Called when the app returns to foreground. Silently syncs Home/Recents
+     * when a play happened or the last sync is more than 3 minutes old so
+     * songs played on Desktop or the YouTube app appear automatically.
+     */
+    fun onAppForegrounded() {
+        refreshTopPicksIfStale()
+        val staleByTime = lastHomeSyncMs > 0L && (System.currentTimeMillis() - lastHomeSyncMs) >= HOME_AUTO_SYNC_INTERVAL_MS
+        if (!homeStale && !staleByTime) return
+        if (_home.value !is UiState.Success) return
+        if (staleByTime) {
+            homeStale = false
+            refresh(Feed.HOME)
+        } else {
+            onHomeShown()
+        }
     }
 
     /**
@@ -2016,6 +2035,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     YtMusicRepository.home()
                         .onSuccess { feed ->
                             if (!isCurrentHomeLoad(identity, generation)) return@onSuccess
+                            lastHomeSyncMs = System.currentTimeMillis()
                             homeContinuation = feed.continuation
                             publishHomeShelves(feed.shelves)
                         }
@@ -2181,6 +2201,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (topPicksJob?.isActive != true) loadTopPicks(identity, rebuild = false)
         YtMusicRepository.home().onSuccess { feed ->
             if (identity != listenerKey()) return@onSuccess
+            lastHomeSyncMs = System.currentTimeMillis()
             homeContinuation = feed.continuation
             homeSeenTitles.clear()
             val shelves = feed.shelves.withoutRepeatsOf(emptyList())
@@ -2909,6 +2930,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         /** Today's Top Picks row, kept so the next launch paints it before any request. */
         private const val TOP_PICKS_FILE = "top_picks_v4.json"
+        private const val HOME_AUTO_SYNC_INTERVAL_MS = 180_000L
 
         /** Per-addon budget for the Addons search tab; a slow addon is left out, not waited on. */
         private const val ADDON_SEARCH_TIMEOUT_MS = 12_000L

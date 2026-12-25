@@ -42,9 +42,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.data.appearance.LyricsWordAnimation
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.PlaybackPosition
+import com.music.bitchord.ui.components.LocalLyricsWordAnimation
 import com.music.bitchord.sharedui.resources.close_lyrics
 import com.music.bitchord.sharedui.resources.open_lyrics
 import com.music.bitchord.sharedui.resources.Res
@@ -416,23 +418,29 @@ fun LockScreenLyrics(
     onSeek: (Long) -> Unit,
     /** Where the sung line sits from the panel's top: below whatever fade is laid over it. */
     focusTop: Dp,
+    durationMs: Long = 0L,
     modifier: Modifier = Modifier,
 ) {
     val playhead = rememberLyricPlayhead(position)
     val offsetMs by PlayerSettings.lyricsOffsetMs.collectAsStateWithLifecycle()
-    LyricsPanel(
-        lines = lines.orEmpty(),
-        trackKey = trackKey,
-        playhead = playhead,
-        looking = looking,
-        isPlaying = isPlaying && position.advancing,
-        onSeekToLine = { onSeek(adjustedLyricsSeekTarget(it, offsetMs)) },
-        controlsOpen = true,
-        onRevealControls = {},
-        onHideControls = {},
-        focusTop = focusTop,
-        modifier = modifier,
-    )
+    val wordSyncedLines = remember(lines, durationMs) {
+        lines?.withWordTimingsForLockScreen(durationMs).orEmpty()
+    }
+    CompositionLocalProvider(LocalLyricsWordAnimation provides LyricsWordAnimation.DEFAULT) {
+        LyricsPanel(
+            lines = wordSyncedLines,
+            trackKey = trackKey,
+            playhead = playhead,
+            looking = looking,
+            isPlaying = isPlaying && position.advancing,
+            onSeekToLine = { onSeek(adjustedLyricsSeekTarget(it, offsetMs)) },
+            controlsOpen = true,
+            onRevealControls = {},
+            onHideControls = {},
+            focusTop = focusTop,
+            modifier = modifier,
+        )
+    }
 }
 
 /**

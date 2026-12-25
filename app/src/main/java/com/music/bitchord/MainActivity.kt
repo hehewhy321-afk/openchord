@@ -659,7 +659,7 @@ private fun BitChordApp(
     // turn-over is an open too.
     LaunchedEffect(appForeground) {
         if (appForeground) {
-            viewModel.refreshTopPicksIfStale()
+            viewModel.onAppForegrounded()
             com.music.bitchord.floating.FloatingLyricsPermission.onHostResumed(context)
         }
     }
@@ -3783,10 +3783,26 @@ private fun BitChordApp(
                                     // property declared in another module.
                                     val browseId = item.browseId
                                     when {
-                                        song != null -> playRadio(
-                                            song,
-                                            QueueSource(shelfTitle, PlaybackSourceType.HOME),
-                                        )
+                                        song != null -> {
+                                            val shelfSongs = (visibleHomeState as? UiState.Success)?.data
+                                                ?.firstOrNull { it.title == shelfTitle }
+                                                ?.items
+                                                ?.mapNotNull(shelfSong)
+                                                .orEmpty()
+                                            val tappedIndex = shelfSongs.indexOfFirst { it.videoId == song.videoId }
+                                            if (shelfSongs.size > 1 && tappedIndex >= 0) {
+                                                playFrom(
+                                                    shelfSongs,
+                                                    tappedIndex,
+                                                    QueueSource(shelfTitle, PlaybackSourceType.HOME),
+                                                )
+                                            } else {
+                                                playRadio(
+                                                    song,
+                                                    QueueSource(shelfTitle, PlaybackSourceType.HOME),
+                                                )
+                                            }
+                                        }
                                         browseId != null -> viewModel.openDetail(
                                             browseId = browseId,
                                             title = item.title,
