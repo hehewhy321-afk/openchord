@@ -1724,6 +1724,8 @@
     <string name="lock_screen_clock_large">Groß</string>
     <string name="lock_screen_animated_artwork">Animiertes Cover</string>
     <string name="lock_screen_animated_artwork_subtitle">Spielt Canvas- und bewegte Cover auf dem Sperrbildschirm ab. Spotify Canvas füllt den Bildschirm</string>
+    <string name="lock_screen_video_for_audio">Musikvideo für Audiotitel</string>
+    <string name="lock_screen_video_for_audio_subtitle">Spielt das Musikvideo des Songs auf dem Sperrbildschirm ab, während die App im Audiomodus bleibt. Fällt bei Nichtverfügbarkeit auf das Cover zurück</string>
     <string name="lock_screen_tall_artwork">Hohes Cover</string>
     <string name="lock_screen_tall_artwork_subtitle">Schneidet Standbild-Cover auf ein hohes 3:4-Format statt auf ein Quadrat zu</string>
     <string name="lock_screen_quick_actions">Taschenlampen- und OpenChord-Tasten</string>

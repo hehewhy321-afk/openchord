@@ -1734,6 +1734,8 @@
     <string name="lock_screen_clock_large">גדול</string>
     <string name="lock_screen_animated_artwork">עטיפה מונפשת</string>
     <string name="lock_screen_animated_artwork_subtitle">מנגן Canvas ועטיפות מונפשות במסך הנעילה. Spotify Canvas ממלא את המסך</string>
+    <string name="lock_screen_video_for_audio">קליפ לרצועות שמע</string>
+    <string name="lock_screen_video_for_audio_subtitle">מנגן את הקליפ של השיר במסך הנעילה תוך שמירה על מצב שמע באפליקציה. חוזר לעטיפה אם אינו זמין</string>
     <string name="lock_screen_tall_artwork">עטיפה גבוהה</string>
     <string name="lock_screen_tall_artwork_subtitle">חותך עטיפות סטטיות למסגרת גבוהה של 3:4 במקום ריבוע</string>
     <string name="lock_screen_quick_actions">כפתורי פנס ו-OpenChord</string>

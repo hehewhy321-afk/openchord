@@ -274,6 +274,7 @@ fun SettingsScreen(
     val lockScreenWhenPaused by AppSettings.lockScreenWhenPaused.collectAsStateWithLifecycle()
     val lockScreenLargeClock by AppSettings.lockScreenLargeClock.collectAsStateWithLifecycle()
     val lockScreenAnimatedArtwork by AppSettings.lockScreenAnimatedArtwork.collectAsStateWithLifecycle()
+    val lockScreenVideoForAudio by AppSettings.lockScreenVideoForAudio.collectAsStateWithLifecycle()
     val lockScreenTallArtwork by AppSettings.lockScreenTallArtwork.collectAsStateWithLifecycle()
     val lockScreenQuickActions by AppSettings.lockScreenQuickActions.collectAsStateWithLifecycle()
     val lockScreenKeepAwake by AppSettings.lockScreenKeepAwake.collectAsStateWithLifecycle()
@@ -1926,6 +1927,22 @@ fun SettingsScreen(
                         )
                     },
                     onClick = { if (lockScreenPlayer) AppSettings.setLockScreenAnimatedArtwork(!lockScreenAnimatedArtwork) },
+                )
+            }
+            val lockScreenVideoForAudioTitle = stringResource(R.string.lock_screen_video_for_audio)
+            row(lockScreenVideoForAudioTitle, "video", "audio", "music video", "lock screen") {
+                SettingsRow(
+                    icon = SfIcons.Video,
+                    title = lockScreenVideoForAudioTitle,
+                    subtitle = stringResource(R.string.lock_screen_video_for_audio_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = lockScreenVideoForAudio,
+                            onCheckedChange = AppSettings::setLockScreenVideoForAudio,
+                            enabled = lockScreenPlayer,
+                        )
+                    },
+                    onClick = { if (lockScreenPlayer) AppSettings.setLockScreenVideoForAudio(!lockScreenVideoForAudio) },
                 )
             }
             val lockScreenTallArtworkTitle = stringResource(R.string.lock_screen_tall_artwork)

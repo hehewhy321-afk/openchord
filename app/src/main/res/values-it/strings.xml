@@ -1668,6 +1668,8 @@
     <string name="lock_screen_clock_large">Grande</string>
     <string name="lock_screen_animated_artwork">Copertina animata</string>
     <string name="lock_screen_animated_artwork_subtitle">Riproduce Canvas e copertine animate sulla schermata di blocco. Spotify Canvas riempie lo schermo</string>
+    <string name="lock_screen_video_for_audio">Video musicale per tracce audio</string>
+    <string name="lock_screen_video_for_audio_subtitle">Riproduce il video musicale nella schermata di blocco mantenendo la modalità audio nell\'app. Torna alla copertina se non disponibile</string>
     <string name="lock_screen_tall_artwork">Copertina verticale</string>
     <string name="lock_screen_tall_artwork_subtitle">Ritaglia le copertine statiche in un formato verticale 3:4 invece che quadrato</string>
     <string name="lock_screen_quick_actions">Pulsanti torcia e OpenChord</string>

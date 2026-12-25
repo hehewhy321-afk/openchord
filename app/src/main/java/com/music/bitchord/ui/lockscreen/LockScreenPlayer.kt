@@ -130,6 +130,7 @@ import com.music.bitchord.R
 import com.music.bitchord.auth.SignedIn
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.OfflinePlaylists
+import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.canvas.CanvasSource
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.PLAYER_ART_PX
@@ -406,10 +407,28 @@ private fun LockScreenSleeve(
     val blur = rememberFullArtworkBlurImage(remoteArt, PLAYER_ART_PX)
     val tallArtwork by AppSettings.lockScreenTallArtwork.collectAsStateWithLifecycle()
     val animatedArtwork by AppSettings.lockScreenAnimatedArtwork.collectAsStateWithLifecycle()
+    val videoForAudio by AppSettings.lockScreenVideoForAudio.collectAsStateWithLifecycle()
     val preferMusicOnly by AppSettings.preferMusicOnly.collectAsStateWithLifecycle()
-    val musicVideo = remember(song.videoId, song.isVideo, animatedArtwork, preferMusicOnly) {
+    val nativeMusicVideo = remember(song.videoId, song.isVideo, animatedArtwork, preferMusicOnly) {
         animatedArtwork && song.isVideo && MusicOnlyPlayback.showsPicture(song.videoId)
     }
+    var resolvedAudioVideoId by remember(song.videoId, videoForAudio) { mutableStateOf<String?>(null) }
+    LaunchedEffect(song.videoId, song.isVideo, videoForAudio) {
+        if (nativeMusicVideo || !videoForAudio || song.localUri != null || song.videoId.isBlank()) {
+            resolvedAudioVideoId = null
+            return@LaunchedEffect
+        }
+        resolvedAudioVideoId = withContext(Dispatchers.IO) {
+            runCatching { YtMusicRepository.resolveVideo(song)?.videoId }.getOrNull()
+        }
+    }
+    val activeVideoId = when {
+        nativeMusicVideo -> song.videoId
+        videoForAudio -> resolvedAudioVideoId
+        else -> null
+    }
+    val musicVideo = activeVideoId != null
+    val isOverrideVideo = !nativeMusicVideo && activeVideoId != null
     val canvas = rememberCanvasArtwork(song).takeIf { animatedArtwork && !musicVideo }
     // The rendition the main player picks at this width, so the clip it has
     // already cached is the one played here rather than a second download.
@@ -417,7 +436,7 @@ private fun LockScreenSleeve(
     val spotify = clip?.source == CanvasSource.SPOTIFY
     var clipAspect by remember(clip?.url) { mutableFloatStateOf(0f) }
     var clipRendered by remember(clip?.url) { mutableStateOf(false) }
-    var videoRendered by remember(song.videoId) { mutableStateOf(false) }
+    var videoRendered by remember(activeVideoId) { mutableStateOf(false) }
     val clipShowing = clip != null && clipRendered
     val videoShowing = (musicVideo && videoRendered) || clipShowing
     val stillAlpha by animateFloatAsState(if (videoShowing) 0f else 1f, tween(450), label = "lockStill")
@@ -460,14 +479,15 @@ private fun LockScreenSleeve(
                         .edgeFade(top = ART_TOP_FADE_FRACTION, bottom = ART_FADE_FRACTION),
                 )
             }
-            if (musicVideo) {
+            if (activeVideoId != null) {
                 AndroidMusicVideo(
-                    videoId = song.videoId,
+                    videoId = activeVideoId,
                     fit = false,
                     onRenderedChanged = { videoRendered = it },
                     priority = 2,
                     keepScreenOn = false,
                     allowStartedForeground = true,
+                    overrideVideoId = activeVideoId.takeIf { isOverrideVideo },
                     modifier = Modifier
                         .offset(y = stillTop)
                         .fillMaxWidth()

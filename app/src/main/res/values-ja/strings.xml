@@ -1696,6 +1696,8 @@
     <string name="lock_screen_clock_large">大</string>
     <string name="lock_screen_animated_artwork">アニメーションアートワーク</string>
     <string name="lock_screen_animated_artwork_subtitle">ロック画面でCanvasや動くカバーを再生します。Spotify Canvasは全画面に表示されます</string>
+    <string name="lock_screen_video_for_audio">オーディオ曲でもミュージックビデオを表示</string>
+    <string name="lock_screen_video_for_audio_subtitle">アプリではオーディオモードのまま、ロック画面でミュージックビデオを再生します。利用できない場合はカバー画像を表示します</string>
     <string name="lock_screen_tall_artwork">縦長アートワーク</string>
     <string name="lock_screen_tall_artwork_subtitle">静止画のカバーを正方形ではなく縦長の3:4にトリミングします</string>
     <string name="lock_screen_quick_actions">ライトとOpenChordのボタン</string>

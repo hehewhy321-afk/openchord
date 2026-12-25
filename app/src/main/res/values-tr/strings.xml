@@ -1681,6 +1681,8 @@
     <string name="lock_screen_clock_large">Büyük</string>
     <string name="lock_screen_animated_artwork">Hareketli kapak</string>
     <string name="lock_screen_animated_artwork_subtitle">Kilit ekranında Canvas ve hareketli kapakları oynatır. Spotify Canvas ekranı kaplar</string>
+    <string name="lock_screen_video_for_audio">Ses parçaları için müzik videosu</string>
+    <string name="lock_screen_video_for_audio_subtitle">Uygulamada ses modunu korurken kilit ekranında şarkının müzik videosunu oynatır. Mevcut değilse kapak görseline döner</string>
     <string name="lock_screen_tall_artwork">Uzun kapak</string>
     <string name="lock_screen_tall_artwork_subtitle">Sabit kapakları kare yerine uzun 3:4 çerçeveye kırpar</string>
     <string name="lock_screen_quick_actions">El feneri ve OpenChord düğmeleri</string>

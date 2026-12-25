@@ -1635,6 +1635,8 @@
     <string name="lock_screen_clock_large">Lớn</string>
     <string name="lock_screen_animated_artwork">Ảnh bìa động</string>
     <string name="lock_screen_animated_artwork_subtitle">Phát Canvas và ảnh bìa chuyển động trên màn hình khóa. Spotify Canvas phủ kín màn hình</string>
+    <string name="lock_screen_video_for_audio">Video nhạc cho bản âm thanh</string>
+    <string name="lock_screen_video_for_audio_subtitle">Phát video nhạc trên màn hình khóa trong khi vẫn giữ chế độ âm thanh trong ứng dụng. Tự chuyển về ảnh bìa nếu không có sẵn</string>
     <string name="lock_screen_tall_artwork">Ảnh bìa dọc</string>
     <string name="lock_screen_tall_artwork_subtitle">Cắt ảnh bìa tĩnh thành khung dọc 3:4 thay vì hình vuông</string>
     <string name="lock_screen_quick_actions">Nút đèn pin và OpenChord</string>

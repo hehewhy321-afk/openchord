@@ -1701,6 +1701,8 @@
     <string name="lock_screen_clock_large">ใหญ่</string>
     <string name="lock_screen_animated_artwork">ภาพปกเคลื่อนไหว</string>
     <string name="lock_screen_animated_artwork_subtitle">เล่น Canvas และปกเคลื่อนไหวบนหน้าจอล็อก Spotify Canvas จะแสดงเต็มหน้าจอ</string>
+    <string name="lock_screen_video_for_audio">มิวสิกวิดีโอสำหรับเพลงเสียง</string>
+    <string name="lock_screen_video_for_audio_subtitle">เล่นมิวสิกวิดีโอบนหน้าจอล็อกขณะคงโหมดเสียงในแอป หากไม่พร้อมใช้งานจะแสดงภาพปกแทน</string>
     <string name="lock_screen_tall_artwork">ภาพปกแนวตั้ง</string>
     <string name="lock_screen_tall_artwork_subtitle">ครอบตัดปกภาพนิ่งเป็นกรอบแนวตั้ง 3:4 แทนสี่เหลี่ยมจัตุรัส</string>
     <string name="lock_screen_quick_actions">ปุ่มไฟฉายและ OpenChord</string>

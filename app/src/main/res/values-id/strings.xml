@@ -1695,6 +1695,8 @@
     <string name="lock_screen_clock_large">Besar</string>
     <string name="lock_screen_animated_artwork">Sampul animasi</string>
     <string name="lock_screen_animated_artwork_subtitle">Memutar Canvas dan sampul bergerak di layar kunci. Spotify Canvas memenuhi layar</string>
+    <string name="lock_screen_video_for_audio">Video musik untuk trek audio</string>
+    <string name="lock_screen_video_for_audio_subtitle">Memutar video musik lagu di layar kunci sambil tetap dalam mode audio di aplikasi. Kembali ke sampul jika tidak tersedia</string>
     <string name="lock_screen_tall_artwork">Sampul tinggi</string>
     <string name="lock_screen_tall_artwork_subtitle">Memangkas sampul diam ke bingkai tinggi 3:4, bukan persegi</string>
     <string name="lock_screen_quick_actions">Tombol senter dan OpenChord</string>

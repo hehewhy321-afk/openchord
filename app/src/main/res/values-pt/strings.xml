@@ -1734,6 +1734,8 @@
     <string name="lock_screen_clock_large">Grande</string>
     <string name="lock_screen_animated_artwork">Capa animada</string>
     <string name="lock_screen_animated_artwork_subtitle">Reproduz Canvas e capas animadas na tela de bloqueio. O Spotify Canvas ocupa a tela inteira</string>
+    <string name="lock_screen_video_for_audio">Videoclipe para faixas de áudio</string>
+    <string name="lock_screen_video_for_audio_subtitle">Reproduz o videoclipe na tela de bloqueio mantendo o modo de áudio no app. Volta para a capa se não estiver disponível</string>
     <string name="lock_screen_tall_artwork">Capa alta</string>
     <string name="lock_screen_tall_artwork_subtitle">Recorta capas estáticas em um quadro alto 3:4 em vez de quadrado</string>
     <string name="lock_screen_quick_actions">Botões de lanterna e OpenChord</string>

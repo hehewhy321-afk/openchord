@@ -1701,6 +1701,8 @@
     <string name="lock_screen_clock_large">Grande</string>
     <string name="lock_screen_animated_artwork">Portada animada</string>
     <string name="lock_screen_animated_artwork_subtitle">Reproduce portadas Canvas y animadas en la pantalla de bloqueo. Spotify Canvas ocupa toda la pantalla</string>
+    <string name="lock_screen_video_for_audio">Video musical para pistas de audio</string>
+    <string name="lock_screen_video_for_audio_subtitle">Reproduce el video musical en la pantalla de bloqueo mientras la app sigue en modo audio. Vuelve a la portada si no está disponible</string>
     <string name="lock_screen_tall_artwork">Portada alta</string>
     <string name="lock_screen_tall_artwork_subtitle">Recorta las portadas fijas a un formato alto 3:4 en lugar de cuadrado</string>
     <string name="lock_screen_quick_actions">Botones de linterna y OpenChord</string>

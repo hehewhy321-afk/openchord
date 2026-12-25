@@ -1618,6 +1618,8 @@
     <string name="lock_screen_clock_large">Large</string>
     <string name="lock_screen_animated_artwork">Animated artwork</string>
     <string name="lock_screen_animated_artwork_subtitle">Plays Canvas and motion covers on the lock screen. Spotify Canvas fills the screen</string>
+    <string name="lock_screen_video_for_audio">Music video for audio tracks</string>
+    <string name="lock_screen_video_for_audio_subtitle">Plays the song\'s music video on the lock screen while keeping audio mode in the app. Falls back to cover art if unavailable</string>
     <string name="lock_screen_tall_artwork">Tall artwork</string>
     <string name="lock_screen_tall_artwork_subtitle">Crops still covers to a tall 3:4 frame instead of a square</string>
     <string name="lock_screen_quick_actions">Flashlight and OpenChord buttons</string>

@@ -432,6 +432,10 @@ class DesktopNavigationAndPlayerTest {
             fetchAccount = {
                 Result.success(Account("Alice", "alice@example.com", "https://img/alice.jpg"))
             },
+            ensureSessionScope = {},
+            fetchHomeRecents = { Result.success(null) },
+            fetchHomeSupplement = { Result.success(emptyList()) },
+            buildTopPicksFn = { _, _ -> emptyList() },
             autoLoadHome = false,
         )
         try {
@@ -444,6 +448,7 @@ class DesktopNavigationAndPlayerTest {
                 vm.homeState.first { (it as? UiState.Success)?.data?.firstOrNull()?.title == "Personalized Home" }
                 vm.mixesState.first { it is UiState.Success }
                 vm.libraryState.first { it is UiState.Success }
+                vm.libraryPlaylists.first { it.size == 1 }
             }
             assertFalse(vm.signInOpen.value)
             assertTrue(vm.signedIn.value)

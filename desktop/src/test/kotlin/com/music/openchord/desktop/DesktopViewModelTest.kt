@@ -554,6 +554,10 @@ class DesktopViewModelTest {
                 fetchLibraryPlaylists = {
                     Result.success(listOf(ShelfItem("Remote PL", "3 songs", null, null, "VL_remote")))
                 },
+                ensureSessionScope = {},
+                fetchHomeRecents = { Result.success(null) },
+                fetchHomeSupplement = { Result.success(emptyList()) },
+                buildTopPicksFn = { _, _ -> emptyList() },
                 autoLoadHome = false,
             )
             try {

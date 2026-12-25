@@ -1730,6 +1730,8 @@
     <string name="lock_screen_clock_large">Grande</string>
     <string name="lock_screen_animated_artwork">Pochette animée</string>
     <string name="lock_screen_animated_artwork_subtitle">Lit les Canvas et les pochettes animées sur l\'écran de verrouillage. Spotify Canvas remplit l\'écran</string>
+    <string name="lock_screen_video_for_audio">Clip vidéo pour les pistes audio</string>
+    <string name="lock_screen_video_for_audio_subtitle">Lit le clip de la chanson sur l\'écran de verrouillage tout en gardant le mode audio dans l\'application. Revient à la pochette si indisponible</string>
     <string name="lock_screen_tall_artwork">Pochette haute</string>
     <string name="lock_screen_tall_artwork_subtitle">Recadre les pochettes fixes au format haut 3:4 au lieu d\'un carré</string>
     <string name="lock_screen_quick_actions">Boutons lampe torche et OpenChord</string>

@@ -1571,6 +1571,8 @@
     <string name="lock_screen_clock_large">크게</string>
     <string name="lock_screen_animated_artwork">움직이는 아트워크</string>
     <string name="lock_screen_animated_artwork_subtitle">잠금 화면에서 Canvas와 움직이는 커버를 재생합니다. Spotify Canvas는 화면을 가득 채웁니다</string>
+    <string name="lock_screen_video_for_audio">오디오 트랙에 뮤직비디오 표시</string>
+    <string name="lock_screen_video_for_audio_subtitle">앱에서는 오디오 모드를 유지하면서 잠금 화면에 뮤직비디오를 재생합니다. 사용할 수 없으면 앨범 아트로 대체됩니다</string>
     <string name="lock_screen_tall_artwork">세로형 아트워크</string>
     <string name="lock_screen_tall_artwork_subtitle">정지된 커버를 정사각형 대신 세로로 긴 3:4 비율로 자릅니다</string>
     <string name="lock_screen_quick_actions">손전등 및 OpenChord 버튼</string>

@@ -1768,6 +1768,8 @@
     <string name="lock_screen_clock_large">Большие</string>
     <string name="lock_screen_animated_artwork">Анимированная обложка</string>
     <string name="lock_screen_animated_artwork_subtitle">Воспроизводит Canvas и анимированные обложки на экране блокировки. Spotify Canvas занимает весь экран</string>
+    <string name="lock_screen_video_for_audio">Клип для аудиотреков</string>
+    <string name="lock_screen_video_for_audio_subtitle">Воспроизводит клип на экране блокировки, сохраняя аудиорежим в приложении. Если недоступно, показывает обложку</string>
     <string name="lock_screen_tall_artwork">Высокая обложка</string>
     <string name="lock_screen_tall_artwork_subtitle">Обрезает статичные обложки до высокого кадра 3:4 вместо квадрата</string>
     <string name="lock_screen_quick_actions">Кнопки фонарика и OpenChord</string>

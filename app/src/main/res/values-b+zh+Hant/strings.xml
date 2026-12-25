@@ -1695,6 +1695,8 @@
     <string name="lock_screen_clock_large">大</string>
     <string name="lock_screen_animated_artwork">動態封面</string>
     <string name="lock_screen_animated_artwork_subtitle">在鎖定畫面上播放 Canvas 與動態封面。Spotify Canvas 會填滿螢幕</string>
+    <string name="lock_screen_video_for_audio">音訊曲目顯示音樂影片</string>
+    <string name="lock_screen_video_for_audio_subtitle">在鎖定畫面上播放歌曲的音樂影片，同時在應用程式內維持音訊模式。若無法使用則顯示封面圖片</string>
     <string name="lock_screen_tall_artwork">直式封面</string>
     <string name="lock_screen_tall_artwork_subtitle">將靜態封面裁切成直長的 3:4 畫面，而非正方形</string>
     <string name="lock_screen_quick_actions">手電筒和 OpenChord 按鈕</string>

@@ -108,12 +108,13 @@ object MusicVideoEngine {
     private var controller: Player? = null
     private val attachedControllers = ArrayList<Player>()
     private var player: ExoPlayer? = null
-    private class Surface(val view: TextureView, val priority: Int)
+    private class Surface(val view: TextureView, val priority: Int, val overrideVideoId: String? = null)
 
     private val surfaces = ArrayList<Surface>()
 
     /** The surface in front: the highest priority, the latest of equals. */
-    private fun top(): TextureView? = surfaces.lastOrNull { s -> surfaces.none { it.priority > s.priority } }?.view
+    private fun topSurface(): Surface? = surfaces.lastOrNull { s -> surfaces.none { it.priority > s.priority } }
+    private fun top(): TextureView? = topSurface()?.view
 
     /** The video loaded (or loading) into [player]. */
     private var loadedId: String? = null
@@ -306,10 +307,10 @@ object MusicVideoEngine {
      * a surface of higher [priority] holds it — the full player's outranks the
      * mini player's, whichever was mounted last. Main thread.
      */
-    internal fun claim(view: TextureView, priority: Int): () -> Unit {
+    internal fun claim(view: TextureView, priority: Int, overrideVideoId: String? = null): () -> Unit {
         releaseJob?.cancel()
         surfaces.removeAll { it.view === view }
-        surfaces += Surface(view, priority)
+        surfaces += Surface(view, priority, overrideVideoId)
         val app = view.context.applicationContext
         if (prefs == null) {
             prefs = app.getSharedPreferences("music_video", Context.MODE_PRIVATE).also { stored ->
@@ -333,8 +334,10 @@ object MusicVideoEngine {
             if (next != null) {
                 exo.setVideoTextureView(next)
                 repaint()
+                refresh()
             } else {
                 exo.clearVideoTextureView(view)
+                refresh()
                 releaseJob = scope.launch {
                     delay(RELEASE_GRACE_MS)
                     if (surfaces.isEmpty()) unload()
@@ -362,27 +365,30 @@ object MusicVideoEngine {
         }
     }
 
-    /** The track the picture should be of: the controller's, when it is a music video. */
-    private fun wanted(): Song? {
+    /** The video id the picture should show: an explicit surface override or the active music video. */
+    private fun wantedVideoId(): String? {
+        topSurface()?.overrideVideoId?.let { overrideId ->
+            return overrideId.takeIf { it.isNotBlank() && it !in noPicture }
+        }
         val song = controller?.currentMediaItem?.toSong() ?: return null
-        return song.takeIf {
-            it.isVideo && it.videoId !in noPicture && MusicOnlyPlayback.showsPicture(it.videoId)
+        return song.videoId.takeIf {
+            song.isVideo && it !in noPicture && MusicOnlyPlayback.showsPicture(it)
         }
     }
 
     private fun refresh() {
-        val song = if (surfaces.isEmpty()) null else wanted()
-        if (song == null) {
+        val videoId = if (surfaces.isEmpty()) null else wantedVideoId()
+        if (videoId == null) {
             // The picture is kept through the grace period after its last
             // surface goes; a track change to one with none drops it now.
-            if (surfaces.isNotEmpty() || wanted()?.videoId != loadedId) unload()
+            if (surfaces.isNotEmpty() || wantedVideoId() != loadedId) unload()
             return
         }
-        if (song.videoId == loadedId) {
+        if (videoId == loadedId) {
             startSync()
             return
         }
-        load(song.videoId)
+        load(videoId)
     }
 
     /**
@@ -740,14 +746,15 @@ internal fun AndroidMusicVideo(
     priority: Int = 1,
     keepScreenOn: Boolean = true,
     allowStartedForeground: Boolean = false,
+    overrideVideoId: String? = null,
 ) {
     val foreground = if (allowStartedForeground) rememberStartedForeground() else rememberIsForeground()
     var view by remember { mutableStateOf<TextureView?>(null) }
-    DisposableEffect(view, foreground, priority) {
+    DisposableEffect(view, foreground, priority, overrideVideoId) {
         val target = view
         var previousListener: TextureView.SurfaceTextureListener? = null
         val release = if (target != null && foreground) {
-            val claimedRelease = MusicVideoEngine.claim(target, priority)
+            val claimedRelease = MusicVideoEngine.claim(target, priority, overrideVideoId)
             previousListener = target.surfaceTextureListener
             val delegate = previousListener
             target.surfaceTextureListener = object : TextureView.SurfaceTextureListener {

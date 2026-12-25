@@ -297,6 +297,7 @@ class DesktopViewModel(
     private val fetchRadio: suspend (String, Boolean) -> Result<List<Song>> = { videoId, isVideo ->
         YtMusicRepository.radio(videoId, preferVideo = isVideo)
     },
+    private val ensureSessionScope: suspend () -> Unit = { Innertube.ensureSessionScope() },
     val playbackTracker: DesktopPlaybackTracker = DesktopPlaybackTracker(),
 ) {
     interface DiscordPresenceBridge : Closeable {
@@ -1049,7 +1050,9 @@ class DesktopViewModel(
         _signInOpen.value = false
 
         scope.launch {
-            runCatching { Innertube.ensureSessionScope() }
+            kotlinx.coroutines.withTimeoutOrNull(3_000L) {
+                runCatching { ensureSessionScope() }
+            }
             val fetchedAccount = fetchAccount().getOrNull()
             val accountId = pageId?.trim()?.takeIf { it.isNotEmpty() }
                 ?: fetchedAccount?.email?.trim()?.takeIf { it.isNotEmpty() }

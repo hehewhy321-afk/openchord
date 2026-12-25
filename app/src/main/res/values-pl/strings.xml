@@ -1776,6 +1776,8 @@
     <string name="lock_screen_clock_large">Duży</string>
     <string name="lock_screen_animated_artwork">Animowana okładka</string>
     <string name="lock_screen_animated_artwork_subtitle">Odtwarza Canvas i ruchome okładki na ekranie blokady. Spotify Canvas wypełnia ekran</string>
+    <string name="lock_screen_video_for_audio">Teledysk dla utworów audio</string>
+    <string name="lock_screen_video_for_audio_subtitle">Odtwarza teledysk na ekranie blokady, zachowując tryb audio w aplikacji. W razie niedostępności wyświetla okładkę</string>
     <string name="lock_screen_tall_artwork">Wysoka okładka</string>
     <string name="lock_screen_tall_artwork_subtitle">Przycina statyczne okładki do wysokiego formatu 3:4 zamiast kwadratu</string>
     <string name="lock_screen_quick_actions">Przyciski latarki i OpenChord</string>
