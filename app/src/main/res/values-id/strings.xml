@@ -1713,4 +1713,6 @@
     <string name="karaoke_reason_too_slow_untimed">Terlalu lambat untuk mengikuti pemutaran</string>
     <string name="connect_download_pc">Unduh OpenChord untuk PC</string>
     <string name="connect_download_pc_subtitle">Aplikasi desktop, gratis di GitHub</string>
+    <string name="lock_screen_visualizer">Live audio visualizer</string>
+    <string name="lock_screen_visualizer_subtitle">Show a compact real-time spectrum or VU meter in the lock screen player</string>
 </resources>

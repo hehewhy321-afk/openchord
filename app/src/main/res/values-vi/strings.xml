@@ -1653,4 +1653,6 @@
     <string name="karaoke_reason_too_slow_untimed">Quá chậm để theo kịp khi phát</string>
     <string name="connect_download_pc">Tải OpenChord cho máy tính</string>
     <string name="connect_download_pc_subtitle">Ứng dụng máy tính, miễn phí trên GitHub</string>
+    <string name="lock_screen_visualizer">Live audio visualizer</string>
+    <string name="lock_screen_visualizer_subtitle">Show a compact real-time spectrum or VU meter in the lock screen player</string>
 </resources>

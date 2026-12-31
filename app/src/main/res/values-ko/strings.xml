@@ -1589,4 +1589,6 @@
     <string name="karaoke_reason_too_slow_untimed">재생을 따라가기에는 너무 느림</string>
     <string name="connect_download_pc">PC용 OpenChord 다운로드</string>
     <string name="connect_download_pc_subtitle">데스크톱 앱, GitHub에서 무료</string>
+    <string name="lock_screen_visualizer">Live audio visualizer</string>
+    <string name="lock_screen_visualizer_subtitle">Show a compact real-time spectrum or VU meter in the lock screen player</string>
 </resources>

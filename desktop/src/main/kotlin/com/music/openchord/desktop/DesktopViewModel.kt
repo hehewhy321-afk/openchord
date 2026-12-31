@@ -8,7 +8,13 @@ import com.music.bitchord.data.innertube.InnerTubeXResolver
 import com.music.bitchord.data.innertube.Innertube
 import com.music.bitchord.data.innertube.InnertubeParser
 import com.music.bitchord.data.TrackLog
+import com.music.bitchord.data.appearance.AudioVisualizerStyle
 import com.music.bitchord.data.appearance.PlayerSliderStyle
+import com.music.bitchord.data.vibe.VibeMixResult
+import com.music.bitchord.data.vibe.VibePromptEngine
+import com.music.bitchord.connect.ConnectHandoffCandidate
+import com.music.bitchord.connect.ConnectPeerSnapshot
+import com.music.bitchord.connect.selectConnectHandoffCandidate
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.scrobbling.ResonanceManager
 import com.music.bitchord.data.sources.builtin.SharedSourceManager
@@ -43,7 +49,9 @@ import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
 import com.music.bitchord.playback.audiolab.AudioLabController
 import com.music.bitchord.playback.audiolab.AudioLabState
+import com.music.bitchord.playback.audiolab.AudioTap
 import com.music.bitchord.playback.audiolab.AutoEqRepository
+import com.music.bitchord.playback.audiolab.LiveAudioSpectrumAnalyzer
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.playback.QueueWindow
 import com.music.bitchord.ui.LyricsProviderState
@@ -72,6 +80,7 @@ import com.music.openchord.desktop.os.MediaKeysBridge
 import com.music.openchord.desktop.os.MediaTransportCallbacks
 import com.music.openchord.desktop.platform.DesktopBackup
 import com.music.openchord.desktop.platform.DesktopBackupSummary
+import com.music.openchord.desktop.platform.DesktopBorderEffect
 import com.music.openchord.desktop.platform.DesktopDownloadsManager
 import com.music.openchord.desktop.platform.DesktopLikesStore
 import com.music.openchord.desktop.platform.DesktopListenTogetherClient
@@ -623,6 +632,30 @@ class DesktopViewModel(
     private val _audioEnergy = MutableStateFlow(0f)
     val audioEnergy: StateFlow<Float> = _audioEnergy.asStateFlow()
 
+    private val _vibePromptOpen = MutableStateFlow(false)
+    val vibePromptOpen: StateFlow<Boolean> = _vibePromptOpen.asStateFlow()
+
+    private val _vibePromptInput = MutableStateFlow("")
+    val vibePromptInput: StateFlow<String> = _vibePromptInput.asStateFlow()
+
+    private val _vibePromptLoading = MutableStateFlow(false)
+    val vibePromptLoading: StateFlow<Boolean> = _vibePromptLoading.asStateFlow()
+
+    private val _vibePromptProgress = MutableStateFlow("")
+    val vibePromptProgress: StateFlow<String> = _vibePromptProgress.asStateFlow()
+
+    private val _vibePromptError = MutableStateFlow<String?>(null)
+    val vibePromptError: StateFlow<String?> = _vibePromptError.asStateFlow()
+
+    private val _vibePromptResult = MutableStateFlow<VibeMixResult?>(null)
+    val vibePromptResult: StateFlow<VibeMixResult?> = _vibePromptResult.asStateFlow()
+
+    private val _connectHandoff = MutableStateFlow<ConnectHandoffCandidate?>(null)
+    val connectHandoff: StateFlow<ConnectHandoffCandidate?> = _connectHandoff.asStateFlow()
+
+    private val desktopSpectrumAnalyzer = LiveAudioSpectrumAnalyzer(bandCount = 28)
+    private var vibeMixJob: Job? = null
+
     private val statsLock = Any()
     private var activeStatsSong: Song? = null
     private var activePlayStartNano: Long? = null
@@ -870,6 +903,46 @@ class DesktopViewModel(
                 if (signedIn.value && _homeState.value is UiState.Success) {
                     refreshHomeRecents()
                 }
+            }
+        }
+
+        connectManager?.let { mgr ->
+            scope.launch {
+                kotlinx.coroutines.flow.combine(
+                    mgr.peers,
+                    mgr.dismissedHandoffs,
+                    engine.state,
+                    _currentSong,
+                ) { peers, dismissed, snap, localSong ->
+                    val now = System.currentTimeMillis()
+                    val snapshots = peers.map { p ->
+                        val st = p.state
+                        val dur = (st?.durationMs?.takeIf { it > 0L } ?: st?.track?.durationMs ?: 0L)
+                        val interp = if (st != null && st.playing && !st.buffering && p.stateAtMs > 0L) {
+                            (st.positionMs + (now - p.stateAtMs).coerceAtLeast(0L)).let {
+                                if (dur > 0L) it.coerceAtMost(dur) else it
+                            }
+                        } else {
+                            st?.positionMs ?: 0L
+                        }
+                        ConnectPeerSnapshot(
+                            id = p.id,
+                            name = p.name,
+                            platform = p.platform,
+                            form = p.form,
+                            state = st,
+                            queue = p.queue,
+                            interpolatedPositionMs = interp,
+                        )
+                    }
+                    selectConnectHandoffCandidate(
+                        peers = snapshots,
+                        localIsPlaying = snap.isPlaying,
+                        localCurrentTrackId = localSong?.videoId,
+                        localPositionMs = snap.positionMs,
+                        dismissedKeys = dismissed,
+                    )
+                }.collect { _connectHandoff.value = it }
             }
         }
 
@@ -2007,6 +2080,142 @@ class DesktopViewModel(
             listenTogetherClient.leaveRoom()
             lastAppliedPartySeq = -1L
             showMessage("Left Listen Together room")
+        }
+    }
+
+    fun sendPartyReaction(emoji: String) {
+        scope.launch {
+            listenTogetherClient.sendReaction(emoji)
+        }
+    }
+
+    fun togglePartyQueueVote(videoId: String) {
+        scope.launch {
+            listenTogetherClient.toggleQueueVote(videoId)
+        }
+    }
+
+    fun publishPartyKaraokeSync(
+        enabled: Boolean,
+        vocalLevel: Float,
+        lineIndex: Int,
+        positionMs: Long,
+        trackVideoId: String,
+    ) {
+        scope.launch {
+            listenTogetherClient.publishKaraokeSync(
+                enabled = enabled,
+                vocalLevel = vocalLevel,
+                lineIndex = lineIndex,
+                positionMs = positionMs,
+                trackVideoId = trackVideoId,
+            )
+        }
+    }
+
+    // ── Connect Auto-Resume Handoff ──────────────────────────────────────────
+
+    fun acceptConnectHandoff() {
+        val candidate = _connectHandoff.value ?: return
+        val ok = connectManager?.takeOverFromPhone(candidate.peerId) == true
+        if (ok) {
+            _connectHandoff.value = null
+        }
+    }
+
+    fun dismissConnectHandoff() {
+        val candidate = _connectHandoff.value ?: return
+        connectManager?.dismissHandoff(candidate.dismissalKey)
+        _connectHandoff.value = null
+    }
+
+    // ── AI / Mood Vibe Mix DJ ────────────────────────────────────────────────
+
+    fun openVibePrompt(initialPrompt: String? = null) {
+        _vibePromptOpen.value = true
+        _vibePromptError.value = null
+        if (!initialPrompt.isNullOrBlank()) {
+            _vibePromptInput.value = initialPrompt
+            generateVibeMix(initialPrompt)
+        }
+    }
+
+    fun closeVibePrompt() {
+        _vibePromptOpen.value = false
+    }
+
+    fun setVibePromptInput(text: String) {
+        _vibePromptInput.value = text
+    }
+
+    fun generateVibeMix(prompt: String) {
+        val clean = prompt.trim()
+        if (clean.isEmpty()) {
+            _vibePromptError.value = "Describe a mood, era, genre, or tempo first."
+            return
+        }
+        vibeMixJob?.cancel()
+        _vibePromptInput.value = clean
+        _vibePromptLoading.value = true
+        _vibePromptError.value = null
+        _vibePromptProgress.value = "Parsing vibe..."
+        vibeMixJob = scope.launch(ioDispatcher) {
+            val liked = likesStore?.likedSongs?.value.orEmpty()
+            val recent = (_homeState.value as? UiState.Success)?.data
+                ?.firstOrNull { it.title.equals(YtMusicRepository.RECENT_TITLE, ignoreCase = true) || it.title.equals("Recents", ignoreCase = true) }
+                ?.items
+                ?.mapNotNull { item ->
+                    val vid = item.videoId ?: return@mapNotNull null
+                    Song(videoId = vid, title = item.title, artist = item.subtitle, thumbnailUrl = item.thumbnailUrl)
+                }
+                .orEmpty()
+            runCatching {
+                VibePromptEngine.generate(
+                    prompt = clean,
+                    likedSongs = liked,
+                    recentHistory = recent,
+                    targetCount = 25,
+                    onProgress = { status -> _vibePromptProgress.value = status },
+                    fetchRadio = { videoId -> fetchRadio(videoId, false).getOrDefault(emptyList()) },
+                )
+            }.onSuccess { result ->
+                _vibePromptResult.value = result
+                _vibePromptLoading.value = false
+                _vibePromptProgress.value = ""
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                _vibePromptError.value = err.message ?: "Could not generate vibe mix."
+                _vibePromptLoading.value = false
+                _vibePromptProgress.value = ""
+            }
+        }
+    }
+
+    fun playVibeMix(songs: List<Song>, shuffle: Boolean = false) {
+        if (songs.isEmpty()) return
+        val ordered = if (shuffle) songs.shuffled() else songs
+        playQueue(ordered, 0, startPositionMs = 0L, autoPlay = true)
+        _vibePromptOpen.value = false
+    }
+
+    fun queueVibeMix(songs: List<Song>) {
+        if (songs.isEmpty()) return
+        songs.forEach { addToQueue(it) }
+        showMessage("Added ${songs.size} tracks to queue")
+    }
+
+    fun saveVibeMixAsPlaylist(title: String, songs: List<Song>) {
+        val store = localPlaylistStore
+        if (store == null) {
+            showMessage("Local playlist storage is unavailable.")
+            return
+        }
+        val cleanTitle = title.trim().ifBlank { "Vibe Mix" }
+        scope.launch(ioDispatcher) {
+            store.savePlaylist(cleanTitle, songs)
+            recomputeLibraryState()
+            recomputeLibraryPlaylists()
+            showMessage("Saved \"$cleanTitle\" (${songs.size} tracks)")
         }
     }
 
@@ -3288,6 +3497,11 @@ class DesktopViewModel(
     }
 
     private fun updateAudioEnergy(isPlaying: Boolean) {
+        val needsMetering = isPlaying && (
+            settings.visualizerStyle.value != AudioVisualizerStyle.OFF ||
+                settings.borderEffect.value != DesktopBorderEffect.NONE
+            )
+        engine.setAudioMeteringEnabled(needsMetering)
         if (!isPlaying) {
             energyPulseJob?.cancel()
             energyPulseJob = null
@@ -3300,10 +3514,15 @@ class DesktopViewModel(
         energyPulseJob = scope.launch {
             val startNs = System.nanoTime()
             while (isActive) {
-                val tSec = (System.nanoTime() - startNs) / 1_000_000_000.0
-                val primary = sin(tSec * 4.4)
-                val harmonic = sin(tSec * 9.7)
-                val energy = (0.58 + 0.24 * primary + 0.16 * harmonic).toFloat().coerceIn(0.15f, 1.0f)
+                val realFrame = desktopSpectrumAnalyzer.update(isPlaying = true)
+                val energy = if (realFrame.isActive) {
+                    (realFrame.bass * 0.58f + realFrame.overallEnergy * 0.42f).coerceIn(0.08f, 1.0f)
+                } else {
+                    val tSec = (System.nanoTime() - startNs) / 1_000_000_000.0
+                    val primary = sin(tSec * 4.4)
+                    val harmonic = sin(tSec * 9.7)
+                    (0.42 + 0.18 * primary + 0.12 * harmonic).toFloat().coerceIn(0.15f, 0.85f)
+                }
                 _audioEnergy.value = energy
                 delay(AUDIO_ENERGY_INTERVAL_MS)
             }

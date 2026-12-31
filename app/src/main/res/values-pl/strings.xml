@@ -1794,4 +1794,6 @@
     <string name="karaoke_reason_too_slow_untimed">Za wolny, by nadążyć za odtwarzaniem</string>
     <string name="connect_download_pc">Pobierz OpenChord na komputer</string>
     <string name="connect_download_pc_subtitle">Aplikacja na komputer, za darmo na GitHubie</string>
+    <string name="lock_screen_visualizer">Live audio visualizer</string>
+    <string name="lock_screen_visualizer_subtitle">Show a compact real-time spectrum or VU meter in the lock screen player</string>
 </resources>

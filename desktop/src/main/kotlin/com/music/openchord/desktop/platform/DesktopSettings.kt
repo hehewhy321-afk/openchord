@@ -13,6 +13,7 @@ import com.music.bitchord.data.appearance.IpodTheme
 import com.music.bitchord.data.appearance.IpodWheelColor
 import com.music.bitchord.data.appearance.LyricsMotionStyle
 import com.music.bitchord.data.appearance.PlayerAppearanceLayout
+import com.music.bitchord.data.appearance.AudioVisualizerStyle
 import com.music.bitchord.data.appearance.PlayerSliderStyle
 import com.music.bitchord.data.appearance.PlaylistStyle
 import com.music.bitchord.data.appearance.SongSwipeAction
@@ -297,6 +298,9 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
 
     private val _playerSliderStyle = MutableStateFlow(PlayerSliderStyle.CLASSIC)
     override val playerSliderStyle: StateFlow<PlayerSliderStyle> = _playerSliderStyle.asStateFlow()
+
+    private val _visualizerStyle = MutableStateFlow(AudioVisualizerStyle.SPECTRUM_BARS)
+    override val visualizerStyle: StateFlow<AudioVisualizerStyle> = _visualizerStyle.asStateFlow()
 
     private val _blurStrengthDp = MutableStateFlow(CustomizationDefaults.BLUR_STRENGTH_DP)
     override val blurStrengthDp: StateFlow<Float> = _blurStrengthDp.asStateFlow()
@@ -1003,6 +1007,7 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     fun setHomeStyle(value: HomeStyle) = updateString(KEY_HOME_STYLE, value.wireName, _homeStyle, value)
     fun setPlaylistStyle(value: PlaylistStyle) = updateString(KEY_PLAYLIST_STYLE, value.wireName, _playlistStyle, value)
     override fun setPlayerSliderStyle(value: PlayerSliderStyle) = updateString(KEY_PLAYER_SLIDER_STYLE, value.wireName, _playerSliderStyle, value)
+    override fun setVisualizerStyle(value: AudioVisualizerStyle) = updateString(KEY_VISUALIZER_STYLE, value.wireName, _visualizerStyle, value)
 
     fun setBlurStrengthDp(value: Float) {
         val clamped = CustomizationDefaults.clampBlurStrength(value)
@@ -1435,6 +1440,7 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         _homeStyle.value = HomeStyle.fromWireName(readString(KEY_HOME_STYLE))
         _playlistStyle.value = PlaylistStyle.fromWireName(readString(KEY_PLAYLIST_STYLE))
         _playerSliderStyle.value = PlayerSliderStyle.fromWireName(readString(KEY_PLAYER_SLIDER_STYLE))
+        _visualizerStyle.value = AudioVisualizerStyle.fromWireName(readString(KEY_VISUALIZER_STYLE))
         _blurStrengthDp.value = CustomizationDefaults.clampBlurStrength(
             readFloat(KEY_BLUR_STRENGTH_DP, CustomizationDefaults.BLUR_STRENGTH_DP),
         )
@@ -1900,6 +1906,7 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         const val KEY_BORDER_SYNC_SENSITIVITY = "desktop_border_sync_sensitivity"
         const val KEY_BORDER_CUSTOM_COLOR_ARGB = "desktop_border_custom_color_argb"
         const val KEY_DESKTOP_LYRICS_PRESET = "desktop_lyrics_preset"
+        const val KEY_VISUALIZER_STYLE = "visualizer_style"
 
         // Exact Android parity keys:
         const val KEY_THEME = "theme_mode"

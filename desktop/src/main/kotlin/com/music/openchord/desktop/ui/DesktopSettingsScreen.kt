@@ -100,7 +100,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.appearance.LyricsWordAnimation
+import com.music.bitchord.data.appearance.AudioVisualizerStyle
 import com.music.bitchord.data.appearance.PlayerSliderStyle
+import com.music.bitchord.ui.player.VisualizerStyleSelectorRow
 import com.music.bitchord.data.scrobbling.ResonanceManager
 import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.AutomixPerformanceMode
@@ -864,6 +866,7 @@ private fun AppearanceAndStudioSection(
     val minimizeToTray by settings.minimizeToTray.collectAsStateWithLifecycle()
     val deckLayout by settings.deckLayout.collectAsStateWithLifecycle()
     val playerSliderStyle by settings.playerSliderStyle.collectAsStateWithLifecycle()
+    val visualizerStyle by settings.visualizerStyle.collectAsStateWithLifecycle()
     var inlineStudioExpanded by remember { mutableStateOf(false) }
 
     // Mochy Customise Studio hero card
@@ -1043,6 +1046,17 @@ private fun AppearanceAndStudioSection(
                 }
             }
         }
+    }
+
+    SettingsSectionCard(
+        icon = Icons.Rounded.Tune,
+        title = "Live Audio Visualizer",
+        subtitle = "Active: ${visualizerStyle.displayName} · ${visualizerStyle.subtitle}",
+    ) {
+        VisualizerStyleSelectorRow(
+            selected = visualizerStyle,
+            onSelect = settings::setVisualizerStyle,
+        )
     }
 
     AnimatedVisibility(visible = inlineStudioExpanded) {

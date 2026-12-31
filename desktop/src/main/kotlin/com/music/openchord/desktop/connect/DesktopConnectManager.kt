@@ -126,6 +126,13 @@ class DesktopConnectManager(
     private val _peers = MutableStateFlow<List<DesktopConnectedPeer>>(emptyList())
     val peers: StateFlow<List<DesktopConnectedPeer>> = _peers.asStateFlow()
 
+    private val _dismissedHandoffs = MutableStateFlow<Set<String>>(emptySet())
+    val dismissedHandoffs: StateFlow<Set<String>> = _dismissedHandoffs.asStateFlow()
+
+    fun dismissHandoff(key: String) {
+        _dismissedHandoffs.update { it + key }
+    }
+
     private val _pairingPrompt = MutableStateFlow<DesktopPairingPrompt?>(null)
     val pairingPrompt: StateFlow<DesktopPairingPrompt?> = _pairingPrompt.asStateFlow()
 
@@ -292,8 +299,16 @@ class DesktopConnectManager(
             else -> 0
         }
         val songs = tracks.map { it.toSong() }
+        val duration = (state?.durationMs?.takeIf { it > 0L } ?: activeTrack?.durationMs ?: 0L)
+        val rawPos = if (state != null && state.playing && !state.buffering && peer.stateAtMs > 0L) {
+            state.positionMs + (System.currentTimeMillis() - peer.stateAtMs).coerceAtLeast(0L)
+        } else {
+            state?.positionMs ?: 0L
+        }
+        val targetPosMs = rawPos.coerceAtLeast(0L).let { if (duration > 0L) it.coerceAtMost(duration) else it }
         adapter.setRepeatMode(wireToRepeatMode(state?.repeat))
-        adapter.playQueue(songs, idx, state?.positionMs ?: 0L, autoPlay = true)
+        state?.shuffle?.let(adapter::setShuffle)
+        adapter.playQueue(songs, idx, targetPosMs, autoPlay = true)
         sessions[peerId]?.send(Release(stop = true))
         _statusMessage.value = "Playing from ${peer.name} here."
         return true

@@ -136,6 +136,18 @@ class MpvAudioEngine(
     private var eventCollectorJob: Job? = null
 
     @Volatile
+    private var audioMeterJob: Job? = null
+
+    @Volatile
+    private var audioMeteringEnabled: Boolean = false
+
+    @Volatile
+    private var audioMeterFilterAttached: Boolean = false
+
+    @Volatile
+    private var audioMeterSupported: Boolean = true
+
+    @Volatile
     private var desiredVolume: Float = 1f
 
     @Volatile
@@ -522,12 +534,16 @@ class MpvAudioEngine(
             MpvEqualizer.buildFilterChain(enabled, bandsDb)
         }
         desiredAudioFilter = filterChain
+        audioMeterFilterAttached = false
         sendControlCommand { session ->
             session.sendCommand(
                 JsonPrimitive("set_property"),
                 JsonPrimitive("af"),
                 JsonPrimitive(filterChain),
             )
+            if (audioMeteringEnabled && audioMeterSupported) {
+                attachAudioMeterFilterLocked(session)
+            }
         }
     }
 
@@ -557,6 +573,7 @@ class MpvAudioEngine(
         }
         val curveChanged = prevCurve != plan.volumeCurve
         val mappedVolume = effectiveMpvVolume(desiredVolume)
+        audioMeterFilterAttached = false
 
         sendControlCommand { session ->
             session.sendCommand(
@@ -564,6 +581,9 @@ class MpvAudioEngine(
                 JsonPrimitive("af"),
                 JsonPrimitive(plan.af),
             )
+            if (audioMeteringEnabled && audioMeterSupported) {
+                attachAudioMeterFilterLocked(session)
+            }
             session.sendCommand(
                 JsonPrimitive("set_property"),
                 JsonPrimitive("audio-pitch-correction"),
@@ -591,12 +611,76 @@ class MpvAudioEngine(
         }
     }
 
+    /**
+     * Enables or disables lightweight `astats` audio level polling for Desktop visualizers
+     * and border lights. Off by default so headless playback and mock-session tests stay clean.
+     */
+    fun setAudioMeteringEnabled(enabled: Boolean) {
+        if (isShutdown.get() || audioMeteringEnabled == enabled) return
+        audioMeteringEnabled = enabled
+        if (!enabled) {
+            audioMeterJob?.cancel()
+            audioMeterJob = null
+            return
+        }
+        if (audioMeterJob?.isActive == true) return
+        audioMeterJob = scope.launch(Dispatchers.IO) {
+            while (kotlinx.coroutines.currentCoroutineContext()[Job]?.isActive == true &&
+                audioMeteringEnabled &&
+                !isShutdown.get()
+            ) {
+                val session = activeSession
+                if (session != null && _state.value.isPlaying && audioMeterSupported) {
+                    if (!audioMeterFilterAttached) {
+                        commandMutex.withLock {
+                            if (activeSession === session && audioMeteringEnabled && audioMeterSupported) {
+                                attachAudioMeterFilterLocked(session)
+                            }
+                        }
+                    }
+                    if (audioMeterFilterAttached) {
+                        val response = runCatching {
+                            session.sendCommand(
+                                JsonPrimitive("get_property"),
+                                JsonPrimitive(DesktopAudioMeter.METADATA_PROPERTY),
+                            )
+                        }.getOrNull()
+                        if (response != null) {
+                            DesktopAudioMeter.ingest(response)
+                        }
+                    }
+                }
+                kotlinx.coroutines.delay(38L)
+            }
+        }
+    }
+
+    private suspend fun attachAudioMeterFilterLocked(session: MpvIpcSession) {
+        if (audioMeterFilterAttached || !audioMeterSupported) return
+        val result = runCatching {
+            session.sendCommand(
+                JsonPrimitive("af"),
+                JsonPrimitive("add"),
+                JsonPrimitive(DesktopAudioMeter.FILTER_SPEC),
+            )
+        }
+        if (result.isSuccess) {
+            audioMeterFilterAttached = true
+        } else {
+            // Older/custom mpv builds without lavfi astats degrade gracefully without breaking audio.
+            audioMeterSupported = false
+        }
+    }
+
     internal fun effectiveMpvVolume(logicalFraction: Float): Double =
         desiredVolumeCurve.gain(logicalFraction.coerceIn(0f, 1f)).toDouble() * 100.0
 
     /** Terminates IPC and supervised `mpv` process resources cleanly. */
     fun shutdown() {
         if (!isShutdown.compareAndSet(false, true)) return
+        audioMeteringEnabled = false
+        audioMeterJob?.cancel()
+        audioMeterJob = null
         setArmedGeneration(0L)
         eventCollectorJob?.cancel()
         eventCollectorJob = null
@@ -701,6 +785,7 @@ class MpvAudioEngine(
             }
 
             _state.update { it.copy(mpvMissing = false) }
+            audioMeterFilterAttached = false
             activeSession = session
             session
         }

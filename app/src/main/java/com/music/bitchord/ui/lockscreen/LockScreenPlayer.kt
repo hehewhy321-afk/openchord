@@ -1136,6 +1136,7 @@ private fun MediaCard(
     val signedIn by remember(context) { SignedIn.state(context) }.collectAsStateWithLifecycle()
     val likeOverrides by LikeState.overrides.collectAsStateWithLifecycle()
     val offlineLiked by OfflinePlaylists.liked.collectAsStateWithLifecycle()
+    val lockScreenVisualizer by AppSettings.lockScreenVisualizer.collectAsStateWithLifecycle()
     val deviceLikes = song.localUri != null
     val liked = if (deviceLikes) song.localUri?.let { it in offlineLiked } == true
         else likeOverrides[song.videoId] == LikeStatus.LIKE
@@ -1170,6 +1171,7 @@ private fun MediaCard(
         lyricsOpen = lyricsOpen,
         onToggleLyrics = onToggleLyrics,
         swipe = swipe,
+        showVisualizer = lockScreenVisualizer,
         modifier = modifier
             .clip(CardShape)
             .lockGlass(haze, cardGlassStyle)

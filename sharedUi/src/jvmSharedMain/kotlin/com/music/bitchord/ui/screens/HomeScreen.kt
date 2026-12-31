@@ -116,6 +116,7 @@ import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.components.trackColumnWidth
 import com.music.bitchord.ui.player.MeshGradientBackground
 import com.music.bitchord.ui.player.MeshPalette
+import com.music.bitchord.ui.vibe.VibePromptHomeEntryCard
 
 /** How far the Listen now heading and feed sit above the shared top inset. */
 private val HOME_TITLE_LIFT = 28.dp
@@ -196,6 +197,10 @@ fun HomeScreen(
     onDeckPlaySong: ((List<Song>, Int, String) -> Unit)? = null,
     /** Over the holidays the wordmark wears a Santa cap, and tapping it plays festive music with snowfall. */
     onSantaCapTap: (() -> Unit)? = null,
+    /** Opens the local AI / Mood Prompt Playlist generator sheet/dialog. */
+    onOpenVibePrompt: (() -> Unit)? = null,
+    /** Launches the Vibe Prompt generator directly with a preset prompt. */
+    onQuickVibePrompt: ((String) -> Unit)? = null,
 ) {
     val holiday = remember { isHolidaySeason() }
     var snowBurst by remember { mutableIntStateOf(0) }
@@ -314,6 +319,16 @@ fun HomeScreen(
                         onTransportPlayPause = onTransportPlayPause,
                         onTransportPrevious = onTransportPrevious,
                         onTransportNext = onTransportNext,
+                    )
+                }
+            }
+            if (onOpenVibePrompt != null) {
+                item(key = "home-vibe-prompt") {
+                    VibePromptHomeEntryCard(
+                        onClick = onOpenVibePrompt,
+                        onPresetClick = { preset ->
+                            if (onQuickVibePrompt != null) onQuickVibePrompt(preset) else onOpenVibePrompt()
+                        },
                     )
                 }
             }

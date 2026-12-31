@@ -238,6 +238,9 @@ class DesktopConnectTest {
             assertEquals(1, load.tracks.size)
             assertEquals("dQw4w9WgXcQ", load.tracks.first().id)
             assertEquals(42_000L, load.positionMs)
+
+            manager.dismissHandoff("phone-loopback-1:dQw4w9WgXcQ:0")
+            assertTrue("phone-loopback-1:dQw4w9WgXcQ:0" in manager.dismissedHandoffs.value)
         } finally {
             manager.stop()
             scope.cancel()

@@ -1742,4 +1742,6 @@
     <string name="karaoke_reason_too_slow_untimed">प्लेबैक के साथ चलने के लिए बहुत धीमा</string>
     <string name="connect_download_pc">PC के लिए OpenChord डाउनलोड करें</string>
     <string name="connect_download_pc_subtitle">डेस्कटॉप ऐप, GitHub पर मुफ़्त</string>
+    <string name="lock_screen_visualizer">Live audio visualizer</string>
+    <string name="lock_screen_visualizer_subtitle">Show a compact real-time spectrum or VU meter in the lock screen player</string>
 </resources>

@@ -31,6 +31,8 @@ import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
@@ -143,8 +145,14 @@ import com.music.bitchord.auth.DiscordLoginScreen
 import com.music.bitchord.auth.SpotifyLoginScreen
 import com.music.bitchord.auth.WebSessionMode
 import com.music.bitchord.auth.YtMusicLoginScreen
+import com.music.bitchord.connect.ConnectPeerSnapshot
+import com.music.bitchord.connect.selectConnectHandoffCandidate
 import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.LocalMediaRepository
+import com.music.bitchord.data.vibe.VibeMixResult
+import com.music.bitchord.data.vibe.VibePromptEngine
+import com.music.bitchord.ui.connect.ConnectHandoffBanner
+import com.music.bitchord.ui.vibe.VibePromptSheetContent
 import com.music.bitchord.data.listentogether.JamInviteLink
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.listentogether.partyQueueIndexOf
@@ -882,6 +890,70 @@ private fun BitChordApp(
     // turned the party's setting on while the label already said so.
     val autoplayEnabled = autoplayEnabledFor(partyState, autoplay)
     val partyServerStatus by ListenTogether.serverConnectionState.collectAsStateWithLifecycle()
+    val connectPeers by LanConnect.peers.collectAsStateWithLifecycle()
+    val connectSpeakerPeer by LanConnect.speakerPeer.collectAsStateWithLifecycle()
+    val dismissedConnectHandoffs by LanConnect.dismissedHandoffs.collectAsStateWithLifecycle()
+    var vibePromptOpen by remember { mutableStateOf(false) }
+    var vibePromptInput by remember { mutableStateOf("") }
+    var vibePromptLoading by remember { mutableStateOf(false) }
+    var vibePromptProgress by remember { mutableStateOf("") }
+    var vibePromptError by remember { mutableStateOf<String?>(null) }
+    var vibePromptResult by remember { mutableStateOf<VibeMixResult?>(null) }
+    var vibeMixJob by remember { mutableStateOf<Job?>(null) }
+    val vibeScope = rememberCoroutineScope()
+    val runVibeMix: (String) -> Unit = { rawPrompt ->
+        val clean = rawPrompt.trim()
+        if (clean.isEmpty()) {
+            vibePromptError = "Describe a mood, era, genre, or tempo first."
+        } else {
+            vibeMixJob?.cancel()
+            vibePromptInput = clean
+            vibePromptLoading = true
+            vibePromptError = null
+            vibePromptProgress = "Parsing vibe..."
+            vibeMixJob = vibeScope.launch(Dispatchers.IO) {
+                val recentSongs: List<Song> = (viewModel.home.value as? UiState.Success<List<HomeShelf>>)?.data
+                    ?.firstOrNull {
+                        it.title.equals(com.music.bitchord.data.YtMusicRepository.RECENT_TITLE, ignoreCase = true) ||
+                            it.title.equals("Recents", ignoreCase = true)
+                    }
+                    ?.items
+                    ?.mapNotNull { item ->
+                        val vid = item.videoId ?: return@mapNotNull null
+                        Song(
+                            videoId = vid,
+                            title = item.title,
+                            artist = item.subtitle,
+                            thumbnailUrl = item.thumbnailUrl,
+                            fromAutoplay = false,
+                        )
+                    }
+                    .orEmpty()
+                val likedSnapshot: List<Song> = OfflinePlaylists.playlists.value.firstOrNull()?.songs.orEmpty()
+                runCatching {
+                    VibePromptEngine.generate(
+                        prompt = clean,
+                        likedSongs = likedSnapshot,
+                        recentHistory = recentSongs,
+                        targetCount = 25,
+                        onProgress = { msg -> vibeScope.launch(Dispatchers.Main) { vibePromptProgress = msg } },
+                    )
+                }.onSuccess { res ->
+                    withContext(Dispatchers.Main) {
+                        vibePromptResult = res
+                        vibePromptLoading = false
+                        vibePromptProgress = ""
+                    }
+                }.onFailure { err ->
+                    withContext(Dispatchers.Main) {
+                        vibePromptError = err.message ?: "Could not generate vibe mix."
+                        vibePromptLoading = false
+                        vibePromptProgress = ""
+                    }
+                }
+            }
+        }
+    }
     val listenBrainzToken by AppSettings.listenBrainzToken.collectAsStateWithLifecycle()
     // Set each time the search tab is tapped, which SearchScreen uses as a
     // signal to focus the input field.
@@ -3833,6 +3905,11 @@ private fun BitChordApp(
                                 replayYear = replayYearBadge,
                                 spotifyConnected = spotifySpdcToken.isNotBlank(),
                                 onConnectSpotify = { navigator.push(AppRoute.Spotify) },
+                                onOpenVibePrompt = { vibePromptOpen = true },
+                                onQuickVibePrompt = { preset ->
+                                    vibePromptOpen = true
+                                    runVibeMix(preset)
+                                },
                                 onTransportPlayPause = togglePlayPause,
                                 onTransportPrevious = { controller?.seekToPreviousMediaItem() },
                                 onTransportNext = { controller?.seekToNextMediaItem() },
@@ -4704,6 +4781,49 @@ private fun BitChordApp(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     QueueActionNoticeHost(queueNotice)
+                    val handoffCandidate = remember(
+                        connectPeers,
+                        connectSpeakerPeer,
+                        dismissedConnectHandoffs,
+                        player.isPlaying,
+                        player.song?.videoId,
+                    ) {
+                        selectConnectHandoffCandidate(
+                            peers = connectPeers.map { p ->
+                                ConnectPeerSnapshot(
+                                    id = p.id,
+                                    name = p.name,
+                                    platform = p.platform,
+                                    form = p.form,
+                                    state = p.state,
+                                    queue = p.queue,
+                                    interpolatedPositionMs = p.positionNow(),
+                                )
+                            },
+                            localIsPlaying = player.isPlaying,
+                            localCurrentTrackId = player.song?.videoId,
+                            localPositionMs = controller?.currentPosition ?: 0L,
+                            dismissedKeys = dismissedConnectHandoffs,
+                            activeRemoteSpeakerPeerId = connectSpeakerPeer,
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = handoffCandidate != null,
+                        enter = fadeIn() + slideInVertically { it / 2 },
+                        exit = fadeOut() + slideOutVertically { it / 2 },
+                    ) {
+                        handoffCandidate?.let { candidate ->
+                            ConnectHandoffBanner(
+                                candidate = candidate,
+                                localDeviceLabel = "Phone",
+                                onContinue = { LanConnect.takeOverFromPeer(candidate.peerId) },
+                                onDismiss = { LanConnect.dismissHandoff(candidate.dismissalKey) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp),
+                            )
+                        }
+                    }
                     player.song?.let { song ->
                         MiniPlayer(
                             song = song,
@@ -5633,6 +5753,43 @@ private fun BitChordApp(
             )
         }
         KaraokeAlertHost(hazeState = hazeState)
+
+        if (vibePromptOpen) {
+            ModalBottomSheet(
+                onDismissRequest = { vibePromptOpen = false },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            ) {
+                VibePromptSheetContent(
+                    prompt = vibePromptInput,
+                    onPromptChange = { vibePromptInput = it },
+                    loading = vibePromptLoading,
+                    progressText = vibePromptProgress,
+                    error = vibePromptError,
+                    result = vibePromptResult,
+                    onGenerate = runVibeMix,
+                    onPlayAll = { songs, shuffle ->
+                        val ordered = if (shuffle) songs.shuffled() else songs
+                        playFrom(ordered, 0, QueueSource(vibePromptResult?.profile?.generatedTitle ?: "Vibe Mix", PlaybackSourceType.HOME))
+                        vibePromptOpen = false
+                    },
+                    onQueueAll = { songs ->
+                        controller?.let { c ->
+                            songs.forEach { s -> c.addMediaItem(s.toMediaItem()) }
+                            showQueueNotice("Added ${songs.size} tracks to queue")
+                        }
+                    },
+                    onSavePlaylist = { title, songs ->
+                        OfflinePlaylists.create(title, songs)
+                        showQueueNotice("Saved \"$title\" (${songs.size} tracks)")
+                    },
+                    onTrackClick = { songs, idx ->
+                        playFrom(songs, idx, QueueSource(vibePromptResult?.profile?.generatedTitle ?: "Vibe Mix", PlaybackSourceType.HOME))
+                        vibePromptOpen = false
+                    },
+                    onClose = { vibePromptOpen = false },
+                )
+            }
+        }
 
         if (showSpotifyImportDialog || showPlaylistFileImportDialog) {
             val onPlaylistCreated: (MainViewModel.ImportedPlaylistResult, Int) -> Unit = { result, count ->

@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"sort"
 	"sync"
 
@@ -34,8 +35,21 @@ type Track struct {
 	Title        string  `json:"title"`
 	Artist       string  `json:"artist"`
 	ThumbnailUrl *string `json:"thumbnailUrl,omitempty"`
-	DurationMs   *int64  `json:"durationMs,omitempty"`
-	FromAutoplay bool    `json:"fromAutoplay"`
+	DurationMs   *int64   `json:"durationMs,omitempty"`
+	FromAutoplay bool     `json:"fromAutoplay"`
+	Votes        int      `json:"votes,omitempty"`
+	VotedBy      []string `json:"votedBy,omitempty"`
+}
+
+// KaraokeSyncState carries host-broadcast karaoke mode, vocal level, and active lyric line.
+type KaraokeSyncState struct {
+	Enabled      bool    `json:"enabled"`
+	VocalLevel   float64 `json:"vocalLevel"`
+	LineIndex    int     `json:"lineIndex"`
+	PositionMs   int64   `json:"positionMs"`
+	TrackVideoId string  `json:"trackVideoId,omitempty"`
+	UpdatedBy    string  `json:"updatedBy,omitempty"`
+	UpdatedAtMs  int64   `json:"updatedAtMs"`
 }
 
 func TrackFromWire(raw map[string]interface{}) *Track {
@@ -99,8 +113,10 @@ type PlaybackState struct {
 	UpdatedBy     *string  `json:"updatedBy"`
 	UpdatedAtMs   int64    `json:"updatedAtMs"`
 	StartedBy     *string  `json:"startedBy"`
-	StartedByName *string  `json:"startedByName"`
-	AutoplayEnabled bool   `json:"autoplayEnabled"`
+	StartedByName   *string                    `json:"startedByName"`
+	AutoplayEnabled bool                       `json:"autoplayEnabled"`
+	QueueVotes      map[string]map[string]bool `json:"-"`
+	Karaoke         *KaraokeSyncState          `json:"karaoke,omitempty"`
 }
 
 func NewPlaybackState() *PlaybackState {
@@ -110,6 +126,7 @@ func NewPlaybackState() *PlaybackState {
 		QueueIndex:  -1,
 		AnchorMs:    now,
 		UpdatedAtMs: now,
+		QueueVotes:  make(map[string]map[string]bool),
 	}
 }
 
@@ -216,6 +233,10 @@ func (p *PlaybackState) SetTrack(
 
 	p.StartedBy = memberId
 	p.StartedByName = memberName
+	if track != nil {
+		p.deleteVotesLocked(track.VideoId)
+		p.Karaoke = nil
+	}
 	p.touch(memberId)
 }
 
@@ -254,6 +275,8 @@ func (p *PlaybackState) SetQueue(memberId *string, queue []*Track, queueIndex in
 			p.QueueIndex = -1
 		}
 	}
+	p.pruneVotesToUpcomingLocked()
+	p.applyVotesAndSortUpcomingLocked()
 	p.touchQueue(memberId)
 }
 
@@ -378,6 +401,7 @@ func (p *PlaybackState) RemoveUpcoming(memberId *string, videoId string) bool {
 	if p.QueueIndex > match {
 		p.QueueIndex--
 	}
+	p.pruneVotesToUpcomingLocked()
 	p.touchQueue(memberId)
 	return true
 }
@@ -394,6 +418,7 @@ func (p *PlaybackState) ClearUpcoming(memberId *string) bool {
 		}
 		p.Queue = p.Queue[:0]
 	}
+	p.QueueVotes = make(map[string]map[string]bool)
 	p.touchQueue(memberId)
 	return true
 }
@@ -445,13 +470,159 @@ func (p *PlaybackState) Step(memberId *string, delta int, memberName *string) bo
 	return true
 }
 
+// ToggleQueueVote toggles a member's upvote on an upcoming track and re-ranks
+// the upcoming slice stably by descending vote count.
+func (p *PlaybackState) ToggleQueueVote(memberId, videoId string) (voted bool, count int, title string, ok bool) {
+	if videoId == "" {
+		return false, 0, "", false
+	}
+	start := p.QueueIndex + 1
+	if start < 0 {
+		start = 0
+	}
+	match := -1
+	for i := start; i < len(p.Queue); i++ {
+		if p.Queue[i].VideoId == videoId {
+			match = i
+			title = p.Queue[i].Title
+			break
+		}
+	}
+	if match == -1 {
+		return false, 0, "", false
+	}
+	if p.QueueVotes == nil {
+		p.QueueVotes = make(map[string]map[string]bool)
+	}
+	voters := p.QueueVotes[videoId]
+	if voters == nil {
+		voters = make(map[string]bool)
+		p.QueueVotes[videoId] = voters
+	}
+	if voters[memberId] {
+		delete(voters, memberId)
+		voted = false
+		if len(voters) == 0 {
+			delete(p.QueueVotes, videoId)
+		}
+	} else {
+		voters[memberId] = true
+		voted = true
+	}
+	count = len(p.QueueVotes[videoId])
+	p.applyVotesAndSortUpcomingLocked()
+	p.touchQueue(&memberId)
+	return voted, count, title, true
+}
+
+func (p *PlaybackState) ClearMemberVotes(memberId string) {
+	if len(p.QueueVotes) == 0 {
+		return
+	}
+	changed := false
+	for vid, voters := range p.QueueVotes {
+		if voters[memberId] {
+			delete(voters, memberId)
+			changed = true
+			if len(voters) == 0 {
+				delete(p.QueueVotes, vid)
+			}
+		}
+	}
+	if changed {
+		p.applyVotesAndSortUpcomingLocked()
+		p.touchQueue(&memberId)
+	}
+}
+
+func (p *PlaybackState) deleteVotesLocked(videoId string) {
+	if p.QueueVotes != nil {
+		delete(p.QueueVotes, videoId)
+	}
+}
+
+func (p *PlaybackState) pruneVotesToUpcomingLocked() {
+	if len(p.QueueVotes) == 0 {
+		return
+	}
+	start := p.QueueIndex + 1
+	if start < 0 {
+		start = 0
+	}
+	upcoming := make(map[string]bool)
+	for i := start; i < len(p.Queue); i++ {
+		upcoming[p.Queue[i].VideoId] = true
+	}
+	for vid := range p.QueueVotes {
+		if !upcoming[vid] {
+			delete(p.QueueVotes, vid)
+		}
+	}
+}
+
+func (p *PlaybackState) applyVotesAndSortUpcomingLocked() {
+	start := p.QueueIndex + 1
+	if start < 0 {
+		start = 0
+	}
+	if start >= len(p.Queue) {
+		return
+	}
+	for i := start; i < len(p.Queue); i++ {
+		t := p.Queue[i]
+		voters := p.QueueVotes[t.VideoId]
+		if len(voters) == 0 {
+			t.Votes = 0
+			t.VotedBy = nil
+		} else {
+			ids := make([]string, 0, len(voters))
+			for id := range voters {
+				ids = append(ids, id)
+			}
+			sort.Strings(ids)
+			t.Votes = len(ids)
+			t.VotedBy = ids
+		}
+	}
+	upcoming := p.Queue[start:]
+	sort.SliceStable(upcoming, func(i, j int) bool {
+		return upcoming[i].Votes > upcoming[j].Votes
+	})
+}
+
+// SetKaraokeSync updates host-broadcast karaoke state, clamping vocalLevel to [0, 1].
+func (p *PlaybackState) SetKaraokeSync(memberName string, ks *KaraokeSyncState) {
+	if ks == nil {
+		p.Karaoke = nil
+		return
+	}
+	level := ks.VocalLevel
+	if math.IsNaN(level) || math.IsInf(level, 0) {
+		level = 1.0
+	}
+	if level < 0 {
+		level = 0
+	} else if level > 1 {
+		level = 1
+	}
+	p.Karaoke = &KaraokeSyncState{
+		Enabled:      ks.Enabled,
+		VocalLevel:   level,
+		LineIndex:    ks.LineIndex,
+		PositionMs:   ks.PositionMs,
+		TrackVideoId: ks.TrackVideoId,
+		UpdatedBy:    memberName,
+		UpdatedAtMs:  clock.NowMs(),
+	}
+}
+
 func (p *PlaybackState) ToWire(serverMs int64) map[string]interface{} {
 	var trackWire interface{}
 	if p.Track != nil {
 		trackWire = p.Track
 	}
 
-	return map[string]interface{}{
+	out := map[string]interface{}{
 		"seq":                 p.Seq,
 		"track":               trackWire,
 		"queueSeq":            p.QueueSeq,
@@ -467,6 +638,10 @@ func (p *PlaybackState) ToWire(serverMs int64) map[string]interface{} {
 		"autoplayEnabled":     p.AutoplayEnabled,
 		"updatedAtMs":         p.UpdatedAtMs,
 	}
+	if p.Karaoke != nil {
+		out["karaoke"] = p.Karaoke
+	}
+	return out
 }
 
 // SetAutoplay changes the party-wide AutoPlay choice. It belongs to playback
@@ -689,6 +864,7 @@ func (p *Party) Remove(memberId string) *Member {
 		return nil
 	}
 	delete(p.Members, memberId)
+	p.Playback.ClearMemberVotes(memberId)
 	if m.IsHost && len(p.Members) > 0 {
 		for _, next := range p.Members {
 			next.IsHost = true

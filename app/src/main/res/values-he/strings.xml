@@ -1752,4 +1752,6 @@
     <string name="karaoke_reason_too_slow_untimed">איטי מדי כדי לעמוד בקצב ההשמעה</string>
     <string name="connect_download_pc">הורדת OpenChord למחשב</string>
     <string name="connect_download_pc_subtitle">אפליקציית המחשב, בחינם ב-GitHub</string>
+    <string name="lock_screen_visualizer">Live audio visualizer</string>
+    <string name="lock_screen_visualizer_subtitle">Show a compact real-time spectrum or VU meter in the lock screen player</string>
 </resources>

@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.canvas.CanvasArtwork
+import com.music.bitchord.data.listentogether.PartyReaction
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsTranslation
 import com.music.bitchord.data.model.Song
@@ -36,9 +37,12 @@ import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -54,9 +58,23 @@ class DesktopPlayerHost(
     private val onBannerMessage: (String) -> Unit = {},
     externalScope: CoroutineScope? = null,
     override val party: StateFlow<PartyUi> = MutableStateFlow(PartyUi()).asStateFlow(),
+    override val partyReactions: SharedFlow<PartyReaction> = MutableSharedFlow<PartyReaction>().asSharedFlow(),
+    private val onSendPartyReaction: (String) -> Unit = {},
+    private val onTogglePartyQueueVote: (String) -> Unit = {},
+    private val onPublishPartyKaraokeSync: (Boolean, Float, Int, Long, String) -> Unit = { _, _, _, _, _ -> },
     private val videoModeEnabled: StateFlow<Boolean> = MutableStateFlow(true),
     private val videoController: MpvVideoController? = null,
 ) : PlayerHost {
+
+    override fun sendPartyReaction(emoji: String) = onSendPartyReaction(emoji)
+    override fun togglePartyQueueVote(videoId: String) = onTogglePartyQueueVote(videoId)
+    override fun publishPartyKaraokeSync(
+        enabled: Boolean,
+        vocalLevel: Float,
+        lineIndex: Int,
+        positionMs: Long,
+        trackVideoId: String,
+    ) = onPublishPartyKaraokeSync(enabled, vocalLevel, lineIndex, positionMs, trackVideoId)
 
     private val scope: CoroutineScope = externalScope ?: CoroutineScope(SupervisorJob() + Dispatchers.Default)
 

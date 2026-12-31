@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.data.appearance.AudioVisualizerStyle
 import com.music.bitchord.data.appearance.BedsideClockFace
 import com.music.bitchord.data.appearance.BedsideNightTint
 import com.music.bitchord.data.appearance.DeckColorMode
@@ -113,6 +114,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val homeStyle get() = AppSettings.homeStyle
         override val playlistStyle get() = AppSettings.playlistStyle
         override val playerSliderStyle get() = AppSettings.playerSliderStyle
+        override val visualizerStyle get() = AppSettings.visualizerStyle
         override val blurStrengthDp get() = AppSettings.blurStrengthDp
         override val blurQuality get() = AppSettings.blurQuality
         override val elementBlur get() = AppSettings.elementBlur
@@ -175,6 +177,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override fun setDeckColorMode(value: DeckColorMode) = AppSettings.setPlayerDeckColorMode(value)
         override fun setDeckCustomAccent(value: Int?) = AppSettings.setPlayerDeckCustomAccent(value)
         override fun setPlayerSliderStyle(value: PlayerSliderStyle) = AppSettings.setPlayerSliderStyle(value)
+        override fun setVisualizerStyle(value: AudioVisualizerStyle) = AppSettings.setVisualizerStyle(value)
         override fun importDeckSkinJson(jsonText: String): DeckSkinParseResult =
             AppSettings.importCustomDeckSkin(jsonText)
         override fun removeCustomDeckSkin(skinId: String) = AppSettings.removeCustomDeckSkin(skinId)
@@ -297,10 +300,26 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     }
 
     override val party: StateFlow<PartyUi> by lazy {
-        ListenTogether.state
-            .map { it.toPartyUi() }
-            .stateIn(scope, SharingStarted.Eagerly, ListenTogether.state.value.toPartyUi())
+        combine(
+            ListenTogether.state,
+            ListenTogether.karaokeSync,
+        ) { state, karaoke -> state.toPartyUi(karaoke) }
+            .stateIn(scope, SharingStarted.Eagerly, ListenTogether.state.value.toPartyUi(ListenTogether.karaokeSync.value))
     }
+
+    override val partyReactions get() = ListenTogether.reactions
+
+    override fun sendPartyReaction(emoji: String) = ListenTogether.sendReaction(emoji)
+
+    override fun togglePartyQueueVote(videoId: String) = ListenTogether.toggleQueueVote(videoId)
+
+    override fun publishPartyKaraokeSync(
+        enabled: Boolean,
+        vocalLevel: Float,
+        lineIndex: Int,
+        positionMs: Long,
+        trackVideoId: String,
+    ) = ListenTogether.publishKaraokeSync(enabled, vocalLevel, lineIndex, positionMs, trackVideoId)
 
     override suspend fun translateLyrics(
         trackId: String,
@@ -391,13 +410,28 @@ private fun AudioOutputStatus.Snapshot.toOutputFormat(bitPerfect: BitPerfectOutp
     )
 }
 
-private fun ListenTogether.State.toPartyUi() = PartyUi(
-    inParty = inParty,
-    controlsLocked = controlsLocked,
-    members = members,
-    you = you,
-    code = code,
-)
+private fun ListenTogether.State.toPartyUi(
+    karaokeSync: com.music.bitchord.data.listentogether.PartyKaraokeSync? = null,
+): PartyUi {
+    val myId = you?.memberId
+    val queueItems = queue.items
+    val votesMap = queueItems.associate { it.videoId to it.votes }.filterValues { it > 0 }
+    val myVotes = if (myId != null) {
+        queueItems.filter { myId in it.votedBy }.map { it.videoId }.toSet()
+    } else {
+        emptySet()
+    }
+    return PartyUi(
+        inParty = inParty,
+        controlsLocked = controlsLocked,
+        members = members,
+        you = you,
+        code = code,
+        karaokeSync = karaokeSync ?: playback.karaoke,
+        queueVotes = votesMap,
+        myVotes = myVotes,
+    )
+}
 
 /**
  * The volume bar's level: the receiver's while the music is on one, the DAC's

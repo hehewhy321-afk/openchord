@@ -1243,7 +1243,18 @@ private fun InlineQueueRow(
         }
         when {
             selectionChecked != null -> Spacer(Modifier.width(24.dp))
-            !preview -> handle()
+            !preview -> {
+                val party by PlayerPlatform.host.party.collectAsStateWithLifecycle()
+                if (party.inParty) {
+                    QueueVoteChip(
+                        count = party.queueVotes[song.videoId] ?: 0,
+                        voted = song.videoId in party.myVotes,
+                        onClick = { PlayerPlatform.host.togglePartyQueueVote(song.videoId) },
+                        modifier = Modifier.padding(end = 6.dp),
+                    )
+                }
+                handle()
+            }
         }
     }
 }

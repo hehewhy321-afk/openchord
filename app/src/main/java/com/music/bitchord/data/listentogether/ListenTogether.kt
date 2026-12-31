@@ -41,8 +41,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
+import com.music.bitchord.data.listentogether.PartyKaraokeSync
+import com.music.bitchord.data.listentogether.PartyReaction
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -256,6 +262,18 @@ object ListenTogether {
     private val _activity = MutableStateFlow<List<PartyActivity>>(emptyList())
     /** Last 100 actions for this app session only. */
     val activity: StateFlow<List<PartyActivity>> = _activity.asStateFlow()
+
+    private val _reactions = MutableSharedFlow<PartyReaction>(
+        replay = 0,
+        extraBufferCapacity = 32,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    /** Live floating emoji reactions broadcast in the active party. */
+    val reactions: SharedFlow<PartyReaction> = _reactions.asSharedFlow()
+
+    private val _karaokeSync = MutableStateFlow<PartyKaraokeSync?>(null)
+    /** Host-broadcast karaoke lyrics sync state for listeners. */
+    val karaokeSync: StateFlow<PartyKaraokeSync?> = _karaokeSync.asStateFlow()
 
     /**
      * A server the user has pointed this install at instead of the built-in one.
@@ -1087,6 +1105,7 @@ object ListenTogether {
             prefs.edit().remove(KEY_CODE).apply()
             writeStoredToken(null)
             _state.value = State()
+            _karaokeSync.value = null
             if (code != null && held != null) {
                 releaseStaleSlotOnServer(currentServer, code, held)
             }
@@ -1137,6 +1156,44 @@ object ListenTogether {
         put("fromIndex", fromIndex)
         put("toIndex", toIndex)
         if (videoId != null) put("videoId", videoId)
+    }
+
+    /** Toggles this member's upvote on an upcoming DJ queue track. */
+    fun toggleQueueVote(videoId: String) = control("queueVote") {
+        put("videoId", videoId)
+    }
+
+    /** Sends an animated emoji reaction to everyone in the party. */
+    fun sendReaction(emoji: String) {
+        val clean = emoji.trim()
+        if (clean.isEmpty()) return
+        send(
+            buildJsonObject {
+                put("type", "reaction")
+                put("emoji", clean)
+                put("id", UUID.randomUUID().toString())
+            },
+        )
+    }
+
+    /** Broadcasts host karaoke state and active lyric line to party listeners. */
+    fun publishKaraokeSync(
+        enabled: Boolean,
+        vocalLevel: Float,
+        lineIndex: Int,
+        positionMs: Long,
+        trackVideoId: String,
+    ) {
+        send(
+            buildJsonObject {
+                put("type", "karaokeSync")
+                put("enabled", enabled)
+                put("vocalLevel", vocalLevel.coerceIn(0f, 1f))
+                put("lineIndex", lineIndex)
+                put("positionMs", positionMs.coerceAtLeast(0L))
+                put("trackVideoId", trackVideoId)
+            },
+        )
     }
 
     fun setMaxMembers(value: Int) = control("setMaxMembers") { put("maxMembers", value) }
@@ -1361,6 +1418,7 @@ object ListenTogether {
                     connection = Connection.LIVE,
                     error = null,
                 ) }
+                _karaokeSync.value = party.playback.karaoke
             }
 
             "pong" -> {
@@ -1382,6 +1440,7 @@ object ListenTogether {
                 // sending each other backwards.
                 if (playback.seq < _state.value.playback.seq) return
                 _state.update { it.copy(playback = playback) }
+                _karaokeSync.value = playback.karaoke
                 // The queue does not ride along with the state — only its
                 // sequence number does. Disagreeing with the copy held here
                 // means a queue frame was missed, which the heartbeat therefore
@@ -1440,6 +1499,25 @@ object ListenTogether {
                 val atMs = frame["atMs"]?.jsonPrimitive?.content?.toLongOrNull() ?: received
                 val detail = frame["detail"]?.jsonPrimitive?.content.orEmpty()
                 recordActivity(PartyActivity(action, by, atMs, detail))
+            }
+
+            "reaction" -> {
+                val emoji = frame["emoji"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: return
+                val event = PartyReaction(
+                    id = frame["id"]?.jsonPrimitive?.content.orEmpty().ifBlank { "${received}-${Random.nextInt()}" },
+                    emoji = emoji,
+                    by = frame["by"]?.jsonPrimitive?.content.orEmpty(),
+                    memberId = frame["memberId"]?.jsonPrimitive?.content.orEmpty(),
+                    atMs = frame["atMs"]?.jsonPrimitive?.content?.toLongOrNull() ?: received,
+                )
+                _reactions.tryEmit(event)
+            }
+
+            "karaokeSync" -> {
+                val ks = frame["karaoke"]?.let {
+                    runCatching { json.decodeFromJsonElement(PartyKaraokeSync.serializer(), it) }.getOrNull()
+                } ?: return
+                _karaokeSync.value = ks
             }
 
             "error" -> {

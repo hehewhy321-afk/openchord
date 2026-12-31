@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gorilla/websocket"
 
@@ -1006,6 +1007,72 @@ func handleSocketFrame(p *party.Party, member *party.Member, sc *hub.SafeConn, f
 			}
 		}
 
+	case protocol.FrameReaction:
+		emoji, _ := frame["emoji"].(string)
+		emoji = strings.TrimSpace(emoji)
+		if emoji == "" || len(emoji) > 24 || utf8.RuneCountInString(emoji) > 6 {
+			_ = sc.WriteJSON(map[string]interface{}{
+				"type":    protocol.FrameError,
+				"error":   "invalid_reaction",
+				"message": "Reaction must be a short emoji.",
+			})
+			return
+		}
+		id, _ := frame["id"].(string)
+		if len(id) > 64 {
+			id = id[:64]
+		}
+		if id == "" {
+			id = fmt.Sprintf("%d-%s", clock.NowMs(), member.MemberId)
+		}
+		hubInst.Broadcast(p.Code, map[string]interface{}{
+			"type":     protocol.FrameReaction,
+			"id":       id,
+			"emoji":    emoji,
+			"by":       member.DisplayName,
+			"memberId": member.MemberId,
+			"atMs":     clock.NowMs(),
+		}, "")
+
+	case protocol.FrameKaraokeSync:
+		if !member.IsHost {
+			_ = sc.WriteJSON(map[string]interface{}{
+				"type":    protocol.FrameError,
+				"error":   "host_only",
+				"message": "Only the host can sync karaoke mode.",
+			})
+			return
+		}
+		enabled, _ := frame["enabled"].(bool)
+		vocalLevel := 1.0
+		if v, ok := frame["vocalLevel"].(float64); ok {
+			vocalLevel = v
+		}
+		lineIndex := -1
+		if li, ok := frame["lineIndex"].(float64); ok {
+			lineIndex = int(li)
+		}
+		positionMs := int64(0)
+		if pm, ok := frame["positionMs"].(float64); ok {
+			positionMs = int64(pm)
+		}
+		trackVideoId, _ := frame["trackVideoId"].(string)
+		if len(trackVideoId) > 128 {
+			trackVideoId = trackVideoId[:128]
+		}
+		p.Playback.SetKaraokeSync(member.DisplayName, &party.KaraokeSyncState{
+			Enabled:      enabled,
+			VocalLevel:   vocalLevel,
+			LineIndex:    lineIndex,
+			PositionMs:   positionMs,
+			TrackVideoId: trackVideoId,
+		})
+		hubInst.Broadcast(p.Code, map[string]interface{}{
+			"type":     protocol.FrameKaraokeSync,
+			"karaoke":  p.Playback.Karaoke,
+			"serverMs": clock.NowMs(),
+		}, member.MemberId)
+
 	case protocol.FrameControl:
 		if !p.SpendControlBudget(member) {
 			_ = sc.WriteJSON(map[string]interface{}{
@@ -1176,6 +1243,22 @@ func applyControl(p *party.Party, member *party.Member, action string, frame map
 		}
 		return true, "", ""
 
+	case protocol.ActionQueueVote:
+		vid, _ := frame["videoId"].(string)
+		if vid == "" {
+			return false, "missing_track", "queueVote requires videoId"
+		}
+		voted, count, title, ok := p.Playback.ToggleQueueVote(member.MemberId, vid)
+		if !ok {
+			return false, "not_found", "Track is not in the upcoming queue"
+		}
+		frame["_voted"] = voted
+		frame["_voteCount"] = count
+		if title != "" {
+			frame["_voteTitle"] = title
+		}
+		return true, "", ""
+
 	case protocol.ActionNext:
 		if !p.Playback.Step(&member.MemberId, 1, &member.DisplayName) {
 			return false, "end_of_queue", "Already at the end of the queue."
@@ -1266,6 +1349,16 @@ func activityFrame(member *party.Member, action string, frame map[string]interfa
 	case protocol.ActionQueueRemove: detail = "Removed a track from the queue"
 	case protocol.ActionQueueClear: detail = "Cleared upcoming tracks"
 	case protocol.ActionQueueMove: detail = "Reordered the upcoming queue"
+	case protocol.ActionQueueVote:
+		title, _ := frame["_voteTitle"].(string)
+		voted, _ := frame["_voted"].(bool)
+		if title != "" {
+			if voted { detail = "Upvoted \"" + title + "\"" } else { detail = "Removed vote on \"" + title + "\"" }
+		} else if voted {
+			detail = "Upvoted a track in the queue"
+		} else {
+			detail = "Removed a queue vote"
+		}
 	case protocol.ActionNext: detail = "Skipped to the next song"
 	case protocol.ActionPrevious: detail = "Went back to the previous song"
 	case protocol.ActionPlay: detail = "Started playback"

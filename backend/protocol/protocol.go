@@ -13,8 +13,10 @@ const (
 	FrameMembers = "members"
 	FramePong    = "pong"
 	FrameError   = "error"
-	FrameBye     = "bye"
-	FrameActivity = "activity"
+	FrameBye         = "bye"
+	FrameActivity    = "activity"
+	FrameReaction    = "reaction"
+	FrameKaraokeSync = "karaokeSync"
 )
 
 // Client -> Server frame types
@@ -43,6 +45,7 @@ const (
 	ActionSetMaxMembers = "setMaxMembers"
 	ActionSetAutoplay = "setAutoplay"
 	ActionSetHostOnlyControl = "setHostOnlyControl"
+	ActionQueueVote = "queueVote"
 )
 
 // ControlActions are the actions a party's HostOnlyControl setting restricts to

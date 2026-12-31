@@ -64,7 +64,9 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.icons.OpenChordLikeIcon
+import com.music.bitchord.ui.player.LiveJamReactionBar
 import com.music.bitchord.ui.player.PartyUi
+import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.openchord.desktop.platform.ListenTogetherConnectionState
 
 /**
@@ -714,6 +716,10 @@ fun DesktopListenTogetherSection(
                     }
                 }
             }
+
+            LiveJamReactionBar(
+                onReact = PlayerPlatform.host::sendPartyReaction,
+            )
         }
 
         if (!lastError.isNullOrBlank()) {

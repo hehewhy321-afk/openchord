@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -1900,7 +1901,21 @@ internal fun LyricsPanel(
     // What the stack arranges itself around. The outgoing line starts dimming
     // as the panel leaves it rather than when its last word ends, so the dim,
     // the blur and the movement are one gesture.
-    val focusLine = if (leadLine >= 0) leadLine else scrollLine
+    val party by PlayerPlatform.host.party.collectAsStateWithLifecycle()
+    val karaokeEnabled by PlayerSettings.karaokeEnabled.collectAsStateWithLifecycle()
+    val karaokeMix by PlayerSettings.karaokeMix.collectAsStateWithLifecycle()
+    val hostKaraokeBanner = party.inParty &&
+        party.you?.isHost != true &&
+        party.karaokeSync?.enabled == true &&
+        party.karaokeSync?.trackVideoId == trackKey
+
+    val localFocusLine = if (leadLine >= 0) leadLine else scrollLine
+    val hostLine = party.karaokeSync?.lineIndex?.takeIf { hostKaraokeBanner && it in lines.indices }
+    val focusLine = if (hostLine != null && (localFocusLine < 0 || kotlin.math.abs(hostLine - localFocusLine) <= 2)) {
+        hostLine
+    } else {
+        localFocusLine
+    }
     val listState = rememberLazyListState()
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect(onScrollingChange)
@@ -1934,6 +1949,19 @@ internal fun LyricsPanel(
     val lyricsGlow by PlayerSettings.lyricsGlow.collectAsStateWithLifecycle()
     val lyricsTextScale by PlayerSettings.lyricsTextScale.collectAsStateWithLifecycle()
     val lyricsLineSpacingScale by PlayerSettings.lyricsLineSpacingScale.collectAsStateWithLifecycle()
+
+    LaunchedEffect(party.inParty, party.you?.isHost, karaokeEnabled, karaokeMix.vocals, scrollLine, trackKey) {
+        if (party.inParty && party.you?.isHost == true && active) {
+            delay(350L)
+            PlayerPlatform.host.publishPartyKaraokeSync(
+                enabled = karaokeEnabled,
+                vocalLevel = karaokeMix.vocals,
+                lineIndex = scrollLine,
+                positionMs = clock.longValue,
+                trackVideoId = trackKey,
+            )
+        }
+    }
 
     val glowing = !reduceAnimation && !reduceDynamicBlur && lyricsBlur &&
         lyricsGlow && lyricsMotionStyle.usesGlow && renderEffectBlurSupported
@@ -2111,9 +2139,11 @@ internal fun LyricsPanel(
         return
     }
 
+    Box(modifier = modifier) {
     LazyColumn(
         state = listState,
-        modifier = modifier
+        modifier = Modifier
+            .fillMaxSize()
             .bleedHorizontally(PLAYER_GUTTER)
             .nestedScroll(controlsOnScroll)
             .nestedScroll(keepScroll)
@@ -2619,6 +2649,27 @@ internal fun LyricsPanel(
                 }
                 }
             }
+        }
+        }
+        if (hostKaraokeBanner && party.karaokeSync != null) {
+            HostKaraokeSyncBanner(
+                sync = party.karaokeSync!!,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 8.dp),
+            )
+        }
+        if (party.inParty) {
+            LiveJamFloatingReactionsOverlay(
+                reactions = PlayerPlatform.host.partyReactions,
+                modifier = Modifier.fillMaxSize(),
+            )
+            LiveJamReactionBar(
+                onReact = PlayerPlatform.host::sendPartyReaction,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 14.dp),
+            )
         }
     }
 }

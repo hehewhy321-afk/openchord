@@ -32,6 +32,10 @@ data class PartyTrack(
     val durationMs: Long? = null,
     /** Preserves the queue's shared manual/AutoPlay section boundary. */
     val fromAutoplay: Boolean = false,
+    /** Live DJ queue upvote count (upcoming tracks). */
+    val votes: Int = 0,
+    /** Member IDs who upvoted this upcoming track. */
+    val votedBy: List<String> = emptyList(),
 )
 
 /** One signed-in device in the party, as every other device sees it. */
@@ -91,6 +95,8 @@ data class PartyPlayback(
     val startedByName: String? = null,
     /** Party-wide setting so a connected listener can refill AutoPlay on host loss. */
     val autoplayEnabled: Boolean = false,
+    /** Optional host-synced karaoke lyrics state. */
+    val karaoke: PartyKaraokeSync? = null,
     val updatedAtMs: Long = 0,
 )
 
@@ -179,6 +185,28 @@ data class JoinRequest(
     val avatarUrl: String? = null,
     val maxMembers: Int? = null,
     val autoplayEnabled: Boolean? = null,
+)
+
+/** Floating emoji reaction broadcast across a live party room. */
+@Serializable
+data class PartyReaction(
+    val id: String = "",
+    val emoji: String,
+    val by: String = "",
+    val memberId: String = "",
+    val atMs: Long = 0L,
+)
+
+/** Host-synced karaoke separation and active lyric line state for live jam listeners. */
+@Serializable
+data class PartyKaraokeSync(
+    val enabled: Boolean = false,
+    val vocalLevel: Float = 1f,
+    val lineIndex: Int = -1,
+    val positionMs: Long = 0L,
+    val trackVideoId: String = "",
+    val updatedBy: String = "",
+    val updatedAtMs: Long = 0L,
 )
 
 @Serializable

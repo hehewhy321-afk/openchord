@@ -136,6 +136,45 @@ object LanConnect {
     private val _serverPort = MutableStateFlow<Int?>(null)
     val serverPort: StateFlow<Int?> = _serverPort.asStateFlow()
 
+    private val _dismissedHandoffs = MutableStateFlow<Set<String>>(emptySet())
+    val dismissedHandoffs: StateFlow<Set<String>> = _dismissedHandoffs.asStateFlow()
+
+    fun dismissHandoff(key: String) {
+        _dismissedHandoffs.update { it + key }
+    }
+
+    /** Takes playback over from a connected PC peer at its exact interpolated position. */
+    fun takeOverFromPeer(peerId: String): Boolean {
+        val peer = _peers.value.firstOrNull { it.id == peerId } ?: return false
+        val state = peer.state ?: return false
+        val activeTrack = state.track
+        val tracks = peer.queue?.tracks?.filter { isPortableConnectTrackId(it.id) }?.takeIf { it.isNotEmpty() }
+            ?: activeTrack?.takeIf { isPortableConnectTrackId(it.id) }?.let { listOf(it) }
+            ?: return false
+        val idx = when {
+            peer.queue != null && peer.queue.index in tracks.indices && (activeTrack == null || tracks[peer.queue.index].id == activeTrack.id) -> peer.queue.index
+            activeTrack != null -> tracks.indexOfFirst { it.id == activeTrack.id }.takeIf { it >= 0 } ?: 0
+            else -> 0
+        }
+        val posMs = peer.positionNow().coerceAtLeast(0L)
+        val songs = tracks.map { it.toSong() }
+        if (speaker?.active == true) speaker?.stop(resumeHere = false)
+        if (CastController.state.value.casting) CastController.disconnect(resumeHere = false)
+        if (WearBridge.watchOutput.value.active) WearBridge.leaveWatchOutput()
+        withController { c ->
+            scope.launch(Dispatchers.Main) {
+                c.repeatMode = repeatToPlayer(state.repeat)
+                c.playSongs(songs, idx.coerceIn(songs.indices))
+                c.seekTo(c.currentMediaItemIndex, posMs)
+                c.play()
+                publishNow()
+            }
+        }
+        sessions[peerId]?.send(Release(stop = true))
+        toast(app.getString(R.string.connect_now_playing_here, peer.name))
+        return true
+    }
+
     private lateinit var app: Context
     private var store: ConnectStore? = null
     private val scope = CoroutineScope(

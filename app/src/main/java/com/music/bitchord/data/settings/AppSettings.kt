@@ -23,6 +23,7 @@ import com.music.bitchord.data.appearance.IpodTheme
 import com.music.bitchord.data.appearance.IpodWheelColor
 import com.music.bitchord.data.appearance.LyricsMotionStyle
 import com.music.bitchord.data.appearance.PlayerAppearanceLayout
+import com.music.bitchord.data.appearance.AudioVisualizerStyle
 import com.music.bitchord.data.appearance.PlayerSliderStyle
 import com.music.bitchord.data.appearance.PlaylistStyle
 import com.music.bitchord.data.appearance.SongSwipeAction
@@ -749,6 +750,7 @@ object AppSettings {
 
     /** Progress bar / seek scrubber visual style. */
     val playerSliderStyle = MutableStateFlow(PlayerSliderStyle.CLASSIC)
+    val visualizerStyle = MutableStateFlow(AudioVisualizerStyle.SPECTRUM_BARS)
 
     /** Home feed top-section style. */
     val homeStyle = MutableStateFlow(HomeStyle.LISTEN_NOW)
@@ -792,6 +794,7 @@ object AppSettings {
     val lockScreenLargeClock = MutableStateFlow(true)
     val lockScreenAnimatedArtwork = MutableStateFlow(true)
     val lockScreenVideoForAudio = MutableStateFlow(false)
+    val lockScreenVisualizer = MutableStateFlow(true)
     val lockScreenTallArtwork = MutableStateFlow(true)
     val lockScreenQuickActions = MutableStateFlow(true)
     val lockScreenKeepAwake = MutableStateFlow(false)
@@ -1382,6 +1385,7 @@ object AppSettings {
         )
         playlistStyle.value = PlaylistStyle.fromWireName(prefs.getString(KEY_PLAYLIST_STYLE, null))
         playerSliderStyle.value = PlayerSliderStyle.fromWireName(prefs.getString(KEY_PLAYER_SLIDER_STYLE, null))
+        visualizerStyle.value = AudioVisualizerStyle.fromWireName(prefs.getString(KEY_VISUALIZER_STYLE, null))
         homeStyle.value = HomeStyle.fromWireName(prefs.getString(KEY_HOME_STYLE, null))
         homeSpeedDial.value = prefs.getBoolean(KEY_HOME_SPEED_DIAL, homeStyle.value == HomeStyle.SPEED_DIAL)
         karaokeFeature.value = prefs.getBoolean(KEY_KARAOKE_FEATURE, false)
@@ -1415,6 +1419,7 @@ object AppSettings {
         lockScreenLargeClock.value = prefs.getBoolean(KEY_LOCK_SCREEN_LARGE_CLOCK, true)
         lockScreenAnimatedArtwork.value = prefs.getBoolean(KEY_LOCK_SCREEN_ANIMATED_ARTWORK, true)
         lockScreenVideoForAudio.value = prefs.getBoolean(KEY_LOCK_SCREEN_VIDEO_FOR_AUDIO, false)
+        lockScreenVisualizer.value = prefs.getBoolean(KEY_LOCK_SCREEN_VISUALIZER, true)
         lockScreenTallArtwork.value = prefs.getBoolean(KEY_LOCK_SCREEN_TALL_ARTWORK, true)
         lockScreenQuickActions.value = prefs.getBoolean(KEY_LOCK_SCREEN_QUICK_ACTIONS, true)
         lockScreenKeepAwake.value = prefs.getBoolean(KEY_LOCK_SCREEN_KEEP_AWAKE, false)
@@ -2380,6 +2385,13 @@ object AppSettings {
         }
     }
 
+    fun setVisualizerStyle(value: AudioVisualizerStyle) {
+        visualizerStyle.value = value
+        if (::prefs.isInitialized) {
+            prefs.edit().putString(KEY_VISUALIZER_STYLE, value.wireName).apply()
+        }
+    }
+
     fun setHomeStyle(value: HomeStyle) {
         homeStyle.value = value
         if (::prefs.isInitialized) {
@@ -2534,6 +2546,11 @@ object AppSettings {
     fun setLockScreenVideoForAudio(value: Boolean) {
         lockScreenVideoForAudio.value = value
         prefs.edit().putBoolean(KEY_LOCK_SCREEN_VIDEO_FOR_AUDIO, value).apply()
+    }
+
+    fun setLockScreenVisualizer(value: Boolean) {
+        lockScreenVisualizer.value = value
+        prefs.edit().putBoolean(KEY_LOCK_SCREEN_VISUALIZER, value).apply()
     }
 
     fun setLockScreenTallArtwork(value: Boolean) {
@@ -3367,6 +3384,8 @@ object AppSettings {
     private const val KEY_COVER_CORNER_RADIUS_DP = "cover_corner_radius_dp"
     private const val KEY_PLAYLIST_STYLE = "playlist_style"
     private const val KEY_PLAYER_SLIDER_STYLE = "player_slider_style"
+    private const val KEY_VISUALIZER_STYLE = "visualizer_style"
+    private const val KEY_LOCK_SCREEN_VISUALIZER = "lock_screen_visualizer"
     private const val KEY_HOME_STYLE = "home_style"
     private const val KEY_HOME_SPEED_DIAL = "home_speed_dial"
     private const val KEY_KARAOKE_FEATURE = "karaoke_feature"

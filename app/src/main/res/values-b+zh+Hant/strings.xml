@@ -1713,4 +1713,6 @@
     <string name="karaoke_reason_too_slow_untimed">速度太慢，跟不上播放</string>
     <string name="connect_download_pc">Download OpenChord for PC</string>
     <string name="connect_download_pc_subtitle">The desktop app, free on GitHub</string>
+    <string name="lock_screen_visualizer">Live audio visualizer</string>
+    <string name="lock_screen_visualizer_subtitle">Show a compact real-time spectrum or VU meter in the lock screen player</string>
 </resources>

@@ -275,6 +275,7 @@ fun SettingsScreen(
     val lockScreenLargeClock by AppSettings.lockScreenLargeClock.collectAsStateWithLifecycle()
     val lockScreenAnimatedArtwork by AppSettings.lockScreenAnimatedArtwork.collectAsStateWithLifecycle()
     val lockScreenVideoForAudio by AppSettings.lockScreenVideoForAudio.collectAsStateWithLifecycle()
+    val lockScreenVisualizer by AppSettings.lockScreenVisualizer.collectAsStateWithLifecycle()
     val lockScreenTallArtwork by AppSettings.lockScreenTallArtwork.collectAsStateWithLifecycle()
     val lockScreenQuickActions by AppSettings.lockScreenQuickActions.collectAsStateWithLifecycle()
     val lockScreenKeepAwake by AppSettings.lockScreenKeepAwake.collectAsStateWithLifecycle()
@@ -1344,6 +1345,9 @@ fun SettingsScreen(
             row("Player Slider Style", "slider", "progress bar", "scrubber", "seekbar", "wavy", "equalizer", "neon", "vu", "dot matrix", "segmented", "dual ribbon") {
                 PlayerSliderStyleCustomizationRow()
             }
+            row("Live Audio Visualizer", "visualizer", "spectrum", "waveform", "vinyl", "vu meter", "fft", "bars") {
+                VisualizerStyleCustomizationRow()
+            }
             row("Cover Rounding", "corner", "radius", "rounding", "artwork", "squircle") {
                 CoverRoundingCustomizationRow()
             }
@@ -1943,6 +1947,22 @@ fun SettingsScreen(
                         )
                     },
                     onClick = { if (lockScreenPlayer) AppSettings.setLockScreenVideoForAudio(!lockScreenVideoForAudio) },
+                )
+            }
+            val lockScreenVisualizerTitle = stringResource(R.string.lock_screen_visualizer)
+            row(lockScreenVisualizerTitle, "visualizer", "spectrum", "waveform", "vu", "lock screen") {
+                SettingsRow(
+                    icon = SfIcons.GraphicEq,
+                    title = lockScreenVisualizerTitle,
+                    subtitle = stringResource(R.string.lock_screen_visualizer_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = lockScreenVisualizer,
+                            onCheckedChange = AppSettings::setLockScreenVisualizer,
+                            enabled = lockScreenPlayer,
+                        )
+                    },
+                    onClick = { if (lockScreenPlayer) AppSettings.setLockScreenVisualizer(!lockScreenVisualizer) },
                 )
             }
             val lockScreenTallArtworkTitle = stringResource(R.string.lock_screen_tall_artwork)

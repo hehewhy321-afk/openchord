@@ -94,6 +94,7 @@ import com.music.bitchord.data.listentogether.PartyActivity
 import com.music.bitchord.data.listentogether.PartyMember
 import com.music.bitchord.data.listentogether.ServerConnectionState
 import com.music.bitchord.data.listentogether.ServerUrlError
+import com.music.bitchord.ui.player.LiveJamReactionBar
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -513,6 +514,12 @@ fun ListenTogetherScreen(
                 onSetCapacity = ListenTogether::setMaxMembers,
                 onSetHostOnlyControl = ListenTogether::setHostOnlyControl,
                 onKick = ListenTogether::kick,
+            )
+            LiveJamReactionBar(
+                onReact = ListenTogether::sendReaction,
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(horizontal = GROUP_INSET, vertical = 10.dp),
             )
             // Inside the party branch on purpose. A log of who skipped what is
             // a thing to look back over while a party is running; on the page

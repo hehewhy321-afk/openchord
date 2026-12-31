@@ -1719,4 +1719,6 @@
     <string name="karaoke_reason_too_slow_untimed">ช้าเกินกว่าจะตามการเล่นทัน</string>
     <string name="connect_download_pc">ดาวน์โหลด OpenChord สำหรับ PC</string>
     <string name="connect_download_pc_subtitle">แอปเดสก์ท็อป ฟรีบน GitHub</string>
+    <string name="lock_screen_visualizer">Live audio visualizer</string>
+    <string name="lock_screen_visualizer_subtitle">Show a compact real-time spectrum or VU meter in the lock screen player</string>
 </resources>

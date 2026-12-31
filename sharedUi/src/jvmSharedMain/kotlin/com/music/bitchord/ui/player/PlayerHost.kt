@@ -5,6 +5,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.IntSize
+import com.music.bitchord.data.appearance.AudioVisualizerStyle
 import com.music.bitchord.data.appearance.BedsideClockFace
 import com.music.bitchord.data.appearance.BedsideNightTint
 import com.music.bitchord.data.appearance.BlurQuality
@@ -22,7 +23,9 @@ import com.music.bitchord.data.appearance.PlayerSliderStyle
 import com.music.bitchord.data.appearance.PlaylistStyle
 import com.music.bitchord.data.appearance.SongSwipeAction
 import com.music.bitchord.data.canvas.CanvasArtwork
+import com.music.bitchord.data.listentogether.PartyKaraokeSync
 import com.music.bitchord.data.listentogether.PartyMember
+import com.music.bitchord.data.listentogether.PartyReaction
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.model.Song
@@ -35,8 +38,11 @@ import com.music.bitchord.data.settings.MixTransitionView
 import com.music.bitchord.data.settings.TransitionWindow
 import com.music.bitchord.playback.AutoMixVisualState
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 
 /**
  * Everything the player takes from the application it is drawn in.
@@ -141,6 +147,24 @@ interface PlayerHost {
 
     /** The Listen Together party this device is in, as the player draws it. */
     val party: StateFlow<PartyUi>
+
+    /** Live emoji reaction stream for the active Listen Together party. */
+    val partyReactions: SharedFlow<PartyReaction> get() = EmptyPartyReactions
+
+    /** Sends an emoji reaction to all members in the current party. */
+    fun sendPartyReaction(emoji: String) = Unit
+
+    /** Toggles this member's upvote on an upcoming track in the party queue. */
+    fun togglePartyQueueVote(videoId: String) = Unit
+
+    /** Broadcasts host karaoke state and active lyric line to party listeners. */
+    fun publishPartyKaraokeSync(
+        enabled: Boolean,
+        vocalLevel: Float,
+        lineIndex: Int,
+        positionMs: Long,
+        trackVideoId: String,
+    ) = Unit
 
     suspend fun translateLyrics(
         trackId: String,
@@ -255,6 +279,8 @@ private val NoWatch = MutableStateFlow(WatchOutputUi())
 
 private val NoConnectPeers = MutableStateFlow<List<ConnectPeerUi>>(emptyList())
 
+private val EmptyPartyReactions = MutableSharedFlow<PartyReaction>().asSharedFlow()
+
 /** What the output drawer needs to draw a connected PC row. */
 data class ConnectPeerUi(
     val id: String,
@@ -329,6 +355,7 @@ interface PlayerSettingsSource {
     val homeStyle: StateFlow<HomeStyle> get() = defaultHomeStyle
     val playlistStyle: StateFlow<PlaylistStyle> get() = defaultPlaylistStyle
     val playerSliderStyle: StateFlow<PlayerSliderStyle> get() = defaultPlayerSliderStyle
+    val visualizerStyle: StateFlow<AudioVisualizerStyle> get() = defaultVisualizerStyle
     val blurStrengthDp: StateFlow<Float> get() = defaultBlurStrengthDp
     val blurQuality: StateFlow<BlurQuality> get() = defaultBlurQuality
     val elementBlur: StateFlow<Boolean> get() = defaultTrueState
@@ -416,6 +443,7 @@ interface PlayerSettingsSource {
     fun setLyricsGlow(value: Boolean) = Unit
     fun setLyricsTinted(value: Boolean) = Unit
     fun setPlayerSliderStyle(value: PlayerSliderStyle) = Unit
+    fun setVisualizerStyle(value: AudioVisualizerStyle) = Unit
     fun setKaraokeEnabled(enabled: Boolean) = Unit
     fun setKaraokeLevel(stem: KaraokeStem, level: Float) = Unit
 }
@@ -441,6 +469,7 @@ private val defaultCoverCornerRadiusDp: StateFlow<Float> = MutableStateFlow(Cust
 private val defaultHomeStyle: StateFlow<HomeStyle> = MutableStateFlow(HomeStyle.LISTEN_NOW)
 private val defaultPlaylistStyle: StateFlow<PlaylistStyle> = MutableStateFlow(PlaylistStyle.CLASSIC)
 private val defaultPlayerSliderStyle: StateFlow<PlayerSliderStyle> = MutableStateFlow(PlayerSliderStyle.CLASSIC)
+private val defaultVisualizerStyle: StateFlow<AudioVisualizerStyle> = MutableStateFlow(AudioVisualizerStyle.SPECTRUM_BARS)
 private val defaultBlurStrengthDp: StateFlow<Float> = MutableStateFlow(CustomizationDefaults.BLUR_STRENGTH_DP)
 private val defaultBlurQuality: StateFlow<BlurQuality> = MutableStateFlow(BlurQuality.HIGH)
 private val defaultAnimationSpeed: StateFlow<Float> = MutableStateFlow(CustomizationDefaults.ANIMATION_SPEED)
@@ -507,6 +536,9 @@ data class PartyUi(
     val members: List<PartyMember> = emptyList(),
     val you: PartyMember? = null,
     val code: String? = null,
+    val karaokeSync: PartyKaraokeSync? = null,
+    val queueVotes: Map<String, Int> = emptyMap(),
+    val myVotes: Set<String> = emptySet(),
 )
 
 sealed interface LyricsTranslationResult {

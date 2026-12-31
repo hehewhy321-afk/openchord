@@ -136,6 +136,7 @@ import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.listentogether.PartyMember
 import com.music.bitchord.data.settings.TrackAnalysisState
 import com.music.bitchord.data.settings.AudioQuality
+import com.music.bitchord.data.appearance.AudioVisualizerStyle
 import com.music.bitchord.data.appearance.PlayerSliderStyle
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.AutoMixVisualPhase
@@ -245,8 +246,37 @@ internal fun PlayerScrubber(
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     // One clock for the bar and the "Mixing" label, so they breathe on the same beat.
     val mixPulse = rememberMixPulse({ mixBlend.value }, enabled = !reduceAnimation)
+    val visualizerStyle by PlayerSettings.visualizerStyle.collectAsStateWithLifecycle()
+    val party by PlayerPlatform.host.party.collectAsStateWithLifecycle()
+    val stripVisualizerStyle = when (visualizerStyle) {
+        AudioVisualizerStyle.OFF,
+        AudioVisualizerStyle.CIRCULAR_VINYL,
+        -> AudioVisualizerStyle.OFF
+        else -> visualizerStyle
+    }
     Column(Modifier.fillMaxWidth()) {
         val ink = sliderInk()
+        if (party.inParty) {
+            LiveJamReactionBar(
+                onReact = PlayerPlatform.host::sendPartyReaction,
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(bottom = 8.dp),
+            )
+        }
+        if (stripVisualizerStyle != AudioVisualizerStyle.OFF) {
+            LiveAudioVisualizer(
+                style = stripVisualizerStyle,
+                isPlaying = isPlaying,
+                accentColor = ink?.active ?: Color.White.copy(alpha = 0.90f),
+                secondaryColor = ink?.marker ?: Color.White.copy(alpha = 0.45f),
+                compact = true,
+                onTap = { PlayerSettings.setVisualizerStyle(visualizerStyle.nextStyle()) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+            )
+        }
         ThinSlider(
             value = shown,
             onValueChange = onScrub,

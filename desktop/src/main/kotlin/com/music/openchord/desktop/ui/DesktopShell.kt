@@ -160,7 +160,9 @@ import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.SearchField
 import com.music.bitchord.ui.components.VideoThumbnails
 import com.music.bitchord.ui.components.coverCornerShape
+import com.music.bitchord.ui.connect.ConnectHandoffBanner
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.ui.vibe.VibePromptSheetContent
 import com.music.bitchord.ui.icons.OpenChordLikeFilled
 import com.music.bitchord.ui.icons.OpenChordLikeIcon
 import com.music.bitchord.ui.icons.OpenChordLikeOutlined
@@ -313,6 +315,13 @@ fun DesktopShell(
     val partyClockSynced by viewModel.partyClockSynced.collectAsStateWithLifecycle()
     val partyRoundTripMs by viewModel.partyRoundTripMs.collectAsStateWithLifecycle()
     val listenTogetherDialogOpen by viewModel.listenTogetherDialogOpen.collectAsStateWithLifecycle()
+    val vibePromptOpen by viewModel.vibePromptOpen.collectAsStateWithLifecycle()
+    val vibePromptInput by viewModel.vibePromptInput.collectAsStateWithLifecycle()
+    val vibePromptLoading by viewModel.vibePromptLoading.collectAsStateWithLifecycle()
+    val vibePromptProgress by viewModel.vibePromptProgress.collectAsStateWithLifecycle()
+    val vibePromptError by viewModel.vibePromptError.collectAsStateWithLifecycle()
+    val vibePromptResult by viewModel.vibePromptResult.collectAsStateWithLifecycle()
+    val connectHandoff by viewModel.connectHandoff.collectAsStateWithLifecycle()
 
     val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
     val checkingForUpdates by viewModel.checkingForUpdates.collectAsStateWithLifecycle()
@@ -762,6 +771,8 @@ fun DesktopShell(
                                                         onMoodClick = viewModel::playMood.takeUnless { hideHomeMoods },
                                                         onMoodsShowAll = { viewModel.selectTab(DesktopTab.EXPLORE) },
                                                         artworkMotion = true,
+                                                        onOpenVibePrompt = { viewModel.openVibePrompt() },
+                                                        onQuickVibePrompt = { viewModel.openVibePrompt(it) },
                                                         modifier = Modifier.weight(1f).fillMaxWidth(),
                                                     )
                                                 }
@@ -1161,6 +1172,22 @@ fun DesktopShell(
                             }
                         }
 
+                        AnimatedVisibility(
+                            visible = connectHandoff != null && !minimalPlayerMode,
+                            enter = fadeIn() + slideInVertically { it / 2 },
+                            exit = fadeOut() + slideOutVertically { it / 2 },
+                        ) {
+                            connectHandoff?.let { candidate ->
+                                ConnectHandoffBanner(
+                                    candidate = candidate,
+                                    localDeviceLabel = "PC",
+                                    onContinue = viewModel::acceptConnectHandoff,
+                                    onDismiss = viewModel::dismissConnectHandoff,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+
                         if (!minimalPlayerMode) {
                             val isLiked = currentSong?.videoId?.let { likedOverrides[it] == LikeStatus.LIKE } == true
                             val isDownloaded = currentSong?.videoId in downloadedIds
@@ -1506,6 +1533,32 @@ fun DesktopShell(
                         onShowMessage = viewModel::showMessage,
                         onTextInputFocusChanged = onTextInputFocusChanged,
                         onDismiss = { playlistImportMode = null },
+                    )
+                }
+
+                if (vibePromptOpen) {
+                    AlertDialog(
+                        onDismissRequest = viewModel::closeVibePrompt,
+                        confirmButton = {},
+                        text = {
+                            VibePromptSheetContent(
+                                prompt = vibePromptInput,
+                                onPromptChange = viewModel::setVibePromptInput,
+                                loading = vibePromptLoading,
+                                progressText = vibePromptProgress,
+                                error = vibePromptError,
+                                result = vibePromptResult,
+                                onGenerate = viewModel::generateVibeMix,
+                                onPlayAll = viewModel::playVibeMix,
+                                onQueueAll = viewModel::queueVibeMix,
+                                onSavePlaylist = viewModel::saveVibeMixAsPlaylist,
+                                onTrackClick = { songs, idx ->
+                                    viewModel.playQueue(songs, idx, startPositionMs = 0L, autoPlay = true)
+                                    viewModel.closeVibePrompt()
+                                },
+                                onClose = viewModel::closeVibePrompt,
+                            )
+                        },
                     )
                 }
 

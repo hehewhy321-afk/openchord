@@ -332,6 +332,46 @@ enum class BedsideNightTint(
     }
 }
 
+/** Real-time FFT-driven audio visualizer styles for player, Lock Screen, and Desktop. */
+enum class AudioVisualizerStyle(
+    val wireName: String,
+    val displayName: String,
+    val subtitle: String,
+) {
+    OFF(
+        wireName = "off",
+        displayName = "Off",
+        subtitle = "Disable live audio visualizer",
+    ),
+    SPECTRUM_BARS(
+        wireName = "spectrum_bars",
+        displayName = "Spectrum Bars",
+        subtitle = "28-band live FFT bars with peak-hold caps",
+    ),
+    LIQUID_WAVEFORM(
+        wireName = "liquid_waveform",
+        displayName = "Liquid Waveform",
+        subtitle = "Smooth FFT-reactive fluid Bezier wave",
+    ),
+    CIRCULAR_VINYL(
+        wireName = "circular_vinyl",
+        displayName = "Circular Vinyl Pulse",
+        subtitle = "Radial frequency ring pulsing around album art",
+    ),
+    RETRO_LED_VU(
+        wireName = "retro_led_vu",
+        displayName = "Retro LED VU Meter",
+        subtitle = "Classic Winamp & cassette green-amber-red LED meters",
+    );
+
+    companion object {
+        fun fromWireName(raw: String?): AudioVisualizerStyle =
+            entries.firstOrNull {
+                it.wireName.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true)
+            } ?: SPECTRUM_BARS
+    }
+}
+
 object CustomizationDefaults {
     const val COVER_CORNER_RADIUS_DP = 12f
     const val MIN_COVER_CORNER_RADIUS_DP = 0f

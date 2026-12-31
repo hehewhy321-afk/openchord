@@ -1786,4 +1786,6 @@
     <string name="karaoke_reason_too_slow_untimed">Слишком медленно, чтобы успевать за воспроизведением</string>
     <string name="connect_download_pc">Скачать OpenChord для ПК</string>
     <string name="connect_download_pc_subtitle">Приложение для компьютера, бесплатно на GitHub</string>
+    <string name="lock_screen_visualizer">Live audio visualizer</string>
+    <string name="lock_screen_visualizer_subtitle">Show a compact real-time spectrum or VU meter in the lock screen player</string>
 </resources>

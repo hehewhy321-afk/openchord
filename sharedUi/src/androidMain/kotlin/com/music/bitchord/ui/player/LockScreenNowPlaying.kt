@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.data.appearance.AudioVisualizerStyle
 import com.music.bitchord.data.appearance.LyricsWordAnimation
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.model.Song
@@ -99,8 +100,16 @@ fun LockScreenNowPlaying(
     onToggleLyrics: () -> Unit,
     /** The sideways skip, whose slide the credits follow; see [lockScreenTrackSwipe]. */
     swipe: LockScreenTrackSwipe,
+    /** Whether the compact live FFT audio visualizer strip renders inside the card. */
+    showVisualizer: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val visualizerStyle by PlayerSettings.visualizerStyle.collectAsStateWithLifecycle()
+    val effectiveVizStyle = when {
+        !showVisualizer || visualizerStyle == AudioVisualizerStyle.OFF -> AudioVisualizerStyle.OFF
+        visualizerStyle == AudioVisualizerStyle.CIRCULAR_VINYL -> AudioVisualizerStyle.SPECTRUM_BARS
+        else -> visualizerStyle
+    }
     CompositionLocalProvider(LocalPlayerChrome provides true) {
         Column(modifier.fillMaxWidth()) {
             Row(
@@ -136,6 +145,17 @@ fun LockScreenNowPlaying(
                         vibrant = true,
                     )
                 }
+            }
+            if (effectiveVizStyle != AudioVisualizerStyle.OFF) {
+                Spacer(Modifier.height(4.dp))
+                LiveAudioVisualizer(
+                    style = effectiveVizStyle,
+                    isPlaying = isPlaying,
+                    accentColor = Color.White.copy(alpha = 0.85f),
+                    secondaryColor = Color.White.copy(alpha = 0.45f),
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                )
             }
             Spacer(Modifier.height(6.dp))
             LockScrubber(positionMs = positionMs, durationMs = durationMs, onSeek = onSeek)

@@ -67,7 +67,9 @@ import com.music.bitchord.data.appearance.CustomizationDefaults
 import com.music.bitchord.data.appearance.HomeStyle
 import com.music.bitchord.data.appearance.LyricsMotionStyle
 import com.music.bitchord.data.appearance.PlayerAppearanceLayout
+import com.music.bitchord.data.appearance.AudioVisualizerStyle
 import com.music.bitchord.data.appearance.PlayerSliderStyle
+import com.music.bitchord.ui.player.VisualizerStyleSelectorRow
 import com.music.bitchord.data.appearance.PlaylistStyle
 import com.music.bitchord.data.appearance.SongSwipeAction
 import com.music.bitchord.data.settings.AppSettings
@@ -201,6 +203,29 @@ internal fun PlayerSliderStyleCustomizationRow() {
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun VisualizerStyleCustomizationRow() {
+    val selected by AppSettings.visualizerStyle.collectAsStateWithLifecycle()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 10.dp),
+    ) {
+        CustomizationHeaderRow(
+            icon = Icons.Rounded.Tune,
+            title = "Live Audio Visualizer",
+            subtitle = selected.subtitle,
+            value = selected.displayName,
+        )
+        Spacer(Modifier.height(10.dp))
+        VisualizerStyleSelectorRow(
+            selected = selected,
+            onSelect = AppSettings::setVisualizerStyle,
+            modifier = Modifier.padding(horizontal = ROW_INSET),
+        )
     }
 }
 

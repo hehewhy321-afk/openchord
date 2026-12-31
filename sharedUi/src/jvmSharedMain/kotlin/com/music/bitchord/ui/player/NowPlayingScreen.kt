@@ -175,6 +175,7 @@ import com.music.bitchord.ui.icons.OpenChordLikeFilled
 import com.music.bitchord.ui.icons.OpenChordLikeOutlined
 import com.music.bitchord.ui.icons.rememberLikePopScale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.data.appearance.AudioVisualizerStyle
 import com.music.bitchord.data.appearance.DeckColorContrast
 import com.music.bitchord.data.appearance.DeckColorMode
 import com.music.bitchord.data.appearance.PlayerAppearanceState
@@ -1055,6 +1056,8 @@ fun NowPlayingScreen(
     // Appearance engine: decides once whether Now Playing shows BitChord Classic
     // (the default) or one of OpenDeck's 9 hardware layouts.
     val deckLayoutSetting by PlayerSettings.deckLayout.collectAsStateWithLifecycle()
+    val visualizerStyle by PlayerSettings.visualizerStyle.collectAsStateWithLifecycle()
+    val liveParty by PlayerPlatform.host.party.collectAsStateWithLifecycle()
     val deckThemeIdSetting by PlayerSettings.deckThemeId.collectAsStateWithLifecycle()
     val deckColorModeSetting by PlayerSettings.deckColorMode.collectAsStateWithLifecycle()
     val deckCustomAccentSetting by PlayerSettings.deckCustomAccent.collectAsStateWithLifecycle()
@@ -4520,6 +4523,25 @@ fun NowPlayingScreen(
                                         },
                                     // Under the stats, or in their place with them off.
                                     bestPart = { BestPartPill(song, position, playerHaze, onSeek, overlayOpen = { overlayOpen.value }) },
+                                )
+                            }
+                            if (visualizerStyle == AudioVisualizerStyle.CIRCULAR_VINYL && !videoMode) {
+                                WhileShown({ !collapsePastHalf && !docking() }) {
+                                    LiveAudioVisualizer(
+                                        style = AudioVisualizerStyle.CIRCULAR_VINYL,
+                                        isPlaying = isPlaying,
+                                        accentColor = Color.White.copy(alpha = 0.88f),
+                                        secondaryColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.72f),
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer { alpha = (1f - p() * 2f).coerceIn(0f, 1f) },
+                                    )
+                                }
+                            }
+                            if (liveParty.inParty) {
+                                LiveJamFloatingReactionsOverlay(
+                                    reactions = PlayerPlatform.host.partyReactions,
+                                    modifier = Modifier.fillMaxSize(),
                                 )
                             }
                         }

@@ -2,10 +2,12 @@ package com.music.openchord.desktop.platform
 
 import com.music.bitchord.data.listentogether.ApiError
 import com.music.bitchord.data.listentogether.JoinRequest
+import com.music.bitchord.data.listentogether.PartyKaraokeSync
 import com.music.bitchord.data.listentogether.PartyMember
 import com.music.bitchord.data.listentogether.PartyMembership
 import com.music.bitchord.data.listentogether.PartyPlayback
 import com.music.bitchord.data.listentogether.PartyQueue
+import com.music.bitchord.data.listentogether.PartyReaction
 import com.music.bitchord.data.listentogether.PartySnapshot
 import com.music.bitchord.data.listentogether.PartyTrack
 import com.music.bitchord.data.listentogether.ServerClock
@@ -38,10 +40,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -247,6 +253,16 @@ class DesktopListenTogetherClient(
     private val _queue = MutableStateFlow(PartyQueue())
     val queue: StateFlow<PartyQueue> = _queue.asStateFlow()
 
+    private val _reactions = MutableSharedFlow<PartyReaction>(
+        replay = 0,
+        extraBufferCapacity = 32,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val reactions: SharedFlow<PartyReaction> = _reactions.asSharedFlow()
+
+    private val _karaokeSync = MutableStateFlow<PartyKaraokeSync?>(null)
+    val karaokeSync: StateFlow<PartyKaraokeSync?> = _karaokeSync.asStateFlow()
+
     private val _clockSynced = MutableStateFlow(false)
     val clockSynced: StateFlow<Boolean> = _clockSynced.asStateFlow()
 
@@ -394,6 +410,41 @@ class DesktopListenTogetherClient(
         ownedScope?.cancel()
     }
 
+    suspend fun toggleQueueVote(videoId: String): Result<Unit> = sendControl("queueVote") {
+        put("videoId", videoId)
+    }
+
+    suspend fun sendReaction(emoji: String): Result<Unit> = runCatching {
+        val clean = emoji.trim()
+        if (clean.isEmpty()) return@runCatching
+        val session = activeSession ?: throw IllegalStateException("Not connected to a Listen Together room")
+        val frame = buildJsonObject {
+            put("type", "reaction")
+            put("emoji", clean)
+            put("id", UUID.randomUUID().toString())
+        }
+        session.send(frame.toString())
+    }
+
+    suspend fun publishKaraokeSync(
+        enabled: Boolean,
+        vocalLevel: Float,
+        lineIndex: Int,
+        positionMs: Long,
+        trackVideoId: String,
+    ): Result<Unit> = runCatching {
+        val session = activeSession ?: return@runCatching
+        val frame = buildJsonObject {
+            put("type", "karaokeSync")
+            put("enabled", enabled)
+            put("vocalLevel", vocalLevel.coerceIn(0f, 1f))
+            put("lineIndex", lineIndex)
+            put("positionMs", positionMs.coerceAtLeast(0L))
+            put("trackVideoId", trackVideoId)
+        }
+        session.send(frame.toString())
+    }
+
     private suspend fun sendControl(
         action: String,
         body: JsonObjectBuilder.() -> Unit,
@@ -418,6 +469,7 @@ class DesktopListenTogetherClient(
         _lastError.value = null
         _playback.value = membership.party.playback
         _queue.value = membership.party.queue
+        _karaokeSync.value = membership.party.playback.karaoke
         _roomCode.value = membership.code
         _connectionState.value = ListenTogetherConnectionState.CONNECTING
         _party.value = buildPartyUi(
@@ -448,6 +500,7 @@ class DesktopListenTogetherClient(
         _party.value = PartyUi()
         _playback.value = PartyPlayback()
         _queue.value = PartyQueue()
+        _karaokeSync.value = null
         _connectionState.value = ListenTogetherConnectionState.OFFLINE
         _clockSynced.value = false
         _roundTripMs.value = 0L
@@ -546,6 +599,7 @@ class DesktopListenTogetherClient(
                 _roomCode.value = party.code
                 _playback.value = party.playback
                 _queue.value = party.queue
+                _karaokeSync.value = party.playback.karaoke
                 _connectionState.value = ListenTogetherConnectionState.LIVE
                 _lastError.value = null
                 _party.update { current ->
@@ -572,6 +626,10 @@ class DesktopListenTogetherClient(
                 } ?: return
                 if (pb.seq < _playback.value.seq) return
                 _playback.value = pb
+                _karaokeSync.value = pb.karaoke
+                _party.update { current ->
+                    buildPartyUi(current.code, current.you, current.members, hostOnlyControl)
+                }
                 if (pb.queueSeq != _queue.value.seq) {
                     scope.launch {
                         runCatching { session.send(buildJsonObject { put("type", "syncQueue") }.toString()) }
@@ -585,6 +643,31 @@ class DesktopListenTogetherClient(
                 } ?: return
                 if (q.seq < _queue.value.seq) return
                 _queue.value = q
+                _party.update { current ->
+                    buildPartyUi(current.code, current.you, current.members, hostOnlyControl)
+                }
+            }
+
+            "reaction" -> {
+                val emoji = frame["emoji"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return
+                val event = PartyReaction(
+                    id = frame["id"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "${received}-${Random.nextInt()}" },
+                    emoji = emoji,
+                    by = frame["by"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    memberId = frame["memberId"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    atMs = frame["atMs"]?.jsonPrimitive?.longOrNull ?: received,
+                )
+                _reactions.tryEmit(event)
+            }
+
+            "karaokeSync" -> {
+                val ks = frame["karaoke"]?.let {
+                    runCatching { json.decodeFromJsonElement(PartyKaraokeSync.serializer(), it) }.getOrNull()
+                } ?: return
+                _karaokeSync.value = ks
+                _party.update { current ->
+                    buildPartyUi(current.code, current.you, current.members, hostOnlyControl)
+                }
             }
 
             "members" -> {
@@ -630,12 +713,23 @@ class DesktopListenTogetherClient(
         hostOnly: Boolean,
     ): PartyUi {
         val inParty = !code.isNullOrBlank()
+        val myId = you?.memberId
+        val queueItems = _queue.value.items
+        val votesMap = queueItems.associate { it.videoId to it.votes }.filterValues { it > 0 }
+        val myVotes = if (myId != null) {
+            queueItems.filter { myId in it.votedBy }.map { it.videoId }.toSet()
+        } else {
+            emptySet()
+        }
         return PartyUi(
             inParty = inParty,
             controlsLocked = inParty && hostOnly && you?.isHost != true,
             members = members,
             you = you,
             code = code,
+            karaokeSync = _karaokeSync.value,
+            queueVotes = votesMap,
+            myVotes = myVotes,
         )
     }
 
