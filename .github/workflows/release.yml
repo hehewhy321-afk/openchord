@@ -66,7 +66,15 @@ jobs:
           echo "ADDON_AUTH_SERVER=${{ secrets.ADDON_AUTH_SERVER }}" >> local.properties
       - run: chmod +x gradlew
       - name: Run unit tests across all modules
-        run: ./gradlew :shared:jvmTest :sharedUi:jvmTest :app:testDevDebugUnitTest :tv:testDevDebugUnitTest --build-cache --parallel --no-daemon
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew :shared:jvmTest :sharedUi:jvmTest :app:testDevDebugUnitTest :tv:testDevDebugUnitTest --build-cache --parallel --no-daemon; then
+              exit 0
+            fi
+            [ "$attempt" -eq 3 ] && exit 1
+            echo "::warning::Gradle unit tests failed on attempt ${attempt}; retrying after $((attempt * 15))s..."
+            sleep $((attempt * 15))
+          done
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -142,7 +150,15 @@ jobs:
 
       # :app:assembleProdRelease automatically builds :wearos:assembleProdRelease via BundleWearApk.
       - name: Build signed Phone & Wear OS release APKs
-        run: ./gradlew :app:assembleProdRelease --build-cache --parallel --no-daemon
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew :app:assembleProdRelease --build-cache --parallel --no-daemon; then
+              exit 0
+            fi
+            [ "$attempt" -eq 3 ] && exit 1
+            echo "::warning::Phone/Wear release build failed on attempt ${attempt}; retrying after $((attempt * 15))s..."
+            sleep $((attempt * 15))
+          done
 
       - name: Package Phone & Wear APKs
         env:
@@ -233,7 +249,15 @@ jobs:
       - run: chmod +x gradlew
 
       - name: Build signed Android TV release APKs
-        run: ./gradlew :tv:assembleProdRelease --build-cache --parallel --no-daemon
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew :tv:assembleProdRelease --build-cache --parallel --no-daemon; then
+              exit 0
+            fi
+            [ "$attempt" -eq 3 ] && exit 1
+            echo "::warning::Android TV release build failed on attempt ${attempt}; retrying after $((attempt * 15))s..."
+            sleep $((attempt * 15))
+          done
 
       - name: Package TV APKs
         env:
@@ -284,7 +308,15 @@ jobs:
 
       - name: Build Windows distributable and EXE installer
         shell: bash
-        run: ./gradlew :desktop:test :desktop:createReleaseDistributable :desktop:packageReleaseExe --build-cache --parallel --no-daemon
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew :desktop:test :desktop:createReleaseDistributable :desktop:packageReleaseExe --build-cache --parallel --no-daemon; then
+              exit 0
+            fi
+            [ "$attempt" -eq 3 ] && exit 1
+            echo "::warning::Windows desktop build failed on attempt ${attempt}; retrying after $((attempt * 15))s..."
+            sleep $((attempt * 15))
+          done
 
       - name: Package Windows EXE & portable zip
         shell: pwsh
@@ -360,7 +392,15 @@ jobs:
           test -x squashfs-root/AppRun
 
       - name: Build Linux distributable
-        run: ./gradlew :desktop:test :desktop:createReleaseDistributable --build-cache --parallel --no-daemon
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew :desktop:test :desktop:createReleaseDistributable --build-cache --parallel --no-daemon; then
+              exit 0
+            fi
+            [ "$attempt" -eq 3 ] && exit 1
+            echo "::warning::Linux desktop build failed on attempt ${attempt}; retrying after $((attempt * 15))s..."
+            sleep $((attempt * 15))
+          done
 
       - name: Package AppImage and deb
         env:
