@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -191,23 +192,27 @@ fun NewScreen(
                     ) {
                         NewFilter.entries.forEach { filter ->
                             val selected = filter == activeFilter
-                            Surface(
-                                onClick = { activeFilter = filter },
-                                shape = CircleShape,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                                },
-                                modifier = Modifier.border(
-                                    width = 0.8.dp,
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
-                                    } else {
-                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-                                    },
-                                    shape = CircleShape,
-                                ),
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                        },
+                                    )
+                                    .border(
+                                        width = 0.8.dp,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
+                                        } else {
+                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                        },
+                                        shape = CircleShape,
+                                    )
+                                    .clickable { activeFilter = filter },
+                                contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = filter.label,
@@ -564,10 +569,9 @@ private fun DropRouletteCard(
                     enabled = !spinning,
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-                    modifier = Modifier.border(
+                    border = BorderStroke(
                         width = 0.9.dp,
                         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-                        shape = CircleShape,
                     ),
                 ) {
                     Row(
@@ -641,10 +645,10 @@ private fun ReleaseBentoGrid(
             Surface(
                 shape = CircleShape,
                 color = Color.Black.copy(alpha = 0.56f),
+                border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.35f)),
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(10.dp)
-                    .border(0.6.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+                    .padding(10.dp),
             ) {
                 Text(
                     text = "FEATURED DROP",
@@ -849,10 +853,10 @@ private fun NewSpotlightCard(
             Surface(
                 shape = CircleShape,
                 color = Color.Black.copy(alpha = 0.52f),
+                border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.34f)),
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(12.dp)
-                    .border(0.6.dp, Color.White.copy(alpha = 0.34f), CircleShape),
+                    .padding(12.dp),
             ) {
                 Text(
                     text = badge,
