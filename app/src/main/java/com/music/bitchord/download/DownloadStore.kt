@@ -304,17 +304,12 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun mediaStoreEntry(context: Context, name: String, subfolder: String? = null): Uri? = runCatching {
         val safe = sanitizeSubfolder(subfolder)
-        val selection = if (safe != null) {
-            "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND " +
-                "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
-        } else {
-            "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND " +
-                "(${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? OR ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?)"
-        }
+        val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND " +
+            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
         val args = if (safe != null) {
             arrayOf(name, "%$FOLDER/$safe%")
         } else {
-            arrayOf(name, "%$FOLDER%", "%$LEGACY_FOLDER%")
+            arrayOf(name, "%$FOLDER%")
         }
         context.contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,

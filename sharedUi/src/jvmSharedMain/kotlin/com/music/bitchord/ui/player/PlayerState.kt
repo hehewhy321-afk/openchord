@@ -50,29 +50,29 @@ fun rememberCanvasArtwork(song: Song): CanvasArtwork? {
     // The switch turns the feature off outright; this is the narrower "not
     // over cellular" case — see [PlayerSettings.canvasOverCellular] for why a
     // clip's own loop makes that worth guarding separately from a still image.
-    val canvasAllowedNow = canvasEnabled && (meteredConnection != true || canvasOverCellular)
-    // Keyed on the song's identity rather than its videoId: a version switch
-    // swaps the videoId for another cut of the *same* song, and a canvas is
-    // searched for by title and artist — resetting here threw the clip out
-    // mid-loop, blanked the player down to the still sleeve and restarted it,
-    // which is the flicker. A different song keys differently and starts
-    // clean; the same-titled-impostor case is guarded where the clip is
-    // adopted, by [CanvasArtwork.matches].
-    var canvas by remember(song.title, song.artist) { mutableStateOf<CanvasArtwork?>(null) }
+    val localClip = remember(song.videoId, song.title, song.artist) {
+        PlayerPlatform.host.cachedCanvas(song)?.takeIf {
+            it.url.startsWith("file:", ignoreCase = true) ||
+                it.url.startsWith("content:", ignoreCase = true)
+        }
+    }
+    val canvasAllowedNow = canvasEnabled && (localClip != null || meteredConnection != true || canvasOverCellular)
+    var canvas by remember(song.title, song.artist) { mutableStateOf<CanvasArtwork?>(localClip) }
     LaunchedEffect(song.videoId, song.albumName, canvasAllowedNow, prioritizeSpotifyCanvas, disableSpotifyCanvas) {
         if (!canvasAllowedNow) {
             canvas = null
             return@LaunchedEffect
         }
-        // Anything already settled for this track paints immediately: a
-        // reopened player, or a track coming round again in the queue.
-        //
-        // Across a version switch the clip found for the last cut is carried
-        // over rather than dropped — same title and artist, so the same
-        // search, so the same clip — and only while it still *answers* to
-        // what is playing: [CanvasArtwork.matches] is what stops a preserved
-        // clip from being a different song's that happens to share a title.
-        canvas = PlayerPlatform.host.cachedCanvas(song)
+        val cachedNow = PlayerPlatform.host.cachedCanvas(song)
+        val cachedLocal = cachedNow?.takeIf {
+            it.url.startsWith("file:", ignoreCase = true) ||
+                it.url.startsWith("content:", ignoreCase = true)
+        }
+        if (cachedLocal != null) {
+            canvas = cachedLocal
+            return@LaunchedEffect
+        }
+        canvas = cachedNow
             ?: canvas?.takeIf {
                 (!disableSpotifyCanvas || it.source != CanvasSource.SPOTIFY) &&
                     it.matches(song.title, song.artist, song.albumName)

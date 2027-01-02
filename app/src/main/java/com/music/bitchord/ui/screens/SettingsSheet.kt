@@ -444,6 +444,7 @@ fun SettingsScreen(
     var showPerformanceWarning by remember { mutableStateOf(false) }
     var showPerformanceConfirmation by remember { mutableStateOf(false) }
     var showDeckAppearanceSheet by remember { mutableStateOf(false) }
+    var showFaqSheet by remember { mutableStateOf(false) }
     val backupScope = rememberCoroutineScope()
 
     val batterySettingsLauncher = rememberLauncherForActivityResult(
@@ -701,6 +702,15 @@ fun SettingsScreen(
             // inside Playback, and Wear OS sits in the top Account & Devices card.)
             if (!searching) {
                 SettingsCategoryList(onOpen = onOpenSection)
+                Spacer(Modifier.height(10.dp))
+                SettingsGroup {
+                    SettingsRow(
+                        icon = SfIcons.Info,
+                        title = "FAQ & Feature Guide",
+                        subtitle = "Setup steps & use cases for Audio Lab, Sources, AutoMix, Studios & more",
+                        onClick = { showFaqSheet = true },
+                    )
+                }
             }
         }
 
@@ -748,38 +758,6 @@ fun SettingsScreen(
                         checked = exportByPlaylistFolder,
                         onCheckedChange = AppSettings::setExportByPlaylistFolder,
                         subtitle = "Saves into Music/OpenChord/<Playlist Name>/",
-                    )
-                }
-            }
-            val offlineCanvasCtx = LocalContext.current
-            var offlineCanvasBytes by remember(offlineCanvasDownload) {
-                mutableLongStateOf(com.music.bitchord.data.canvas.OfflineCanvasStore.totalSizeBytes(offlineCanvasCtx))
-            }
-            row("Download Canvas animations", "offline canvas", "video cover", "loop", "storage") {
-                SettingsSubRow(
-                    title = "Download Canvas animations",
-                    checked = offlineCanvasDownload,
-                    onCheckedChange = AppSettings::setOfflineCanvasDownload,
-                    subtitle = if (offlineCanvasBytes > 0L) {
-                        "Keep looping Canvas clips offline (${"%.1f".format(offlineCanvasBytes / (1024f * 1024f))} MB saved)"
-                    } else {
-                        "Save Canvas clips locally so they play without internet"
-                    },
-                )
-            }
-            if (offlineCanvasBytes > 0L) {
-                val canvasClearScope = rememberCoroutineScope()
-                row("Clear offline canvases", "delete canvas", "free space") {
-                    SettingsRow(
-                        icon = SfIcons.DeleteSweep,
-                        title = "Clear offline canvases",
-                        value = "${"%.1f".format(offlineCanvasBytes / (1024f * 1024f))} MB",
-                        onClick = {
-                            canvasClearScope.launch {
-                                com.music.bitchord.data.canvas.OfflineCanvasStore.clearAll(offlineCanvasCtx)
-                                offlineCanvasBytes = 0L
-                            }
-                        },
                     )
                 }
             }
@@ -2249,6 +2227,38 @@ fun SettingsScreen(
                     },
                 )
             }
+            val offlineCanvasCtx = LocalContext.current
+            var offlineCanvasBytes by remember(offlineCanvasDownload) {
+                mutableLongStateOf(com.music.bitchord.data.canvas.OfflineCanvasStore.totalSizeBytes(offlineCanvasCtx))
+            }
+            row("Download Canvas animations", "offline canvas", "video cover", "loop", "storage") {
+                SettingsSubRow(
+                    title = "Download Canvas animations",
+                    checked = offlineCanvasDownload,
+                    onCheckedChange = AppSettings::setOfflineCanvasDownload,
+                    subtitle = if (offlineCanvasBytes > 0L) {
+                        "Keep looping Canvas clips offline (${"%.1f".format(offlineCanvasBytes / (1024f * 1024f))} MB saved)"
+                    } else {
+                        "Save Canvas clips locally so they play without internet"
+                    },
+                )
+            }
+            if (offlineCanvasBytes > 0L) {
+                val canvasClearScope = rememberCoroutineScope()
+                row("Clear offline canvases", "delete canvas", "free space") {
+                    SettingsRow(
+                        icon = SfIcons.DeleteSweep,
+                        title = "Clear offline canvases",
+                        value = "${"%.1f".format(offlineCanvasBytes / (1024f * 1024f))} MB",
+                        onClick = {
+                            canvasClearScope.launch {
+                                com.music.bitchord.data.canvas.OfflineCanvasStore.clearAll(offlineCanvasCtx)
+                                offlineCanvasBytes = 0L
+                            }
+                        },
+                    )
+                }
+            }
         }
 
         // Only in a build that carries the watch app — see app/build.gradle.kts.
@@ -2738,6 +2748,17 @@ fun SettingsScreen(
             onSelect = AppSettings::setLyricMotionStyle,
             onDismiss = { showLyricMotionPicker = false },
         )
+    }
+
+    if (showFaqSheet) {
+        val faqSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showFaqSheet = false },
+            sheetState = faqSheetState,
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            OpenChordFaqSheetBody(onDismiss = { showFaqSheet = false })
+        }
     }
 
     if (showDeckAppearanceSheet) {
@@ -3876,6 +3897,95 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
     AUTOMIX_PERFORMANCE(R.string.automix_performance),
     BIT_PERFECT(R.string.bit_perfect_output),
     FONT(R.string.font),
+}
+
+@Composable
+private fun OpenChordFaqSheetBody(onDismiss: () -> Unit) {
+    val entries = remember {
+        listOf(
+            "Downloads & Folders" to ("Where are downloaded songs saved?" to
+                "Exported downloads save to Music/OpenChord/. Enable Settings → Downloads & Storage → Organize exports by playlist folder to sort playlist tracks into Music/OpenChord/<Playlist Name>/."),
+            "Offline Canvas" to ("How do Canvas animations work offline?" to
+                "Turn on Settings → Downloads & Storage → Storage → Download Canvas animations. Looping Canvas clips are saved persistently and replay even with no internet or mobile data. Tap Clear offline canvases anytime to free space."),
+            "Lossless Sources" to ("How do I enable Wioland & Wiochord Lossless?" to
+                "Open Settings → Sources → Module Catalog and add Wioland & Wiochord Lossless (or Monochrome, Apple Music, JioSaavn). Drag to rank priority and run Health Check."),
+            "Manual AutoMix" to ("How do I use Manual Spotify-style AutoMix Studio?" to
+                "Tap the Mix pill on any playlist page or inside Now Playing → Queue → Mix. Adjust bars, Volume/EQ/Effects curves, and 6 DJ presets (Auto, Fade, Rise, Blend, Drop, Overlap)."),
+            "Custom Artwork" to ("How do I set custom photo, GIF, or video artwork?" to
+                "Open any song, local file, album, single, or playlist ⋮ menu → Custom artwork / Canvas. Pick any photo, GIF, or looping MP4 video. Choose Reset custom artwork to revert."),
+            "App Icons & 3D Tilt" to ("Where are the 5 App Icons, 3D Tilt & Download button?" to
+                "All three live in Settings → Appearance: pick from 5 glass cassette icons (Iridescent default), toggle 3D Artwork Tilt (tilts the album sleeve with glass sheen), and toggle Download button in player."),
+            "Lyrics & Studios" to ("How do I open 18 Lyric Motions, Poster & Lyric Video Studios?" to
+                "Tap the 3rd floating button in Lyrics (beside Translate & Romanize) for 18 motion styles. Launch Poster Studio or Lyric Video Studio from Player ⋮, or Share Lyrics → Make a lyric video."),
+            "New Tab & Search" to ("Where did Explore go?" to
+                "Explore became the Apple Music-style New tab (spotlight carousel, 16:9 videos, Best New Songs). Mood & genre Browse Categories moved into Search right below your recent search history."),
+            "Connect & Lock Screen" to ("How do I pair Phone ↔ PC or use Lock Screen Player?" to
+                "Enable Settings → Connect to PC on Android and pair from Desktop → Devices using the 6-digit code. For full-screen Lock Screen artwork/video/lyrics, enable Settings → Lock Screen and grant Display over other apps."),
+            "Vibe Mix & Audio Lab" to ("How do I use Vibe Mix DJ, Visualizers & Audio Lab?" to
+                "Tap Vibe Mix DJ on Home and describe a mood/era/artist to generate a local mix. Pick live FFT visualizers in Settings → Appearance and shape Parametric EQ, AutoEQ, 3D Stage & FX in Settings → Playback → Audio Lab."),
+        )
+    }
+    var expandedIdx by remember { mutableStateOf<Int?>(0) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "FAQ & Feature Guide",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "Setup steps & use cases · Full guide in FAQ.md on GitHub",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TextButton(onClick = onDismiss) { Text("Done") }
+        }
+        entries.forEachIndexed { index, (cat, qa) ->
+            val open = expandedIdx == index
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (open) 0.55f else 0.30f))
+                    .clickable { expandedIdx = if (open) null else index }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                Text(
+                    text = cat.uppercase(Locale.ROOT),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = qa.first,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (open) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = qa.second,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+    }
 }
 
 /** The main page's list of categories: a glyph and a name each, and a chevron into it. */

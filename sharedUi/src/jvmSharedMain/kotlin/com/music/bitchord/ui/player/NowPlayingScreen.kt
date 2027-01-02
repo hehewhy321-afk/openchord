@@ -1152,6 +1152,7 @@ fun NowPlayingScreen(
     // [MusicVideoSurface] — and takes the place of any animated cover.
     val videoMode = showsMusicVideo(song)
     val artworkTilt = PlayerPlatform.host.rememberArtworkTilt()
+    val artwork3dTiltEnabled by PlayerSettings.artwork3dTilt.collectAsStateWithLifecycle()
     // Square video thumbnails: the picture takes the sleeve's own slot, cropped
     // to it, in place of the full-width box at the video's shape.
     val squareVideo = videoMode && VideoThumbnails.square
@@ -4201,6 +4202,13 @@ fun NowPlayingScreen(
                                     scaleX = scale
                                     scaleY = scale
                                     translationX = swipeSettle.value * (1f - p()) * (1f - share) * t
+                                    if (!videoMode && !lyricsOpen && !queueOpen && !docking() && artwork3dTiltEnabled && !reduceAnimation) {
+                                        val (tx, ty) = artworkTilt.value
+                                        val tiltWeight = (1f - p()) * (1f - share) * t
+                                        rotationX = ty * 12f * tiltWeight
+                                        rotationY = -tx * 12f * tiltWeight
+                                        cameraDistance = 12f * this.density
+                                    }
                                 }
                                 // Haze must observe the drawable layer itself, the
                                 // banner included — a source on the surrounding layout
@@ -4470,6 +4478,28 @@ fun NowPlayingScreen(
                                     }
                                 }
                             }
+                            if (!videoMode && !lyricsOpen && !queueOpen && !docking() && artwork3dTiltEnabled && !reduceAnimation) {
+                                val (tx, ty) = artworkTilt.value
+                                val tiltMag = (kotlin.math.abs(tx) + kotlin.math.abs(ty)).coerceIn(0f, 1.5f)
+                                if (tiltMag > 0.04f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer { alpha = (tiltMag * 0.22f * (1f - p()) * (1f - bannerShare())).coerceIn(0f, 0.28f) }
+                                            .background(
+                                                Brush.linearGradient(
+                                                    colors = listOf(
+                                                        Color.White.copy(alpha = 0.0f),
+                                                        Color.White.copy(alpha = 0.65f),
+                                                        Color.White.copy(alpha = 0.0f),
+                                                    ),
+                                                    start = Offset(x = (0.25f + tx * 0.35f) * 900f, y = (0.1f + ty * 0.35f) * 900f),
+                                                    end = Offset(x = (0.75f + tx * 0.35f) * 900f, y = (0.9f + ty * 0.35f) * 900f),
+                                                ),
+                                            ),
+                                    )
+                                }
+                            }
                         }
 
                         // The card's slot: where the sleeve sits as a card, whether or
@@ -4508,12 +4538,6 @@ fun NowPlayingScreen(
                                     scaleX = idle
                                     scaleY = idle
                                     translationX = swipeSettle.value * (1f - p())
-                                    if (!videoMode && !lyricsOpen && !queueOpen && PlayerSettings.artwork3dTilt.value && !PlayerSettings.reduceAnimation.value) {
-                                        val (tx, ty) = artworkTilt.value
-                                        rotationX = ty * 9f * (1f - p())
-                                        rotationY = -tx * 9f * (1f - p())
-                                        cameraDistance = 14f * this.density
-                                    }
                                 }
                                 // Collapsed, the sleeve is the way back: tapping the
                                 // thumbnail puts the queue or the lyrics away again.

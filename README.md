@@ -20,7 +20,7 @@ An open-source, ad-free Hi-Res YouTube Music client for **Windows**, **Linux**, 
 
 <br/>
 
-[**Official Website**](https://hehewhy321-afk.github.io/openchord/) · [**Download**](#download) · [**Showcase**](#showcase) · [**Platforms**](#platforms) · [**Features**](#features) · [**Hardware Decks**](#hardware-decks) · [**Modern Styles**](#customise-studio) · [**FAQ**](#faq) · [**Setup & Build**](#setup) · [**Disclaimer**](#disclaimer)
+[**Official Website**](https://hehewhy321-afk.github.io/openchord/) · [**Download**](#download) · [**Showcase**](#showcase) · [**Platforms**](#platforms) · [**Features**](#features) · [**Hardware Decks**](#hardware-decks) · [**Modern Styles**](#customise-studio) · [**FAQ & Guide**](FAQ.md) · [**Setup & Build**](#setup) · [**Disclaimer**](#disclaimer)
 
 </div>
 
@@ -31,7 +31,35 @@ An open-source, ad-free Hi-Res YouTube Music client for **Windows**, **Linux**, 
 
 <div align="center">
 
-<h1><a id="showcase"></a>Desktop &amp; Mobile Showcase</h1>
+<h1><a id="showcase"></a>Mobile &amp; Desktop Showcase</h1>
+
+<a href="https://hehewhy321-afk.github.io/openchord/">
+  <img src="Banner.jpg" alt="OpenChord Mobile Showcase Banner — Tactile Hardware Decks for Android, Android TV, and Wear OS" width="100%" />
+</a>
+
+<br/><br/>
+
+<table>
+  <tr>
+    <td width="33.3%" align="center" valign="top">
+      <img src="assets/screenshots/mobile-home.png" alt="OpenChord Mobile Home screen showing 3D fanned card stack, shelves, and glass bottom bar" width="100%" />
+      <br/>
+      <sub><b>Mobile Home &amp; 3D Card Stack</b><br/>Fanned playable song deck, personalized shelves &amp; frosted bottom bar</sub>
+    </td>
+    <td width="33.3%" align="center" valign="top">
+      <img src="assets/screenshots/mobile-new.png" alt="OpenChord Mobile New discovery tab with spotlight hero carousel, 16:9 videos, and Best New Songs" width="100%" />
+      <br/>
+      <sub><b>New Discovery Tab</b><br/>Spotlight hero carousel, 16:9 video highlights &amp; Best New Songs</sub>
+    </td>
+    <td width="33.3%" align="center" valign="top">
+      <img src="assets/screenshots/mobile-search.png" alt="OpenChord Mobile Search merged with Browse mood and genre categories" width="100%" />
+      <br/>
+      <sub><b>Merged Search &amp; Categories</b><br/>Compact recent history above vibrant mood &amp; genre browse cards</sub>
+    </td>
+  </tr>
+</table>
+
+<br/>
 
 <a href="https://hehewhy321-afk.github.io/openchord/">
   <img src="Banner-Desktop.png" alt="OpenChord Desktop Hi-Res YouTube Music Client for Windows and Linux — Visit the Official Website" width="100%" />
@@ -44,24 +72,20 @@ An open-source, ad-free Hi-Res YouTube Music client for **Windows**, **Linux**, 
     <td width="33.3%" align="center" valign="top">
       <img src="assets/screenshots/desktop-home.png" alt="OpenChord Desktop Home screen showing music discovery shelves, left navigation sidebar, wavy progress bar mini-player, and OpenChord Like icon" width="100%" />
       <br/>
-      <sub><b>Home &amp; Discovery</b><br/>Left navigation sidebar, horizontal shelf arrows, wavy scrubber, and mini-player</sub>
+      <sub><b>Desktop Home &amp; Discovery</b><br/>Apple-style translucent sidebar, floating glass player bar &amp; Mixing ripple</sub>
     </td>
     <td width="33.3%" align="center" valign="top">
       <img src="assets/screenshots/desktop-player.png" alt="OpenChord Desktop Now Playing screen in VinylDeck hardware layout with rotating vinyl platter, pivoted tonearm, DSEG7 timer, and lyrics toggle" width="100%" />
       <br/>
-      <sub><b>Hardware &amp; Modern Now Playing</b><br/>16 switchable layouts including VinylDeck, 9 OpenDeck players, and 7 modern styles</sub>
+      <sub><b>Hardware &amp; Modern Now Playing</b><br/>16 switchable layouts including VinylDeck, 9 OpenDeck players &amp; 7 modern styles</sub>
     </td>
     <td width="33.3%" align="center" valign="top">
       <img src="assets/screenshots/desktop-audiolab.png" alt="OpenChord Desktop Audio Lab EQ and DSP Studio featuring interactive Parametric EQ frequency response graph, AutoEQ headphone profiles, and presets" width="100%" />
       <br/>
-      <sub><b>Audio Lab EQ &amp; DSP Studio</b><br/>Parametric &amp; 10-band EQ, AutoEQ headphone curves, 3D Stage, 8D Audio, and FX</sub>
+      <sub><b>Audio Lab EQ &amp; DSP Studio</b><br/>Parametric &amp; 10-band EQ, AutoEQ headphone curves, 3D Stage, 8D Audio &amp; FX</sub>
     </td>
   </tr>
 </table>
-
-<br/>
-
-<img src="Banner.jpg" alt="OpenChord Mobile Showcase Banner — Tactile Hardware Decks for Android, Android TV, and Wear OS" width="100%" />
 
 <br/>
 
@@ -187,33 +211,33 @@ Open **Settings → Appearance → Customise Studio** for the full Mochy-inspire
 
 <h1><a id="download"></a>Download</h1>
 
-Grab the latest installers, portable archives, or APKs directly from the [**v1.10.7 Release**](https://github.com/hehewhy321-afk/openchord/releases/tag/v1.10.7), [**All Releases**](https://github.com/hehewhy321-afk/openchord/releases), or the [**Official Website Download Hub**](https://hehewhy321-afk.github.io/openchord/#download):
+Grab the latest installers, portable archives, or APKs directly from the [**v1.14.0 Release**](https://github.com/hehewhy321-afk/openchord/releases/tag/v1.14.0), [**All Releases**](https://github.com/hehewhy321-afk/openchord/releases), or the [**Official Website Download Hub**](https://hehewhy321-afk.github.io/openchord/#download):
 
 <p>
-  <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7-windows-x64-setup.exe"><img src="https://img.shields.io/badge/Windows_.exe_Setup-v1.10.7-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows .exe Setup" height="40"/></a>
-  <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7-windows-x64-portable.zip"><img src="https://img.shields.io/badge/Windows_Portable-.zip-2B579A?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows Portable" height="40"/></a>
-  <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7-linux-x86_64.AppImage"><img src="https://img.shields.io/badge/Linux_AppImage-x86__64-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Download Linux AppImage" height="40"/></a>
-  <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/openchord_1.10.7_amd64.deb"><img src="https://img.shields.io/badge/Linux_.deb-Debian%2FUbuntu-A81D33?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Download Linux .deb" height="40"/></a>
-  <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7_arm64-v8a.apk"><img src="https://img.shields.io/badge/Android-APK-3DDC84?style=for-the-badge&logo=android&logoColor=black" alt="Download Android APK" height="40"/></a>
-  <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChordTV-v1.10.7.apk"><img src="https://img.shields.io/badge/Android_TV-APK-0F9D58?style=for-the-badge&logo=android&logoColor=white" alt="Download Android TV APK" height="40"/></a>
-  <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChordWear-v1.10.7.apk"><img src="https://img.shields.io/badge/Wear_OS-APK-4285F4?style=for-the-badge&logo=wearos&logoColor=white" alt="Download Wear OS APK" height="40"/></a>
+  <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.14.0/OpenChord-v1.14.0-windows-x64-setup.exe"><img src="https://img.shields.io/badge/Windows_.exe_Setup-v1.14.0-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows .exe Setup" height="40"/></a>
+  <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.14.0/OpenChord-v1.14.0-windows-x64-portable.zip"><img src="https://img.shields.io/badge/Windows_Portable-.zip-2B579A?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows Portable" height="40"/></a>
+  <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.14.0/OpenChord-v1.14.0-linux-x86_64.AppImage"><img src="https://img.shields.io/badge/Linux_AppImage-x86__64-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Download Linux AppImage" height="40"/></a>
+  <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.14.0/openchord_1.14.0_amd64.deb"><img src="https://img.shields.io/badge/Linux_.deb-Debian%2FUbuntu-A81D33?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Download Linux .deb" height="40"/></a>
+  <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.14.0/OpenChord-v1.14.0_arm64-v8a.apk"><img src="https://img.shields.io/badge/Android-APK-3DDC84?style=for-the-badge&logo=android&logoColor=black" alt="Download Android APK" height="40"/></a>
+  <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.14.0/OpenChordTV-v1.14.0.apk"><img src="https://img.shields.io/badge/Android_TV-APK-0F9D58?style=for-the-badge&logo=android&logoColor=white" alt="Download Android TV APK" height="40"/></a>
+  <a href="https://github.com/hehewhy321-afk/openchord/releases/download/v1.14.0/OpenChordWear-v1.14.0.apk"><img src="https://img.shields.io/badge/Wear_OS-APK-4285F4?style=for-the-badge&logo=wearos&logoColor=white" alt="Download Wear OS APK" height="40"/></a>
 </p>
 
 </div>
 
 | Platform | File | Direct Download | Notes |
 | --- | --- | --- | --- |
-| **Windows (`x64` `.exe` Setup)** | `OpenChord-v1.10.7-windows-x64-setup.exe` | [Download `.exe`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7-windows-x64-setup.exe) | Recommended Windows installer (bundles JRE, JavaFX & `mpv`) |
-| **Windows (`x64` Portable)** | `OpenChord-v1.10.7-windows-x64-portable.zip` | [Download `.zip`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7-windows-x64-portable.zip) | Extract & run `OpenChord.exe` directly (`mpv` included) |
-| **Linux (`x86_64` AppImage)** | `OpenChord-v1.10.7-linux-x86_64.AppImage` | [Download `AppImage`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7-linux-x86_64.AppImage) | `chmod +x` and run; bundles portable `mpv` |
-| **Linux (Debian / Ubuntu)** | `openchord_1.10.7_amd64.deb` | [Download `.deb`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/openchord_1.10.7_amd64.deb) | Installs `/opt/openchord` (uses system `mpv`) |
-| **Android (`arm64-v8a`)** | `OpenChord-v1.10.7_arm64-v8a.apk` | [Download `arm64`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7_arm64-v8a.apk) | Recommended for modern Android phones & tablets |
-| **Android (Universal)** | `OpenChord-v1.10.7.apk` | [Download Universal](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7.apk) | Works on all Android ABIs (`arm64`, `armv7`, `x86_64`) |
-| **Android (`armeabi-v7a`)** | `OpenChord-v1.10.7_armeabi-v7a.apk` | [Download `armv7`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChord-v1.10.7_armeabi-v7a.apk) | Older 32-bit Android phones |
-| **Android TV** | `OpenChordTV-v1.10.7.apk` | [Download TV APK](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChordTV-v1.10.7.apk) | Leanback TV interface |
-| **Wear OS** | `OpenChordWear-v1.10.7.apk` | [Download Wear APK](https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/OpenChordWear-v1.10.7.apk) | Standalone or installed from Phone app Settings |
+| **Windows (`x64` `.exe` Setup)** | `OpenChord-v1.14.0-windows-x64-setup.exe` | [Download `.exe`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.14.0/OpenChord-v1.14.0-windows-x64-setup.exe) | Recommended Windows installer (bundles JRE, JavaFX & `mpv`) |
+| **Windows (`x64` Portable)** | `OpenChord-v1.14.0-windows-x64-portable.zip` | [Download `.zip`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.14.0/OpenChord-v1.14.0-windows-x64-portable.zip) | Extract & run `OpenChord.exe` directly (`mpv` included) |
+| **Linux (`x86_64` AppImage)** | `OpenChord-v1.14.0-linux-x86_64.AppImage` | [Download `AppImage`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.14.0/OpenChord-v1.14.0-linux-x86_64.AppImage) | `chmod +x` and run; bundles portable `mpv` |
+| **Linux (Debian / Ubuntu)** | `openchord_1.14.0_amd64.deb` | [Download `.deb`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.14.0/openchord_1.14.0_amd64.deb) | Installs `/opt/openchord` (uses system `mpv`) |
+| **Android (`arm64-v8a`)** | `OpenChord-v1.14.0_arm64-v8a.apk` | [Download `arm64`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.14.0/OpenChord-v1.14.0_arm64-v8a.apk) | Recommended for modern Android phones & tablets |
+| **Android (Universal)** | `OpenChord-v1.14.0.apk` | [Download Universal](https://github.com/hehewhy321-afk/openchord/releases/download/v1.14.0/OpenChord-v1.14.0.apk) | Works on all Android ABIs (`arm64`, `armv7`, `x86_64`) |
+| **Android (`armeabi-v7a`)** | `OpenChord-v1.14.0_armeabi-v7a.apk` | [Download `armv7`](https://github.com/hehewhy321-afk/openchord/releases/download/v1.14.0/OpenChord-v1.14.0_armeabi-v7a.apk) | Older 32-bit Android phones |
+| **Android TV** | `OpenChordTV-v1.14.0.apk` | [Download TV APK](https://github.com/hehewhy321-afk/openchord/releases/download/v1.14.0/OpenChordTV-v1.14.0.apk) | Leanback TV interface |
+| **Wear OS** | `OpenChordWear-v1.14.0.apk` | [Download Wear APK](https://github.com/hehewhy321-afk/openchord/releases/download/v1.14.0/OpenChordWear-v1.14.0.apk) | Standalone or installed from Phone app Settings |
 
-> Note: Direct versioned links track [`v1.10.7`](https://github.com/hehewhy321-afk/openchord/releases/tag/v1.10.7); browse [Releases](https://github.com/hehewhy321-afk/openchord/releases) for newer tags and release notes. On Android, enable *"Install unknown apps"* when sideloading.
+> Note: Direct versioned links track [`v1.14.0`](https://github.com/hehewhy321-afk/openchord/releases/tag/v1.14.0); browse [Releases](https://github.com/hehewhy321-afk/openchord/releases) for newer tags and release notes. On Android, enable *"Install unknown apps"* when sideloading.
 
 ---
 
@@ -248,12 +272,29 @@ OpenChord ships with 9 tactile hardware Now Playing decks and 42 built-in verifi
 </details>
 
 <details>
+<summary><b>How do Offline Canvas, playlist folder exports, and <code>Music/OpenChord/</code> work?</b></summary>
+
+All exported downloads save directly into **`Music/OpenChord/`**. Turn on **Settings → Downloads & Storage → Organize exports by playlist folder** to sort playlist downloads into `Music/OpenChord/<Playlist Name>/`. Turn on **Settings → Downloads & Storage → Storage → Download Canvas animations** to keep looping Canvas clips saved offline (with MB usage and a Clear button).
+</details>
+
+<details>
+<summary><b>How do I use Manual AutoMix Studio, Custom Artwork, Wioland Lossless &amp; Studios?</b></summary>
+
+- **Manual AutoMix Studio:** Tap **Mix** on any playlist or inside **Now Playing → Queue → Mix** to customize bars, Volume/EQ/Effects curves, and 6 DJ presets.
+- **Custom Artwork / Canvas:** Open any song, local file, album, single, or playlist `⋮` menu → **Custom artwork / Canvas** to attach a photo, GIF, or looping video.
+- **Wioland & Wiochord Lossless:** Enable it inside **Settings → Sources → Module Catalog** for automatic cascading Hi-Res failover.
+- **Poster & Lyric Video Studios:** Open from **Player `⋮`** or **Share Lyrics → Make a lyric video** (powered by all 18 live lyric motion styles).
+
+👉 Read the complete setup & troubleshooting guide in **[FAQ.md](FAQ.md)** (also built into Android & Desktop **Settings → FAQ**).
+</details>
+
+<details>
 <summary><b>Which Android, Android TV, or Wear OS APK should I install?</b></summary>
 
-- **Modern Android phones & tablets (2017+):** `OpenChord-v1.10.7_arm64-v8a.apk`
-- **Unsure of your device CPU or older 32-bit devices:** `OpenChord-v1.10.7.apk` (Universal) or `OpenChord-v1.10.7_armeabi-v7a.apk`
-- **Android TV / Google TV:** `OpenChordTV-v1.10.7.apk`
-- **Wear OS smartwatches:** `OpenChordWear-v1.10.7.apk` (can also be pushed directly from the Phone app's Settings)
+- **Modern Android phones & tablets (2017+):** `OpenChord-v1.14.0_arm64-v8a.apk`
+- **Unsure of your device CPU or older 32-bit devices:** `OpenChord-v1.14.0.apk` (Universal) or `OpenChord-v1.14.0_armeabi-v7a.apk`
+- **Android TV / Google TV:** `OpenChordTV-v1.14.0.apk`
+- **Wear OS smartwatches:** `OpenChordWear-v1.14.0.apk` (can also be pushed directly from the Phone app's Settings)
 </details>
 
 ---

@@ -1,4 +1,4 @@
-/* OpenChord v1.10.7 Showcase Runtime — Audify-Matched Motion & Interactions */
+/* OpenChord v1.14.0 Showcase Runtime — Audify-Matched Motion & Interactions */
 
 (function () {
   "use strict";
@@ -689,7 +689,7 @@
     applyTint(currentTrack(), false);
     initPhonePhysics();
     renderLyricsDemo();
-    renderLocalSources("monochrome");
+    renderLocalSources("wioland");
     runQualityCycle();
     renderEqBands();
     drawCrossfadeCurve(6);

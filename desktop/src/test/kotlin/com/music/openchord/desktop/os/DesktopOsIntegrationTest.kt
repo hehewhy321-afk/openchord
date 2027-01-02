@@ -217,7 +217,7 @@ class DesktopOsIntegrationTest {
 
             val secondary = DesktopInstanceLock.tryAcquire(dir)
             assertNull(secondary)
-            assertTrue("Expected secondary launch to wake primary instance", wakeLatch.await(2, TimeUnit.SECONDS))
+            assertTrue("Expected secondary launch to wake primary instance", wakeLatch.await(5, TimeUnit.SECONDS))
 
             primary!!.close()
             val restarted = DesktopInstanceLock.tryAcquire(dir)

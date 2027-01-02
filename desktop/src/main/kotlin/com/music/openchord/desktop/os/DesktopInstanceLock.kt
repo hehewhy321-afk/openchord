@@ -11,6 +11,8 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
@@ -27,6 +29,7 @@ class DesktopInstanceLock private constructor(
 ) : Closeable {
 
     private val closed = AtomicBoolean(false)
+    private val readyLatch = CountDownLatch(1)
 
     @Volatile
     private var focusCallback: () -> Unit = onFocusRequest
@@ -37,20 +40,29 @@ class DesktopInstanceLock private constructor(
         val socket = serverSocket
         if (socket != null) {
             listenerThread = thread(isDaemon = true, name = "openchord-instance-wake") {
+                readyLatch.countDown()
                 while (!closed.get() && !socket.isClosed) {
                     val client = runCatching { socket.accept() }.getOrNull() ?: break
                     runCatching {
                         client.use { sock ->
-                            sock.soTimeout = 500
+                            sock.soTimeout = 1_500
                             val msg = sock.getInputStream().bufferedReader(StandardCharsets.UTF_8).readLine()
                             if (msg == CMD_SHOW) {
                                 focusCallback()
                             }
+                            sock.getOutputStream().write("OK\n".toByteArray(StandardCharsets.UTF_8))
+                            sock.getOutputStream().flush()
                         }
                     }
                 }
             }
+        } else {
+            readyLatch.countDown()
         }
+    }
+
+    private fun awaitReady(timeoutMs: Long) {
+        runCatching { readyLatch.await(timeoutMs, TimeUnit.MILLISECONDS) }
     }
 
     /** Updates the callback invoked when another OpenChord launch asks to show/focus this window. */
@@ -108,18 +120,26 @@ class DesktopInstanceLock private constructor(
                 serverSocket = server,
                 portFile = portFile,
                 onFocusRequest = onFocusRequest,
-            )
+            ).also { it.awaitReady(500L) }
         }
 
         private fun signalExistingInstance(portFile: Path) {
             val port = runCatching { Files.readString(portFile).trim().toIntOrNull() }.getOrNull() ?: return
             if (port !in 1..65535) return
-            runCatching {
-                Socket().use { sock ->
-                    sock.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port), 500)
-                    sock.soTimeout = 500
-                    sock.getOutputStream().write("$CMD_SHOW\n".toByteArray(StandardCharsets.UTF_8))
-                    sock.getOutputStream().flush()
+            repeat(3) { attempt ->
+                val ok = runCatching {
+                    Socket().use { sock ->
+                        sock.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port), 2_000)
+                        sock.soTimeout = 2_000
+                        sock.getOutputStream().write("$CMD_SHOW\n".toByteArray(StandardCharsets.UTF_8))
+                        sock.getOutputStream().flush()
+                        sock.getInputStream().bufferedReader(StandardCharsets.UTF_8).readLine()
+                    }
+                    true
+                }.getOrDefault(false)
+                if (ok) return
+                if (attempt < 2) {
+                    runCatching { Thread.sleep(50L) }
                 }
             }
         }

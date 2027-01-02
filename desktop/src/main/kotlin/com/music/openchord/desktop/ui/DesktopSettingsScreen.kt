@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
@@ -158,6 +159,7 @@ private enum class SettingsCategory(
     DOWNLOADS("Library & Offline", "Downloads & local folders", Icons.Rounded.Folder),
     ACCOUNTS("Integrations", "YouTube, Discord & scrobbling", Icons.Rounded.Sync),
     CONTENT("System & Data", "Content filters, backups & updates", Icons.Rounded.Tune),
+    FAQ("FAQ & Guide", "Setup, features & use cases", Icons.Rounded.Info),
 }
 
 /**
@@ -565,8 +567,12 @@ fun DesktopSettingsScreen(
                             isSearching, normalizedQuery, selectedCategory, SettingsCategory.CONTENT,
                             "content prefer music only hide recents videos top picks moods square thumbnails reduce animation blur blend nerd stats best part listen together backup export import restore mobile data updates",
                         )
+                        val showFaq = shouldShowSection(
+                            isSearching, normalizedQuery, selectedCategory, SettingsCategory.FAQ,
+                            "faq help guide setup how to use case wioland automix manual mix offline canvas playlist folder custom artwork tilt 3d studio poster lyric video connect lock screen vibe mix dj equalizer audio lab",
+                        )
 
-                        if (isSearching && !showAppearance && !showPlayback && !showSources && !showLyrics && !showDownloads && !showAccounts && !showContent) {
+                        if (isSearching && !showAppearance && !showPlayback && !showSources && !showLyrics && !showDownloads && !showAccounts && !showContent && !showFaq) {
                             SettingsSectionCard(
                                 icon = Icons.Rounded.Search,
                                 title = "No matching settings",
@@ -667,6 +673,10 @@ fun DesktopSettingsScreen(
                                 onCheckForUpdates = onCheckForUpdates,
                                 onOpenUpdateUrl = onOpenUpdateUrl,
                             )
+                        }
+
+                        if (showFaq) {
+                            DesktopFaqSection()
                         }
 
                         Spacer(Modifier.height(12.dp))
@@ -2713,6 +2723,116 @@ private fun SettingsSliderRow(
             enabled = enabled,
             modifier = Modifier.fillMaxWidth(),
         )
+    }
+}
+
+private data class DesktopFaqEntry(
+    val question: String,
+    val answer: String,
+    val category: String,
+)
+
+private val desktopFaqEntries = listOf(
+    DesktopFaqEntry(
+        category = "Sources & Audio",
+        question = "How do I add Wioland & Wiochord Lossless or other Hi-Res sources?",
+        answer = "Open Settings → Sources → Module Catalog and enable Monochrome, Apple Music, JioSaavn, or Wioland & Wiochord Lossless. Drag sources to set fallback priority and run Health Check.",
+    ),
+    DesktopFaqEntry(
+        category = "Sources & Audio",
+        question = "How do I use Mochy Audio Lab on Desktop?",
+        answer = "Open Settings → Audio Lab to shape real-time mpv lavfi DSP with Parametric EQ, 21 presets, AutoEQ headphone curves, 3D Stage, Reverb, 8D Audio, and nonlinear volume curve.",
+    ),
+    DesktopFaqEntry(
+        category = "Playback & AutoMix",
+        question = "How does Manual Spotify-style AutoMix Studio work?",
+        answer = "Open Now Playing → Queue → Mix (or Playlist → Mix on Android) to edit bars, Volume/EQ/Effects curves, and 6 DJ presets (Auto, Fade, Rise, Blend, Drop, Overlap). Note: Crossfade is greyed out automatically while Smart Fade (Automix) manages transitions.",
+    ),
+    DesktopFaqEntry(
+        category = "Downloads & Storage",
+        question = "Where do downloads go and how do playlist folders & offline Canvas work?",
+        answer = "Android exports save to Music/OpenChord/ (and Music/OpenChord/<Playlist Name>/ when 'Organize exports by playlist folder' is enabled). Toggle 'Download Canvas animations' in Settings → Downloads & Storage → Storage on Android to keep looping Canvas clips offline.",
+    ),
+    DesktopFaqEntry(
+        category = "Customization",
+        question = "How do I customize artwork, icons, 3D tilt, and the download button?",
+        answer = "Use Song/Album/Playlist ⋮ → Custom artwork / Canvas on Android to attach photos, GIFs, or looping videos. Toggle '3D Artwork Tilt' and 'Download button in player' in Settings → Appearance. Android also includes 5 glass launcher icons in Settings → Appearance → App Icon.",
+    ),
+    DesktopFaqEntry(
+        category = "Lyrics & Studios",
+        question = "Where are the 18 Lyric Motion Styles, Poster Studio, and Lyric Video Studio?",
+        answer = "Tap the 3rd floating button in Lyrics (beside Translate & Romanize) to pick from 18 motion styles. Launch Poster Studio or Lyric Video Studio from Player ⋮ (or Share Lyrics → Make a lyric video on Android) to export high-res PNGs or dynamic-duration MP4s.",
+    ),
+    DesktopFaqEntry(
+        category = "Discovery & Sync",
+        question = "What are the New tab, merged Search, Connect handoff, and Vibe Mix DJ?",
+        answer = "The New tab showcases a spotlight carousel, 16:9 videos, and Best New Songs, while Search merges Browse Categories right under compact recent history. Pair Phone ↔ PC via Devices / Connect to PC for encrypted handoff ('Continue from 1:42?'), and launch Vibe Mix DJ from Home to generate mood prompt mixes locally.",
+    ),
+    DesktopFaqEntry(
+        category = "Sign-In & Troubleshooting",
+        question = "How does Desktop YouTube Music sign-in work?",
+        answer = "OpenChord launches your installed Chromium browser (Chrome, Edge, Brave, or Chromium) in an isolated temp profile so Passkeys and 2FA work natively. DevTools cURL / cookie paste is also available as a fallback. Full FAQ lives in FAQ.md on GitHub.",
+    ),
+)
+
+@Composable
+private fun DesktopFaqSection() {
+    var expandedIndex by remember { mutableStateOf<Int?>(0) }
+    SettingsSectionCard(
+        icon = Icons.Rounded.Info,
+        title = "FAQ & Feature Setup Guide",
+        subtitle = "Setup steps, use cases & tips for every OpenChord feature",
+    ) {
+        desktopFaqEntries.forEachIndexed { idx, entry ->
+            val open = expandedIndex == idx
+            Surface(
+                onClick = { expandedIndex = if (open) null else idx },
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (open) 0.55f else 0.30f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outline.copy(alpha = if (open) 0.6f else 0.35f),
+                        RoundedCornerShape(12.dp),
+                    ),
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = entry.category.uppercase(Locale.ROOT),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = entry.question,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Icon(
+                            imageVector = if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = if (open) "Collapse" else "Expand",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    AnimatedVisibility(visible = open) {
+                        Text(
+                            text = entry.answer,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
