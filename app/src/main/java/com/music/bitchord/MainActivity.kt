@@ -651,7 +651,7 @@ private fun BitChordApp(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     // Explore loads the first time it's shown, not at launch beside Home.
     LaunchedEffect(selectedTab) {
-        if (selectedTab == TAB_EXPLORE) viewModel.onExploreShown()
+        if (selectedTab == TAB_EXPLORE || selectedTab == TAB_SEARCH) viewModel.onExploreShown()
     }
     /**
      * Whether the player's sheet is up. The player is always a full-screen
@@ -1539,7 +1539,7 @@ private fun BitChordApp(
     // a fold. Keyed on the labels so a locale change still rebuilds it.
     val homeLabel = stringResource(R.string.home)
     val playLabel = stringResource(R.string.play)
-    val exploreLabel = stringResource(R.string.explore)
+    val exploreLabel = "New"
     val libraryLabel = stringResource(R.string.library)
     val radioLabel = stringResource(R.string.radio)
     val searchLabel = stringResource(R.string.search)
@@ -1548,6 +1548,46 @@ private fun BitChordApp(
     val queueLabel = stringResource(R.string.queue)
     val sharedLinkLabel = stringResource(R.string.shared_link)
     val openedFileLabel = stringResource(R.string.opened_file)
+    var pendingCustomArtKey by remember { mutableStateOf<String?>(null) }
+    val customArtScope = rememberCoroutineScope()
+    val customArtworkPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        val key = pendingCustomArtKey
+        pendingCustomArtKey = null
+        if (uri != null && key != null) {
+            customArtScope.launch {
+                val res = com.music.bitchord.data.artwork.CustomArtworkStore.importFromUri(context, key, uri)
+                showQueueNotice(
+                    if (res.isSuccess) "Custom artwork updated" else "Couldn't load custom artwork",
+                )
+            }
+        }
+    }
+    var manualMixPair by remember { mutableStateOf<Pair<Song, Song>?>(null) }
+    val savedMixIds = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+    val customArtworkEntries by com.music.bitchord.data.artwork.CustomArtworkStore.entries.collectAsStateWithLifecycle()
+    val resumeEntries by com.music.bitchord.data.resume.CollectionResumeStore.entries.collectAsStateWithLifecycle()
+    val downloadsSaved by Downloads.saved.collectAsStateWithLifecycle()
+    val downloadsActive by Downloads.active.collectAsStateWithLifecycle()
+
+    LaunchedEffect(player.song?.videoId, player.isPlaying) {
+        val s = player.song ?: return@LaunchedEffect
+        val srcId = s.playbackSourceId ?: return@LaunchedEffect
+        val isCollection = s.playbackSourceType == PlaybackSourceType.BROWSE ||
+            srcId.startsWith("VL") || srcId.startsWith("PL") || srcId.startsWith("MPRE")
+        if (!isCollection) return@LaunchedEffect
+        val posMs = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        com.music.bitchord.data.resume.CollectionResumeStore.record(
+            browseId = srcId,
+            songVideoId = s.videoId,
+            songTitle = s.title,
+            trackNumber = (player.queueIndex + 1).coerceAtLeast(1),
+            positionMs = posMs,
+            isAlbum = srcId.startsWith("MPRE"),
+        )
+    }
+
     val tabs = remember(homeLabel, exploreLabel, radioLabel, libraryLabel, searchLabel) {
         listOf(
             BottomTab(homeLabel, BitChordIcons.Home),
@@ -3104,6 +3144,9 @@ private fun BitChordApp(
                 // this path and the notification use exactly one loader.
                 controller?.toggleAutoplay()
             },
+            onOpenManualMix = player.queue.getOrNull(player.queueIndex + 1)?.let { nextSong ->
+                { manualMixPair = displayedSong to nextSong }
+            },
             onJumpTo = { index ->
                 controller?.let { c ->
                     // The session applies the jump plan to its own player (see
@@ -3885,6 +3928,28 @@ private fun BitChordApp(
                             }
                             // This page's songs being rearranged, drawn in place of its list.
                             val reordering = reorderTarget?.takeIf { it.browseId == page.browseId }
+                            val pageSongs = (page.songs as? UiState.Success)?.data.orEmpty()
+                            val colDlState = remember(pageSongs, downloadsSaved, downloadsActive) {
+                                when {
+                                    pageSongs.isEmpty() -> com.music.bitchord.ui.components.TrackDownloadUi.Idle
+                                    pageSongs.any { it.videoId in downloadsActive } -> {
+                                        val done = pageSongs.count { it.videoId in downloadsSaved }
+                                        com.music.bitchord.ui.components.TrackDownloadUi.Downloading(
+                                            (done.toFloat() / pageSongs.size).coerceIn(0.05f, 0.99f),
+                                        )
+                                    }
+                                    pageSongs.all { it.videoId in downloadsSaved } ->
+                                        com.music.bitchord.ui.components.TrackDownloadUi.Downloaded
+                                    else -> com.music.bitchord.ui.components.TrackDownloadUi.Idle
+                                }
+                            }
+                            val colKey = com.music.bitchord.data.artwork.CustomArtworkStore.collectionKey(page.browseId)
+                            val colCustomImg = remember(customArtworkEntries, colKey) {
+                                com.music.bitchord.data.artwork.CustomArtworkStore.imageUriFor(colKey, context)
+                            }
+                            val colCustomVid = remember(customArtworkEntries, colKey) {
+                                com.music.bitchord.data.artwork.CustomArtworkStore.videoCanvasFor(colKey, page.title, page.subtitle, context)
+                            }
                             DetailScreen(
                                 page = page,
                                 currentSong = player.song,
@@ -3968,6 +4033,67 @@ private fun BitChordApp(
                                 },
                                 songSort = songSort,
                                 folder = folder,
+                                onSaveMixAsPlaylist = if (signedIn && page.library == null && pageSongs.isNotEmpty() && !page.browseId.startsWith("local:")) {
+                                    {
+                                        if (savedMixIds[page.browseId] != true) {
+                                            scope.launch {
+                                                val ids = pageSongs.map { it.videoId }.filter { it.isNotBlank() }
+                                                val res = YtMusicRepository.createPlaylist(
+                                                    title = page.title.ifBlank { "OpenChord Mix" },
+                                                    privacy = com.music.bitchord.data.model.PlaylistPrivacy.PRIVATE,
+                                                    videoIds = ids,
+                                                )
+                                                if (res.isSuccess) {
+                                                    savedMixIds[page.browseId] = true
+                                                    showQueueNotice("Saved ${page.title} to Library")
+                                                    viewModel.refresh(MainViewModel.Feed.LIBRARY)
+                                                } else {
+                                                    showQueueNotice("Couldn't save mix right now")
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else null,
+                                mixSaved = savedMixIds[page.browseId] == true,
+                                resumeEntry = resumeEntries[page.browseId],
+                                onResume = { entry ->
+                                    val idx = pageSongs.indexOfFirst { it.videoId == entry.songVideoId }
+                                    if (idx >= 0) {
+                                        playDetailSongs(pageSongs, idx)
+                                        if (entry.positionMs > 1_000L) {
+                                            scope.launch {
+                                                kotlinx.coroutines.delay(500L)
+                                                controller?.seekTo(entry.positionMs)
+                                            }
+                                        }
+                                    }
+                                },
+                                collectionDownloadState = colDlState,
+                                onDownloadCollection = if (pageSongs.isNotEmpty() && !page.browseId.startsWith("local:")) {
+                                    {
+                                        if (colDlState == com.music.bitchord.ui.components.TrackDownloadUi.Downloaded) {
+                                            showQueueNotice("Already downloaded")
+                                        } else {
+                                            val queued = pageSongs.filterNot { it.videoId in downloadsSaved || it.localUri != null }
+                                            queued.forEach { s ->
+                                                Downloads.enqueue(
+                                                    context,
+                                                    s.copy(
+                                                        playbackSource = page.title,
+                                                        playbackSourceType = PlaybackSourceType.BROWSE,
+                                                        playbackSourceId = page.browseId,
+                                                    ),
+                                                )
+                                            }
+                                            showQueueNotice("Downloading ${queued.size} track(s)")
+                                        }
+                                    }
+                                } else null,
+                                onOpenManualMix = if (page.type == BrowseType.PLAYLIST && pageSongs.size >= 2) {
+                                    { manualMixPair = pageSongs[0] to pageSongs[1] }
+                                } else null,
+                                customArtworkUri = colCustomImg,
+                                customVideoCanvas = colCustomVid,
                                 contentPadding = listPadding,
                                 reorder = if (reordering != null) {
                                     { palette ->
@@ -4146,13 +4272,33 @@ private fun BitChordApp(
                                     onRetry = { viewModel.openMoodGenre(category) },
                                     contentPadding = listPadding,
                                 )
-                            } ?: ExploreScreen(
-                                state = exploreState,
+                            } ?: com.music.bitchord.ui.screens.NewScreen(
+                                state = homeState,
                                 listState = exploreListState,
-                                onCategoryClick = viewModel::openMoodGenre,
-                                onRetry = viewModel::loadExplore,
-                                refreshing = MainViewModel.Feed.EXPLORE in refreshing,
-                                onRefresh = { viewModel.refresh(MainViewModel.Feed.EXPLORE) },
+                                onItemClick = { item, shelf ->
+                                    val video = shelfSong(item)?.takeIf { item.browseId == null }
+                                    if (video != null) {
+                                        playRadio(
+                                            video,
+                                            QueueSource(shelf.title, PlaybackSourceType.EXPLORE, item.videoId),
+                                        )
+                                    } else {
+                                        item.browseId?.let { browseId ->
+                                            viewModel.openDetail(
+                                                browseId = browseId,
+                                                title = item.title,
+                                                subtitle = item.subtitle,
+                                                thumbnailUrl = item.thumbnailUrl,
+                                            )
+                                        }
+                                    }
+                                },
+                                onItemLongPress = { item ->
+                                    shelfSong(item)?.let(openSongMenu)
+                                },
+                                onRetry = { viewModel.refresh(MainViewModel.Feed.HOME) },
+                                refreshing = MainViewModel.Feed.HOME in refreshing,
+                                onRefresh = { viewModel.refresh(MainViewModel.Feed.HOME) },
                                 pullState = explorePull,
                                 contentPadding = listPadding,
                             )
@@ -4301,6 +4447,12 @@ private fun BitChordApp(
                                         onSelect = { index -> onSearchSourceChange(SearchSource.entries[index]) },
                                     )
                                 },
+                                exploreState = exploreState,
+                                onCategoryClick = { category ->
+                                    viewModel.openMoodGenre(category)
+                                    selectedTab = TAB_EXPLORE
+                                },
+                                onRetryExplore = viewModel::loadExplore,
                                 searchingLibrary = searchSource == SearchSource.LIBRARY,
                                 libraryResults = libraryResults,
                                 searchingAddons = searchSource == SearchSource.ADDONS,
@@ -5483,6 +5635,23 @@ private fun BitChordApp(
                 } else {
                     null
                 },
+                onCustomArtwork = {
+                    val key = com.music.bitchord.data.artwork.CustomArtworkStore.songKey(song)
+                    pendingCustomArtKey = key
+                    songActions = null
+                    customArtworkPicker.launch(arrayOf("image/*", "video/*"))
+                },
+                hasCustomArtwork = com.music.bitchord.data.artwork.CustomArtworkStore.hasCustom(
+                    com.music.bitchord.data.artwork.CustomArtworkStore.songKey(song),
+                ),
+                onClearCustomArtwork = {
+                    val key = com.music.bitchord.data.artwork.CustomArtworkStore.songKey(song)
+                    songActions = null
+                    scope.launch {
+                        com.music.bitchord.data.artwork.CustomArtworkStore.clear(context, key)
+                        showQueueNotice("Custom artwork reset")
+                    }
+                },
                 onOpenAppearance = if (fromPlayer && !fromQueue) {
                     {
                         songActions = null
@@ -5527,6 +5696,16 @@ private fun BitChordApp(
                 } else {
                     null
                 },
+            )
+        }
+        manualMixPair?.let { (outSong, inSong) ->
+            com.music.bitchord.ui.player.ManualMixSheet(
+                outSong = outSong,
+                inSong = inSong,
+                onApplied = { recipe ->
+                    showQueueNotice("Saved ${recipe.preset.label} mix (${recipe.bars} bars)")
+                },
+                onDismiss = { manualMixPair = null },
             )
         }
         // ---- Now Playing ----
@@ -6287,6 +6466,33 @@ private fun BitChordApp(
                         scope.launch { Downloads.deleteCollection(context, id) }
                     }
                 },
+                onCustomArtwork = target.browseId
+                    ?.takeIf { target.type != BrowseType.ARTIST }
+                    ?.let { id ->
+                        {
+                            val key = com.music.bitchord.data.artwork.CustomArtworkStore.collectionKey(id)
+                            pendingCustomArtKey = key
+                            browseActions = null
+                            customArtworkPicker.launch(arrayOf("image/*", "video/*"))
+                        }
+                    },
+                hasCustomArtwork = target.browseId?.let { id ->
+                    com.music.bitchord.data.artwork.CustomArtworkStore.hasCustom(
+                        com.music.bitchord.data.artwork.CustomArtworkStore.collectionKey(id),
+                    )
+                } == true,
+                onClearCustomArtwork = target.browseId
+                    ?.takeIf { target.type != BrowseType.ARTIST }
+                    ?.let { id ->
+                        {
+                            val key = com.music.bitchord.data.artwork.CustomArtworkStore.collectionKey(id)
+                            browseActions = null
+                            scope.launch {
+                                com.music.bitchord.data.artwork.CustomArtworkStore.clear(context, key)
+                                showQueueNotice("Custom artwork reset")
+                            }
+                        }
+                    },
             )
         }
         // In a recompose scope of its own, as the track menu's is.

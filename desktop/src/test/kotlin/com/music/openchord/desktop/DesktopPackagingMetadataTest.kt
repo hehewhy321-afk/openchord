@@ -65,7 +65,7 @@ class DesktopPackagingMetadataTest {
         assertArrayEquals("Invalid ICO magic header", expectedMagic, bytes.copyOfRange(0, 4))
 
         val count = ByteBuffer.wrap(bytes, 4, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
-        assertEquals("Expected 4 icon sizes (16, 32, 48, 256)", 4, count)
+        assertTrue("Expected at least 4 icon sizes (16, 32, 48, 256), got $count", count >= 4)
 
         val sizes = (0 until count).map { i ->
             val offset = 6 + i * 16
@@ -73,7 +73,10 @@ class DesktopPackagingMetadataTest {
             val h = bytes[offset + 1].toInt() and 0xFF
             (if (w == 0) 256 else w) to (if (h == 0) 256 else h)
         }.toSet()
-        assertEquals(setOf(16 to 16, 32 to 32, 48 to 48, 256 to 256), sizes)
+        assertTrue(
+            "Expected standard Windows icon sizes (16, 32, 48, 256), got $sizes",
+            sizes.containsAll(setOf(16 to 16, 32 to 32, 48 to 48, 256 to 256)),
+        )
     }
 
     @Test

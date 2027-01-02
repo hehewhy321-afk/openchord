@@ -132,6 +132,7 @@ fun main() {
     val settings = DesktopSettingsStore(dirs.settingsFile())
     DesktopImageLoader.install(cacheDir = dirs.cacheDir)
     LyricsTranslation.cacheDir = dirs.cacheDir.toFile()
+    com.music.bitchord.playback.smart.ManualMixStore.attachFile(dirs.dataDir.resolve("manual_mixes.json").toFile())
 
     val authStore = DesktopAuthStore(dirs.configDir.resolve("auth.json"), deferLoad = true)
     val likesStore = DesktopLikesStore(
@@ -206,6 +207,16 @@ fun main() {
             },
             versionSwitchPending = viewModel.versionSwitchPending,
             versionSwitchTargetVideo = viewModel.versionSwitchTargetVideo,
+            downloadedIds = downloadsManager.downloadedIds,
+            downloadProgress = downloadsManager.activeProgress,
+            onToggleDownload = { song ->
+                when {
+                    song.localPath != null || song.videoId.startsWith("local:") -> Unit
+                    downloadsManager.activeProgress.value[song.videoId] != null -> viewModel.cancelDownload(song.videoId)
+                    song.videoId in downloadsManager.downloadedIds.value -> viewModel.removeDownload(song.videoId)
+                    else -> viewModel.downloadSong(song)
+                }
+            },
         ),
     )
 

@@ -113,12 +113,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.heightIn
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.music.bitchord.data.YtMusicRepository
@@ -167,6 +170,7 @@ import com.music.bitchord.ui.icons.OpenChordLikeFilled
 import com.music.bitchord.ui.icons.OpenChordLikeIcon
 import com.music.bitchord.ui.icons.OpenChordLikeOutlined
 import com.music.bitchord.ui.opendeck.AppearancePickerRequest
+import com.music.bitchord.ui.player.ManualMixSheet
 import com.music.bitchord.ui.player.NowPlayingScreen
 import com.music.bitchord.ui.player.RepeatModes
 import com.music.bitchord.ui.player.SyncedLyricsPanel
@@ -176,6 +180,7 @@ import com.music.bitchord.ui.screens.HomeScreen
 import com.music.bitchord.ui.screens.LibraryLink
 import com.music.bitchord.ui.screens.LibraryScreen
 import com.music.bitchord.ui.screens.MixesScreen
+import com.music.bitchord.ui.screens.NewScreen
 import com.music.bitchord.ui.screens.SearchScreen
 import com.music.openchord.desktop.DesktopAppIcon
 import com.music.openchord.desktop.DesktopAppInfo
@@ -388,6 +393,8 @@ fun DesktopShell(
     val hideTopPicks by viewModel.settings.hideTopPicks.collectAsStateWithLifecycle()
     val hideHomeMoods by viewModel.settings.hideHomeMoods.collectAsStateWithLifecycle()
     val squareVideoThumbnails by viewModel.settings.squareVideoThumbnails.collectAsStateWithLifecycle()
+    val showPlayerDownloadButton by viewModel.settings.showPlayerDownloadButton.collectAsStateWithLifecycle()
+    val smartFadeEnabled by viewModel.settings.smartFadeEnabled.collectAsStateWithLifecycle()
 
     SideEffect {
         VideoThumbnails.square = squareVideoThumbnails
@@ -420,6 +427,8 @@ fun DesktopShell(
     var lyricsOffsetOpen by remember { mutableStateOf(false) }
     var posterStudioOpen by remember { mutableStateOf(false) }
     var lyricVideoStudioOpen by remember { mutableStateOf(false) }
+    var desktopReleaseNotesOpen by remember { mutableStateOf(false) }
+    var manualMixPair by remember { mutableStateOf<Pair<Song, Song>?>(null) }
     var videoLyricsSplit by remember { mutableStateOf(true) }
     var playlistImportMode by remember { mutableStateOf<DesktopPlaylistImportMode?>(null) }
     var devicesDialogOpen by remember { mutableStateOf(false) }
@@ -514,21 +523,62 @@ fun DesktopShell(
                                 .fillMaxWidth(),
                         ) {
                             if (!minimalPlayerMode) {
-                                NavigationRail(
-                                    modifier = Modifier.fillMaxHeight(),
-                                    containerColor = MaterialTheme.colorScheme.surface,
-                                ) {
+                                val appLogo = remember { DesktopAppIcon.bitmap() }
+                                val discoverItems = listOf(
+                                    Triple(DesktopTab.HOME, "Home", BitChordIcons.Home),
+                                    Triple(DesktopTab.EXPLORE, "New", BitChordIcons.TabExplore),
+                                    Triple(DesktopTab.MIXES, "Mixes", BitChordIcons.TabRadio),
+                                )
+                                val libraryItems = listOf(
+                                    Triple(DesktopTab.LIBRARY, "Library", BitChordIcons.TabLibrary),
+                                    Triple(DesktopTab.REPLAY, "Replay", Icons.Rounded.BarChart),
+                                    Triple(DesktopTab.DOWNLOADS, "Downloads", BitChordIcons.Download),
+                                    Triple(DesktopTab.LOCAL, "Local", Icons.Rounded.Folder),
+                                )
+                                val extraItems = listOf(
+                                    Triple(DesktopTab.SOURCES, "Sources", Icons.Rounded.Cloud),
+                                    Triple(DesktopTab.SETTINGS, "Settings", Icons.Rounded.Settings),
+                                )
+                                val accountLabel = if (signedIn) {
+                                    (account?.name ?: activeSession?.name ?: "Account")
+                                        .substringBefore(' ')
+                                        .take(14)
+                                } else {
+                                    "Sign In"
+                                }
+                                val selectNavTab: (DesktopTab) -> Unit = { tab ->
+                                    viewModel.clearDetail()
+                                    onTextInputFocusChanged(false)
+                                    viewModel.selectTab(tab)
+                                }
+                                val openAccountModal: () -> Unit = {
+                                    if (signedIn) accountDialogOpen = true
+                                    else viewModel.openSignIn()
+                                }
+
+                                if (windowWidth >= 900.dp) {
+                                    // Apple Music-inspired translucent grouped sidebar
+                                    val sidebarSurface = MaterialTheme.colorScheme.surface
                                     Column(
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .verticalScroll(rememberScrollState()),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                            .width(216.dp)
+                                            .fillMaxHeight()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    listOf(
+                                                        sidebarSurface.copy(alpha = 0.92f),
+                                                        sidebarSurface.copy(alpha = 0.80f),
+                                                    ),
+                                                ),
+                                            )
+                                            .padding(horizontal = 12.dp, vertical = 14.dp),
                                     ) {
-                                        val appLogo = remember { DesktopAppIcon.bitmap() }
-                                        Column(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         ) {
                                             if (appLogo != null) {
                                                 Image(
@@ -536,106 +586,212 @@ fun DesktopShell(
                                                     contentDescription = DesktopAppInfo.APP_NAME,
                                                     modifier = Modifier
                                                         .size(36.dp)
-                                                        .clip(RoundedCornerShape(8.dp)),
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .border(
+                                                            1.dp,
+                                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                                                            RoundedCornerShape(10.dp),
+                                                        ),
                                                 )
                                             }
-                                            Text(
-                                                text = DesktopAppInfo.APP_NAME,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                        }
-
-                                        val navItems = listOf(
-                                            Triple(DesktopTab.HOME, "Home", BitChordIcons.Home),
-                                            Triple(DesktopTab.EXPLORE, "Explore", BitChordIcons.TabExplore),
-                                            Triple(DesktopTab.MIXES, "Mixes", BitChordIcons.TabRadio),
-                                            Triple(DesktopTab.LIBRARY, "Library", BitChordIcons.TabLibrary),
-                                            Triple(DesktopTab.REPLAY, "Replay", Icons.Rounded.BarChart),
-                                            Triple(DesktopTab.DOWNLOADS, "Downloads", BitChordIcons.Download),
-                                            Triple(DesktopTab.LOCAL, "Local", Icons.Rounded.Folder),
-                                            Triple(DesktopTab.SOURCES, "Sources", Icons.Rounded.Cloud),
-                                        )
-                                        navItems.forEach { (tab, label, icon) ->
-                                            NavigationRailItem(
-                                                selected = detailStack.isEmpty() && activeTab == tab,
-                                                onClick = {
-                                                    viewModel.clearDetail()
-                                                    onTextInputFocusChanged(false)
-                                                    viewModel.selectTab(tab)
-                                                },
-                                                icon = {
-                                                    Icon(
-                                                        imageVector = icon,
-                                                        contentDescription = label,
-                                                        modifier = Modifier.size(22.dp),
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = DesktopAppInfo.APP_NAME,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                )
+                                                Surface(
+                                                    onClick = { desktopReleaseNotesOpen = true },
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                                ) {
+                                                    Text(
+                                                        text = "v${DesktopAppInfo.versionName()}",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
                                                     )
-                                                },
-                                                label = { Text(label) },
-                                                colors = railItemColors,
-                                            )
+                                                }
+                                            }
+                                        }
+
+                                        Spacer(Modifier.height(14.dp))
+
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .verticalScroll(rememberScrollState()),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            DesktopSidebarSectionLabel("DISCOVER")
+                                            discoverItems.forEach { (tab, label, icon) ->
+                                                DesktopSidebarItem(
+                                                    label = label,
+                                                    icon = icon,
+                                                    selected = detailStack.isEmpty() && activeTab == tab,
+                                                    onClick = { selectNavTab(tab) },
+                                                )
+                                            }
+                                            Spacer(Modifier.height(10.dp))
+                                            DesktopSidebarSectionLabel("LIBRARY")
+                                            libraryItems.forEach { (tab, label, icon) ->
+                                                DesktopSidebarItem(
+                                                    label = label,
+                                                    icon = icon,
+                                                    selected = detailStack.isEmpty() && activeTab == tab,
+                                                    onClick = { selectNavTab(tab) },
+                                                )
+                                            }
+                                            Spacer(Modifier.height(10.dp))
+                                            DesktopSidebarSectionLabel("EXTRAS")
+                                            extraItems.forEach { (tab, label, icon) ->
+                                                DesktopSidebarItem(
+                                                    label = label,
+                                                    icon = icon,
+                                                    selected = detailStack.isEmpty() && activeTab == tab,
+                                                    onClick = { selectNavTab(tab) },
+                                                )
+                                            }
+                                        }
+
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(vertical = 8.dp),
+                                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                        )
+
+                                        Surface(
+                                            onClick = openAccountModal,
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (signInOpen || accountDialogOpen) {
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.AccountCircle,
+                                                    contentDescription = "Account",
+                                                    tint = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.size(22.dp),
+                                                )
+                                                Text(
+                                                    text = accountLabel,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
                                         }
                                     }
+                                } else {
+                                    NavigationRail(
+                                        modifier = Modifier.fillMaxHeight(),
+                                        containerColor = MaterialTheme.colorScheme.surface,
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .verticalScroll(rememberScrollState()),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                if (appLogo != null) {
+                                                    Image(
+                                                        bitmap = appLogo,
+                                                        contentDescription = DesktopAppInfo.APP_NAME,
+                                                        modifier = Modifier
+                                                            .size(34.dp)
+                                                            .clip(RoundedCornerShape(9.dp)),
+                                                    )
+                                                }
+                                                Text(
+                                                    text = "v${DesktopAppInfo.versionName()}",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .clickable { desktopReleaseNotesOpen = true }
+                                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                                )
+                                            }
 
-                                    HorizontalDivider(
-                                        modifier = Modifier
-                                            .width(48.dp)
-                                            .padding(vertical = 4.dp),
-                                        color = MaterialTheme.colorScheme.outline,
-                                    )
+                                            (discoverItems + libraryItems + listOf(Triple(DesktopTab.SOURCES, "Sources", Icons.Rounded.Cloud))).forEach { (tab, label, icon) ->
+                                                NavigationRailItem(
+                                                    selected = detailStack.isEmpty() && activeTab == tab,
+                                                    onClick = { selectNavTab(tab) },
+                                                    icon = {
+                                                        Icon(
+                                                            imageVector = icon,
+                                                            contentDescription = label,
+                                                            modifier = Modifier.size(22.dp),
+                                                        )
+                                                    },
+                                                    label = { Text(label) },
+                                                    colors = railItemColors,
+                                                )
+                                            }
+                                        }
 
-                                    NavigationRailItem(
-                                        selected = detailStack.isEmpty() && activeTab == DesktopTab.SETTINGS,
-                                        onClick = {
-                                            viewModel.clearDetail()
-                                            onTextInputFocusChanged(false)
-                                            viewModel.selectTab(DesktopTab.SETTINGS)
-                                        },
-                                        icon = {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Settings,
-                                                contentDescription = "Settings",
-                                                modifier = Modifier.size(22.dp),
-                                            )
-                                        },
-                                        label = { Text("Settings") },
-                                        colors = railItemColors,
-                                    )
+                                        HorizontalDivider(
+                                            modifier = Modifier
+                                                .width(48.dp)
+                                                .padding(vertical = 4.dp),
+                                            color = MaterialTheme.colorScheme.outline,
+                                        )
 
-                                    val accountLabel = if (signedIn) {
-                                        (account?.name ?: activeSession?.name ?: "Account")
-                                            .substringBefore(' ')
-                                            .take(10)
-                                    } else {
-                                        "Sign In"
+                                        NavigationRailItem(
+                                            selected = detailStack.isEmpty() && activeTab == DesktopTab.SETTINGS,
+                                            onClick = { selectNavTab(DesktopTab.SETTINGS) },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Settings,
+                                                    contentDescription = "Settings",
+                                                    modifier = Modifier.size(22.dp),
+                                                )
+                                            },
+                                            label = { Text("Settings") },
+                                            colors = railItemColors,
+                                        )
+
+                                        NavigationRailItem(
+                                            selected = signInOpen || accountDialogOpen,
+                                            onClick = openAccountModal,
+                                            icon = {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.AccountCircle,
+                                                    contentDescription = "Account",
+                                                    modifier = Modifier.size(22.dp),
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = accountLabel.take(10),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            },
+                                            colors = railItemColors,
+                                        )
+                                        Spacer(Modifier.height(8.dp))
                                     }
-                                    NavigationRailItem(
-                                        selected = signInOpen || accountDialogOpen,
-                                        onClick = {
-                                            if (signedIn) accountDialogOpen = true
-                                            else viewModel.openSignIn()
-                                        },
-                                        icon = {
-                                            Icon(
-                                                imageVector = Icons.Rounded.AccountCircle,
-                                                contentDescription = "Account",
-                                                modifier = Modifier.size(22.dp),
-                                            )
-                                        },
-                                        label = {
-                                            Text(
-                                                text = accountLabel,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        },
-                                        colors = railItemColors,
-                                    )
-                                    Spacer(Modifier.height(8.dp))
                                 }
 
-                                VerticalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
+                                VerticalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
                             }
 
                             Box(
@@ -742,6 +898,9 @@ fun DesktopShell(
                                                         searchHistory = searchHistory,
                                                         suggestions = suggestions,
                                                         typeaheadResults = typeaheadResults,
+                                                        exploreState = exploreState,
+                                                        onCategoryClick = viewModel::openMoodGenre,
+                                                        onRetryExplore = viewModel::loadExplore,
                                                         modifier = Modifier.weight(1f).fillMaxWidth(),
                                                     )
                                                 } else {
@@ -785,19 +944,19 @@ fun DesktopShell(
                                             Column(modifier = Modifier.fillMaxSize()) {
                                                 if (!minimalPlayerMode) {
                                                     DesktopFeedHeader(
-                                                        title = "Explore",
-                                                        refreshing = exploreRefreshing,
-                                                        onRefresh = viewModel::refreshExplore,
-                                                        refreshContentDescription = "Refresh Explore",
+                                                        title = "New",
+                                                        refreshing = homeRefreshing,
+                                                        onRefresh = viewModel::refreshHome,
+                                                        refreshContentDescription = "Refresh New",
                                                     )
                                                 }
-                                                ExploreScreen(
-                                                    state = exploreState,
+                                                NewScreen(
+                                                    state = visibleHomeState,
                                                     listState = exploreListState,
-                                                    onCategoryClick = viewModel::openMoodGenre,
-                                                    onRetry = viewModel::loadExplore,
-                                                    refreshing = exploreRefreshing,
-                                                    onRefresh = viewModel::refreshExplore,
+                                                    onItemClick = { item, shelf -> viewModel.openShelfItem(item, shelf) },
+                                                    onRetry = viewModel::loadHome,
+                                                    refreshing = homeRefreshing,
+                                                    onRefresh = viewModel::refreshHome,
                                                     pullState = explorePullState,
                                                     contentPadding = PaddingValues(top = 6.dp, bottom = 16.dp),
                                                     showTitle = false,
@@ -1053,6 +1212,9 @@ fun DesktopShell(
                                                     searchHistory = searchHistory,
                                                     suggestions = suggestions,
                                                     typeaheadResults = typeaheadResults,
+                                                    exploreState = exploreState,
+                                                    onCategoryClick = viewModel::openMoodGenre,
+                                                    onRetryExplore = viewModel::loadExplore,
                                                     modifier = Modifier.weight(1f).fillMaxWidth(),
                                                 )
                                             }
@@ -1247,6 +1409,8 @@ fun DesktopShell(
                                 },
                                 connectedPeerCount = connectedPeers.size,
                                 onOpenDevices = { devicesDialogOpen = true },
+                                showDownloadButton = showPlayerDownloadButton,
+                                mixingActive = smartFadeEnabled && playbackState.isPlaying,
                             )
                         }
                     }
@@ -1357,6 +1521,9 @@ fun DesktopShell(
                                 windowWidth = windowWidth,
                                 windowHeight = windowHeight,
                                 menuOpen = { playerMenuOpen },
+                                onOpenManualMix = queue.getOrNull(currentIndex + 1)?.let { nextSong ->
+                                    { manualMixPair = playingSong to nextSong }
+                                },
                                 onRequestCollapse = viewModel::collapsePlayer,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -1599,6 +1766,73 @@ fun DesktopShell(
                     )
                 }
 
+                manualMixPair?.let { (outSong, inSong) ->
+                    ManualMixSheet(
+                        outSong = outSong,
+                        inSong = inSong,
+                        onApplied = { recipe ->
+                            viewModel.showMessage("Saved ${recipe.preset.label} mix (${recipe.bars} bars)")
+                        },
+                        onDismiss = { manualMixPair = null },
+                    )
+                }
+
+                if (desktopReleaseNotesOpen) {
+                    AlertDialog(
+                        onDismissRequest = { desktopReleaseNotesOpen = false },
+                        title = { Text("OpenChord Desktop v${DesktopAppInfo.versionName()}") },
+                        text = {
+                            Column(
+                                modifier = Modifier
+                                    .heightIn(max = 360.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "What's New",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = "• Apple-Style Sidebar & Floating Glass Player Bar: Translucent grouped sidebar, clickable version pill, New discovery tab, and merged Search browse categories.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Text(
+                                    text = "• Manual AutoMix Studio & Mixing Ripple: Craft Spotify-style dual-waveform transitions with 6 presets and EQ/volume/FX curves directly from the queue Mix pill.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Text(
+                                    text = "• 18 Lyric Motion Styles, Poster Studio & Lyric Video Studio: Live animated lyrics, shareable posters, and dynamic-duration MP4 lyric videos.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Text(
+                                    text = "• Liquid Download Button, 3D Artwork Tilt & Wioland Lossless: One-tap player download morph, depth tilt, and Wioland/Wiochord Lossless in Source Catalog.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Text(
+                                    text = "• OpenChord Connect & Audio Lab: Encrypted Phone ↔ PC handoff plus full parametric EQ, AutoEQ, and live DSP.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(
+                                onClick = {
+                                    desktopReleaseNotesOpen = false
+                                    viewModel.checkForUpdates(userInitiated = true)
+                                },
+                            ) {
+                                Text("Check for Updates")
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { desktopReleaseNotesOpen = false }) {
+                                Text("Close")
+                            }
+                        },
+                    )
+                }
+
                 DesktopBorderLightOverlay(
                     effect = borderEffect,
                     intensity = borderEffectIntensity,
@@ -1609,6 +1843,64 @@ fun DesktopShell(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun DesktopSidebarSectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 10.sp,
+            letterSpacing = 0.8.sp,
+        ),
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+    )
+}
+
+@Composable
+private fun DesktopSidebarItem(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val bg = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+    } else {
+        Color.Transparent
+    }
+    val fg = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.84f)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = fg,
+            modifier = Modifier.size(19.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) MaterialTheme.colorScheme.onSurface else fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -1680,6 +1972,9 @@ private fun DesktopSearchBody(
     searchHistory: List<SearchHistoryEntity>,
     suggestions: List<String>,
     typeaheadResults: List<com.music.bitchord.data.model.SearchResult>,
+    exploreState: UiState<List<com.music.bitchord.data.model.MoodGenreSection>>? = null,
+    onCategoryClick: ((com.music.bitchord.data.model.MoodGenre) -> Unit)? = null,
+    onRetryExplore: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     SearchScreen(
@@ -1750,6 +2045,9 @@ private fun DesktopSearchBody(
         },
         onHistoryRemove = viewModel::removeSearchHistory,
         onHistoryClear = viewModel::clearSearchHistory,
+        exploreState = exploreState,
+        onCategoryClick = onCategoryClick,
+        onRetryExplore = onRetryExplore,
         contentPadding = PaddingValues(bottom = 16.dp),
         topPadding = 0.dp,
         showField = false,

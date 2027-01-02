@@ -86,6 +86,14 @@ object ModuleCatalogClient {
             adds = setOf(ModuleFeatureKind.AUDIO_SOURCE),
             author = "Built-in",
         ),
+        CatalogEntry(
+            id = "art.wiochord.lossless",
+            name = "Wioland & ⚡ Wiochord Lossless ⚡",
+            description = "Lossless and Hi-Res music sources sorted fastest-to-slowest with automatic cascading failover",
+            url = "https://raw.githubusercontent.com/Wiojelt/WioLand/main/bitchord/manifest.json",
+            adds = setOf(ModuleFeatureKind.AUDIO_SOURCE),
+            author = "WioJelt",
+        ),
     )
 
     suspend fun fetchCatalog(

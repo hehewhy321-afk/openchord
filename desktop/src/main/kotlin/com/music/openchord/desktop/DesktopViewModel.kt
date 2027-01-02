@@ -1048,6 +1048,7 @@ class DesktopViewModel(
         when (tab) {
             DesktopTab.HOME -> onHomeShown()
             DesktopTab.EXPLORE -> if (!exploreAttempted) loadExplore()
+            DesktopTab.SEARCH -> if (!exploreAttempted) loadExplore()
             DesktopTab.MIXES -> if (signedIn.value && !mixesAttempted) loadMixes()
             DesktopTab.LIBRARY -> if (signedIn.value && !libraryAttempted) {
                 loadLibrary()

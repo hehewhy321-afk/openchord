@@ -2388,14 +2388,14 @@ internal fun LyricsPanel(
                 val style = if (isSynced) {
                     MaterialTheme.typography.headlineLarge.copy(
                         fontSize = (34f * lyricsTextScale).sp,
-                        lineHeight = (41f * lyricsTextScale * lyricsLineSpacingScale).sp,
+                        lineHeight = (45f * lyricsTextScale * lyricsLineSpacingScale).sp,
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                     )
                 } else {
                     MaterialTheme.typography.headlineMedium.copy(
                         fontSize = (30f * lyricsTextScale).sp,
-                        lineHeight = (38f * lyricsTextScale * lyricsLineSpacingScale).sp,
+                        lineHeight = (42f * lyricsTextScale * lyricsLineSpacingScale).sp,
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                     )

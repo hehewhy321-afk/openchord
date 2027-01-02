@@ -1038,6 +1038,7 @@ fun NowPlayingScreen(
      * rather than a still of it.
      */
     onLiveCanvasChanged: (Boolean) -> Unit = {},
+    onOpenManualMix: (() -> Unit)? = null,
     onRequestCollapse: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -1150,6 +1151,7 @@ fun NowPlayingScreen(
     // A music video plays its own picture where the sleeve is — see
     // [MusicVideoSurface] — and takes the place of any animated cover.
     val videoMode = showsMusicVideo(song)
+    val artworkTilt = PlayerPlatform.host.rememberArtworkTilt()
     // Square video thumbnails: the picture takes the sleeve's own slot, cropped
     // to it, in place of the full-width box at the video's shape.
     val squareVideo = videoMode && VideoThumbnails.square
@@ -4506,6 +4508,12 @@ fun NowPlayingScreen(
                                     scaleX = idle
                                     scaleY = idle
                                     translationX = swipeSettle.value * (1f - p())
+                                    if (!videoMode && !lyricsOpen && !queueOpen && PlayerSettings.artwork3dTilt.value && !PlayerSettings.reduceAnimation.value) {
+                                        val (tx, ty) = artworkTilt.value
+                                        rotationX = ty * 9f * (1f - p())
+                                        rotationY = -tx * 9f * (1f - p())
+                                        cameraDistance = 14f * this.density
+                                    }
                                 }
                                 // Collapsed, the sleeve is the way back: tapping the
                                 // thumbnail puts the queue or the lyrics away again.
@@ -4869,6 +4877,20 @@ fun NowPlayingScreen(
                                 hazeState = playerHaze,
                                 overlayOpen = { overlayOpen.value },
                             ) {
+                                val showPlayerDl by PlayerSettings.showPlayerDownloadButton.collectAsStateWithLifecycle()
+                                if (showPlayerDl && song.localUri == null && song.videoId.isNotBlank()) {
+                                    val dlState by remember(song.videoId) {
+                                        PlayerPlatform.host.downloadState(song)
+                                    }.collectAsStateWithLifecycle()
+                                    com.music.bitchord.ui.components.LiquidDownloadButton(
+                                        state = dlState,
+                                        onClick = { PlayerPlatform.host.toggleDownload(song) },
+                                        size = 34.dp,
+                                        iconSize = 18.dp,
+                                        tint = Color.White,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                }
                                 val liked = likeStatus == LikeStatus.LIKE
                                 CircleGlyph(
                                     icon = if (liked) OpenChordLikeFilled else OpenChordLikeOutlined,
@@ -5103,7 +5125,14 @@ fun NowPlayingScreen(
                                     onCycleRepeat = onCycleRepeat,
                                     onToggleAutoplay = onToggleAutoplay,
                                     onToggleAutoMix = { PlayerSettings.setSmartFadeEnabled(!autoMixOn) },
-                                    onToggleMix = { PlayerSettings.setMixEnabled(!mixOn) },
+                                    onToggleMix = {
+                                        if (onOpenManualMix != null) {
+                                            if (!autoMixOn) PlayerSettings.setSmartFadeEnabled(true)
+                                            onOpenManualMix()
+                                        } else {
+                                            PlayerSettings.setMixEnabled(!mixOn)
+                                        }
+                                    },
                                     autoMixToggleable = !bitPerfect,
                                     mixToggleable = !bitPerfect && !liveParty.inParty && !song.isVideo,
                                     modifier = Modifier.padding(horizontal = 20.dp),

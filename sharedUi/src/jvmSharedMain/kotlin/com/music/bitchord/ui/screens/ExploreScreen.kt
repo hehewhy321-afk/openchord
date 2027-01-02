@@ -128,7 +128,7 @@ fun ExploreScreen(
 }
 
 @Composable
-private fun MoodGenreRow(
+internal fun MoodGenreRow(
     row: List<MoodGenre>,
     columns: Int,
     onCategoryClick: (MoodGenre) -> Unit,
@@ -346,7 +346,7 @@ private fun moodColumns(available: Dp): Int {
 }
 
 @Composable
-private fun ExploreSkeletonRows(columns: Int) {
+internal fun ExploreSkeletonRows(columns: Int) {
     Column(Modifier.padding(horizontal = PAGE_GUTTER)) {
         repeat(6) {
             Row(

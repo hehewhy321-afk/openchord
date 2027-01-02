@@ -1352,7 +1352,19 @@ object Downloads {
                 }
 
                 val name = DownloadStore.fileNameFor(track, route.extension)
-                val alreadyThere = DownloadStore.existing(context, name)
+                val playlistSubfolder = if (
+                    AppSettings.exportDownloads.value &&
+                    AppSettings.exportByPlaylistFolder.value &&
+                    track.playbackSourceType == com.music.bitchord.data.model.PlaybackSourceType.BROWSE &&
+                    track.playbackSourceId?.let {
+                        it.startsWith("VL") || it.startsWith("PL") || it.startsWith("local:playlist:")
+                    } == true
+                ) {
+                    DownloadStore.sanitizeSubfolder(track.playbackSource)
+                } else {
+                    null
+                }
+                val alreadyThere = DownloadStore.existing(context, name, playlistSubfolder)
                 if (alreadyThere != null && isOwnedDownload(id, alreadyThere.toString(), _saved.value)) {
                     // Only this song's own earlier file may be adopted. Two
                     // different recordings can sanitise to the same name.
@@ -1400,7 +1412,7 @@ object Downloads {
 
                 // Reservation and allocation happen together, so two workers
                 // finishing the same artist/title cannot choose one name.
-                val destination = DownloadStore.reserveAndBegin(context, name, route.mimeType)
+                val destination = DownloadStore.reserveAndBegin(context, name, route.mimeType, playlistSubfolder)
                 pending = destination
                 destination.openStream().use { sink ->
                     var checkedAt = 0L
@@ -1429,6 +1441,11 @@ object Downloads {
                 val savedUri = destination.commit()
                 pending = null
                 remember(song, track, savedUri, route.downloadFormat, artworkUri)
+                if (AppSettings.offlineCanvasDownload.value) {
+                    runCatching {
+                        com.music.bitchord.data.canvas.CanvasRepository.canvasFor(track)
+                    }
+                }
                 DownloadSession.done(id)
                 clear(id)
                 Log.d(TAG, "saved $name")

@@ -42,6 +42,14 @@ object CanvasRepository {
     private const val TAG = "CanvasRepository"
     private const val CACHE_SIZE = 64
 
+    @Volatile
+    private var appContext: android.content.Context? = null
+
+    fun attachContext(context: android.content.Context) {
+        appContext = context.applicationContext
+        com.music.bitchord.data.artwork.CustomArtworkStore.init(context.applicationContext)
+    }
+
     /**
      * A settled answer for one track or release.
      *
@@ -74,6 +82,10 @@ object CanvasRepository {
      * ([NowPlayingScreen], which checks [AppSettings.canvasOverCellular]).
      */
     suspend fun canvasFor(song: Song): CanvasArtwork? {
+        appContext?.let { ctx ->
+            com.music.bitchord.data.artwork.CustomArtworkStore.videoCanvasForSong(song, ctx)?.let { return it }
+            OfflineCanvasStore.localArtworkFor(ctx, song.videoId)?.let { return it }
+        }
         // Only skip when there is no catalogue identity to search on.
         if (song.videoId.isBlank() && (song.localUri != null || song.localPath != null)) return null
 
@@ -91,7 +103,7 @@ object CanvasRepository {
         val spotifyDisabled = AppSettings.disableSpotifyCanvas.value
         val key = cacheKey("song|${song.videoId}", spotifyFirst, spotifyDisabled)
 
-        return resolve(key, album != null) {
+        val found = resolve(key, album != null) {
             if (spotifyFirst) {
                 firstHit(
                     { if (AppSettings.disableSpotifyCanvas.value) null else SpotifyCanvas.search(title, artist, album) },
@@ -108,6 +120,11 @@ object CanvasRepository {
                 ) { it.matches(title, artist, album) }
             }
         }
+        val ctx = appContext
+        if (found != null && ctx != null && AppSettings.offlineCanvasDownload.value) {
+            runCatching { OfflineCanvasStore.saveFromArtwork(ctx, song, found) }
+        }
+        return found
     }
 
     /**
@@ -157,6 +174,10 @@ object CanvasRepository {
      * through the settling delay again to arrive back at the same clip.
      */
     fun cached(song: Song): CanvasArtwork? {
+        appContext?.let { ctx ->
+            com.music.bitchord.data.artwork.CustomArtworkStore.videoCanvasForSong(song, ctx)?.let { return it }
+            OfflineCanvasStore.localArtworkFor(ctx, song.videoId)?.let { return it }
+        }
         val key = cacheKey(
             base = "song|${song.videoId}",
             spotifyFirst = AppSettings.effectivePrioritizeSpotifyCanvas.value,

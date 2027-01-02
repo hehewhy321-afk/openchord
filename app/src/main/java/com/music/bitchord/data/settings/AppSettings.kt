@@ -289,6 +289,21 @@ object AppSettings {
      */
     val exportDownloads = MutableStateFlow(false)
 
+    /** Organize exported compatible downloads into `Music/OpenChord/<Playlist Name>/`. */
+    val exportByPlaylistFolder = MutableStateFlow(false)
+
+    /** Optionally save Canvas / motion artwork clips locally for offline playback. */
+    val offlineCanvasDownload = MutableStateFlow(false)
+
+    /** Show the "Resume album / playlist" card directly above tracklists. */
+    val showResumeBanner = MutableStateFlow(true)
+
+    /** Show the interactive liquid-glass download button right beside Like inside Now Playing. */
+    val showPlayerDownloadButton = MutableStateFlow(true)
+
+    /** Subtle 3D gyroscope artwork tilt + moving specular sheen on Now Playing covers. */
+    val artwork3dTilt = MutableStateFlow(true)
+
     /**
      * Check the playlists downloaded whole for newly added songs and download
      * them, in the background. Off by default: it spends data and storage
@@ -1240,6 +1255,11 @@ object AppSettings {
         downloadQuality.value = readDownloadQuality()
         wifiOnlyDownloads.value = prefs.getBoolean(KEY_WIFI_ONLY_DOWNLOADS, true)
         exportDownloads.value = prefs.getBoolean(KEY_EXPORT_DOWNLOADS, false)
+        exportByPlaylistFolder.value = prefs.getBoolean(KEY_EXPORT_BY_PLAYLIST_FOLDER, false)
+        offlineCanvasDownload.value = prefs.getBoolean(KEY_OFFLINE_CANVAS_DOWNLOAD, false)
+        showResumeBanner.value = prefs.getBoolean(KEY_SHOW_RESUME_BANNER, true)
+        showPlayerDownloadButton.value = prefs.getBoolean(KEY_SHOW_PLAYER_DOWNLOAD_BUTTON, true)
+        artwork3dTilt.value = prefs.getBoolean(KEY_ARTWORK_3D_TILT, true)
         syncDownloadedPlaylists.value = prefs.getBoolean(KEY_SYNC_DOWNLOADED_PLAYLISTS, false)
         downloadLikedSongs.value = prefs.getBoolean(KEY_DOWNLOAD_LIKED_SONGS, false)
         crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 0)
@@ -2859,6 +2879,31 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_EXPORT_DOWNLOADS, value).apply()
     }
 
+    fun setExportByPlaylistFolder(value: Boolean) {
+        exportByPlaylistFolder.value = value
+        prefs.edit().putBoolean(KEY_EXPORT_BY_PLAYLIST_FOLDER, value).apply()
+    }
+
+    fun setOfflineCanvasDownload(value: Boolean) {
+        offlineCanvasDownload.value = value
+        prefs.edit().putBoolean(KEY_OFFLINE_CANVAS_DOWNLOAD, value).apply()
+    }
+
+    fun setShowResumeBanner(value: Boolean) {
+        showResumeBanner.value = value
+        prefs.edit().putBoolean(KEY_SHOW_RESUME_BANNER, value).apply()
+    }
+
+    fun setShowPlayerDownloadButton(value: Boolean) {
+        showPlayerDownloadButton.value = value
+        prefs.edit().putBoolean(KEY_SHOW_PLAYER_DOWNLOAD_BUTTON, value).apply()
+    }
+
+    fun setArtwork3dTilt(value: Boolean) {
+        artwork3dTilt.value = value
+        prefs.edit().putBoolean(KEY_ARTWORK_3D_TILT, value).apply()
+    }
+
     fun setSyncDownloadedPlaylists(value: Boolean) {
         syncDownloadedPlaylists.value = value
         prefs.edit().putBoolean(KEY_SYNC_DOWNLOADED_PLAYLISTS, value).apply()
@@ -3351,6 +3396,11 @@ object AppSettings {
     private const val KEY_QUALITY_DOWNLOAD = "audio_quality_download"
     private const val KEY_WIFI_ONLY_DOWNLOADS = "wifi_only_downloads"
     private const val KEY_EXPORT_DOWNLOADS = "export_downloads"
+    private const val KEY_EXPORT_BY_PLAYLIST_FOLDER = "export_by_playlist_folder"
+    private const val KEY_OFFLINE_CANVAS_DOWNLOAD = "offline_canvas_download"
+    private const val KEY_SHOW_RESUME_BANNER = "show_resume_banner"
+    private const val KEY_SHOW_PLAYER_DOWNLOAD_BUTTON = "show_player_download_button"
+    private const val KEY_ARTWORK_3D_TILT = "artwork_3d_tilt"
     private const val KEY_SYNC_DOWNLOADED_PLAYLISTS = "sync_downloaded_playlists"
     private const val KEY_DOWNLOAD_LIKED_SONGS = "download_liked_songs"
     private const val KEY_CROSSFADE = "crossfade_seconds"

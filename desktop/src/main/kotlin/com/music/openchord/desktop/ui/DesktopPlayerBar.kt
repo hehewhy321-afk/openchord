@@ -1,6 +1,13 @@
 package com.music.openchord.desktop.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,12 +22,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.OndemandVideo
@@ -30,7 +37,6 @@ import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,12 +53,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.ui.components.LiquidDownloadButton
+import com.music.bitchord.ui.components.TrackDownloadUi
 import com.music.bitchord.ui.icons.OpenChordLikeIcon
 import com.music.bitchord.ui.player.ThinSlider
 import com.music.bitchord.data.model.artworkAt
@@ -92,17 +103,45 @@ fun DesktopPlayerBar(
     onToggleFloatingLyrics: () -> Unit = {},
     connectedPeerCount: Int = 0,
     onOpenDevices: () -> Unit = {},
+    showDownloadButton: Boolean = true,
+    mixingActive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val artShape = coverCornerShape(8.dp)
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp,
+    val artShape = coverCornerShape(10.dp)
+    val barShape = RoundedCornerShape(18.dp)
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val outlineColor = MaterialTheme.colorScheme.outline
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(barShape)
+                .border(
+                    width = 1.dp,
+                    color = outlineColor.copy(alpha = 0.55f),
+                    shape = barShape,
+                ),
+            shape = barShape,
+            color = Color.Transparent,
+            shadowElevation = 10.dp,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                surfaceColor.copy(alpha = 0.94f),
+                                surfaceColor.copy(alpha = 0.86f),
+                            ),
+                        ),
+                    ),
+            ) {
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val isCompact = maxWidth < 840.dp
                 val isWide = maxWidth > 1200.dp
                 val horizontalPadding = if (isCompact) 10.dp else 16.dp
@@ -174,14 +213,58 @@ fun DesktopPlayerBar(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = currentSong?.artist?.ifBlank { "OpenChord Desktop" }
-                                        ?: "Pick a track to start",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = currentSong?.artist?.ifBlank { "OpenChord Desktop" }
+                                            ?: "Pick a track to start",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (mixingActive) {
+                                        val pulse = rememberInfiniteTransition(label = "mixingPulse")
+                                        val dotAlpha by pulse.animateFloat(
+                                            initialValue = 0.35f,
+                                            targetValue = 1f,
+                                            animationSpec = infiniteRepeatable(
+                                                animation = tween(850, easing = LinearEasing),
+                                                repeatMode = RepeatMode.Reverse,
+                                            ),
+                                            label = "mixingDotAlpha",
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(5.dp)
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            MaterialTheme.colorScheme.primary.copy(alpha = dotAlpha),
+                                                        ),
+                                                )
+                                                Text(
+                                                    text = "Mixing",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                         IconButton(
@@ -198,6 +281,22 @@ fun DesktopPlayerBar(
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
                                 modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        if (showDownloadButton && currentSong != null && canDownload) {
+                            val dlUi = when {
+                                downloadProgress != null -> TrackDownloadUi.Downloading(downloadProgress)
+                                isDownloaded -> TrackDownloadUi.Downloaded
+                                else -> TrackDownloadUi.Idle
+                            }
+                            Spacer(Modifier.width(2.dp))
+                            LiquidDownloadButton(
+                                state = dlUi,
+                                onClick = onToggleDownload,
+                                size = actionButtonSize,
+                                iconSize = 16.dp,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                accent = MaterialTheme.colorScheme.secondary,
                             )
                         }
                     }
@@ -366,40 +465,6 @@ fun DesktopPlayerBar(
                             }
                         }
 
-                        if (currentSong != null && canDownload) {
-                            IconButton(
-                                onClick = onToggleDownload,
-                                modifier = Modifier.size(actionButtonSize),
-                            ) {
-                                when {
-                                    downloadProgress != null -> {
-                                        CircularProgressIndicator(
-                                            progress = { downloadProgress.coerceIn(0f, 1f) },
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp,
-                                            color = MaterialTheme.colorScheme.secondary,
-                                        )
-                                    }
-                                    isDownloaded -> {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DownloadDone,
-                                            contentDescription = "Remove Download",
-                                            tint = MaterialTheme.colorScheme.secondary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                    else -> {
-                                        Icon(
-                                            imageVector = BitChordIcons.Download,
-                                            contentDescription = "Download Track",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
                         if (!isCompact) {
                             IconButton(
                                 onClick = onOpenAppearance,
@@ -519,6 +584,7 @@ fun DesktopPlayerBar(
             }
         }
     }
+}
 }
 
 private fun formatDurationMs(ms: Long): String {

@@ -44,9 +44,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import com.music.bitchord.ui.components.TrackDownloadUi
 
 /**
  * Desktop implementation of [PlayerHost], bridging `:sharedUi` player infrastructure
@@ -68,6 +70,9 @@ class DesktopPlayerHost(
     private val onOpenEqualizer: (() -> Unit)? = null,
     override val versionSwitchPending: StateFlow<Boolean> = MutableStateFlow(false).asStateFlow(),
     override val versionSwitchTargetVideo: StateFlow<Boolean?> = MutableStateFlow(null).asStateFlow(),
+    private val downloadedIds: StateFlow<Set<String>> = MutableStateFlow<Set<String>>(emptySet()).asStateFlow(),
+    private val downloadProgress: StateFlow<Map<String, Float>> = MutableStateFlow<Map<String, Float>>(emptyMap()).asStateFlow(),
+    private val onToggleDownload: ((Song) -> Unit)? = null,
 ) : PlayerHost {
 
     override val canToggleVersion: Boolean get() = onSelectVersion != null
@@ -80,6 +85,32 @@ class DesktopPlayerHost(
 
     override fun openEqualizer() {
         onOpenEqualizer?.invoke()
+    }
+
+    override fun downloadState(song: Song): StateFlow<TrackDownloadUi> {
+        if (song.localPath != null || song.videoId.startsWith("local:")) {
+            return MutableStateFlow(TrackDownloadUi.Downloaded).asStateFlow()
+        }
+        return combine(downloadedIds, downloadProgress) { saved, active ->
+            val progress = active[song.videoId]
+            when {
+                progress != null -> TrackDownloadUi.Downloading(progress)
+                song.videoId in saved -> TrackDownloadUi.Downloaded
+                else -> TrackDownloadUi.Idle
+            }
+        }.stateIn(
+            scope = scope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = when {
+                downloadProgress.value[song.videoId] != null -> TrackDownloadUi.Downloading(downloadProgress.value[song.videoId])
+                song.videoId in downloadedIds.value -> TrackDownloadUi.Downloaded
+                else -> TrackDownloadUi.Idle
+            },
+        )
+    }
+
+    override fun toggleDownload(song: Song) {
+        onToggleDownload?.invoke(song)
     }
 
     override fun sendPartyReaction(emoji: String) = onSendPartyReaction(emoji)

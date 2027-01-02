@@ -183,6 +183,10 @@ fun SongActionsMenu(
     onOpenEqualizer: (() -> Unit)? = null,
     /** Opens Poster Studio seeded with this song. */
     onOpenPoster: (() -> Unit)? = null,
+    /** Opens custom artwork/GIF/video picker for this track. */
+    onCustomArtwork: (() -> Unit)? = null,
+    hasCustomArtwork: Boolean = false,
+    onClearCustomArtwork: (() -> Unit)? = null,
     /** Opens Lyric Video Studio for this song. */
     onOpenLyricVideo: (() -> Unit)? = null,
     /** Opens the OpenDeck / Classic Appearance bottom sheet from the player menu. */
@@ -477,6 +481,22 @@ fun SongActionsMenu(
                     label = stringResource(R.string.lyric_video_title),
                     accent = palette.accent,
                     onClick = it,
+                )
+            }
+            onCustomArtwork?.let {
+                ActionRow(
+                    icon = SfIcons.Appearance,
+                    label = if (hasCustomArtwork) "Change custom artwork" else "Custom artwork / Canvas",
+                    accent = palette.accent,
+                    onClick = it,
+                )
+            }
+            if (hasCustomArtwork && onClearCustomArtwork != null) {
+                ActionRow(
+                    icon = SfIcons.DeleteSweep,
+                    label = "Reset custom artwork",
+                    accent = palette.accent,
+                    onClick = onClearCustomArtwork,
                 )
             }
             // Last: the one row here nobody reaches for by accident.

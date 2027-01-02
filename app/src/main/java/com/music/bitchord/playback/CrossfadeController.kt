@@ -1123,8 +1123,43 @@ class CrossfadeController(
         )
         val natural = MixPlanner.plan(input)
         val seam = seamReason(currentItem, nextItem, duration / 1000.0, natural.mixOutSec)
-        val mix = if (seam != null) MixPlanner.plan(input.copy(seamReason = seam)) else natural
-        val plan = MixPlanner.toTransitionPlan(mix)
+        val manualRecipe = com.music.bitchord.playback.smart.ManualMixStore.recipeFor(
+            currentItem.mediaId,
+            nextItem.mediaId,
+        )
+        val mix = if (seam != null && manualRecipe == null) {
+            MixPlanner.plan(input.copy(seamReason = seam))
+        } else {
+            natural
+        }
+        val basePlan = MixPlanner.toTransitionPlan(mix)
+        val plan = when {
+            manualRecipe != null -> com.music.bitchord.playback.smart.applyManualRecipe(
+                base = basePlan,
+                recipe = manualRecipe,
+                outDurationSec = duration / 1000.0,
+                outBpm = currentAnalysis.bpm,
+            )
+            // Never silently skip a mix with a dead gapless cut when AutoMix is on and not same-album/late-seek.
+            basePlan.transitionStyle == com.music.bitchord.playback.smart.TransitionStyle.GAPLESS &&
+                seam == null &&
+                duration > 18_000L -> {
+                val durSec = duration / 1000.0
+                val fallbackFade = 6.0
+                val endSec = (durSec - 0.3).coerceAtLeast(fallbackFade)
+                basePlan.copy(
+                    markerVisible = true,
+                    reason = "auto fallback equal-power crossfade (${fallbackFade.toInt()}s)",
+                    transitionStart = (endSec - fallbackFade).coerceAtLeast(0.0),
+                    transitionEnd = endSec,
+                    fadeSeconds = fallbackFade,
+                    transitionStyle = com.music.bitchord.playback.smart.TransitionStyle.EQUAL_POWER,
+                    mixStyle = "equal_power_fallback",
+                    mixStyleName = "Smooth Crossfade",
+                )
+            }
+            else -> basePlan
+        }
         // One line per distinct verdict rather than one per 250ms tick, so the
         // log says what the planner decided for this pair without burying it.
         val verdict = "${plan.mixStyle}|${plan.transitionStyle}|fade=${plan.fadeMs}" +

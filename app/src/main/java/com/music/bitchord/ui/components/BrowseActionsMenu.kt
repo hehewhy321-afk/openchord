@@ -151,6 +151,9 @@ fun BrowseActionsMenu(
      */
     onRenameInSheet: (() -> Unit)? = null,
     startRenaming: Boolean = false,
+    onCustomArtwork: (() -> Unit)? = null,
+    hasCustomArtwork: Boolean = false,
+    onClearCustomArtwork: (() -> Unit)? = null,
 ) {
     var renaming by remember { mutableStateOf(startRenaming) }
     var confirmingDelete by remember { mutableStateOf(false) }
@@ -272,6 +275,20 @@ fun BrowseActionsMenu(
             }
             onReorder?.let {
                 ActionRow(SfIcons.Reorder, stringResource(R.string.reorder_songs), onClick = it)
+            }
+            onCustomArtwork?.let {
+                ActionRow(
+                    icon = SfIcons.Appearance,
+                    label = if (hasCustomArtwork) "Change custom artwork" else "Custom artwork / Canvas",
+                    onClick = it,
+                )
+            }
+            if (hasCustomArtwork && onClearCustomArtwork != null) {
+                ActionRow(
+                    icon = SfIcons.DeleteSweep,
+                    label = "Reset custom artwork",
+                    onClick = onClearCustomArtwork,
+                )
             }
             if (onDelete != null) {
                 if (confirmingDelete) {

@@ -693,23 +693,27 @@ fun DesktopSettingsScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "• OpenChord Connect (Phone ↔ PC): Pair over Wi-Fi, hotspot, or USB tether with encrypted LAN sync and one-tap Play on PC / Play on Phone handoff.",
+                        text = "• Apple-Style Desktop Shell & Floating Glass Player Bar: Translucent grouped sidebar with clickable version release notes, New discovery tab, and merged Search browse categories.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text(
-                        text = "• Playlist Search & Sort: Filter tracks inside Albums and Playlists and sort by Default, Title, Artist, or Duration with sorted playback queuing.",
+                        text = "• Manual AutoMix Studio & Mixing Ripple: Craft Spotify-style dual-waveform transitions with 6 presets and EQ/volume/FX curves directly from the queue Mix pill.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text(
-                        text = "• Hide Player Handle: Toggle the top drag pill inside Now Playing from Appearance Studio.",
+                        text = "• 18 Lyric Motion Styles, Poster Studio & Lyric Video Studio: Live animated lyrics, shareable posters, and dynamic-duration MP4 lyric videos.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text(
-                        text = "• Multi-Format Playlist Import: Import CSV, TSV, M3U/M3U8, PLS, XSPF, JSON, and TXT playlists with missing-song auto-find.",
+                        text = "• Liquid Download Button, 3D Artwork Tilt & Wioland Lossless: One-tap player download state morph, subtle cover tilt, and Wioland/Wiochord Lossless in Source Catalog.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text(
-                        text = "• Audio Lab & Sources: Full parametric EQ, AutoEQ presets, DSP effects, and pluggable lossless sources.",
+                        text = "• OpenChord Connect, Playlist Search/Sort & Multi-Format Import: Pair Phone ↔ PC, filter & sort tracks, and import CSV/M3U/PLS/XSPF/JSON/TXT playlists.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = "• Mochy Audio Lab & Sources: Full parametric EQ, AutoEQ presets, DSP effects, and pluggable lossless sources.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -871,6 +875,9 @@ private fun AppearanceAndStudioSection(
     val deckLayout by settings.deckLayout.collectAsStateWithLifecycle()
     val playerSliderStyle by settings.playerSliderStyle.collectAsStateWithLifecycle()
     val visualizerStyle by settings.visualizerStyle.collectAsStateWithLifecycle()
+    val artwork3dTilt by settings.artwork3dTilt.collectAsStateWithLifecycle()
+    val showPlayerDownloadButton by settings.showPlayerDownloadButton.collectAsStateWithLifecycle()
+    val showResumeBanner by settings.showResumeBanner.collectAsStateWithLifecycle()
     var inlineStudioExpanded by remember { mutableStateOf(false) }
 
     // Mochy Customise Studio hero card
@@ -1015,6 +1022,27 @@ private fun AppearanceAndStudioSection(
             checked = minimizeToTray,
             onCheckedChange = onMinimizeToTrayChange,
             enabled = traySupported,
+        )
+
+        SettingsRowDivider()
+
+        SettingsSwitchRow(
+            title = "3D Artwork Tilt",
+            subtitle = "Add subtle depth tilt and sheen to album artwork in Now Playing",
+            checked = artwork3dTilt,
+            onCheckedChange = settings::setArtwork3dTilt,
+        )
+        SettingsSwitchRow(
+            title = "Download button in player",
+            subtitle = "Show the interactive liquid-glass download button beside Like",
+            checked = showPlayerDownloadButton,
+            onCheckedChange = settings::setShowPlayerDownloadButton,
+        )
+        SettingsSwitchRow(
+            title = "Resume album & playlist banner",
+            subtitle = "Offer quick resume when returning to an album or playlist",
+            checked = showResumeBanner,
+            onCheckedChange = settings::setShowResumeBanner,
         )
     }
 
@@ -1210,11 +1238,23 @@ private fun PlaybackAndAudioSection(
     ) {
         SettingsSliderRow(
             label = "Crossfade Duration",
-            valueText = if (crossfadeSeconds < 0.5f) "Off" else "${crossfadeSeconds.toInt()} s",
+            valueText = when {
+                smartFadeEnabled -> "Auto"
+                crossfadeSeconds < 0.5f -> "Off"
+                else -> "${crossfadeSeconds.toInt()} s"
+            },
             value = crossfadeSeconds,
             valueRange = 0f..DesktopSettingsStore.MAX_CROSSFADE_SECONDS,
             onValueChange = { settings.setCrossfadeSeconds(it.toInt().toFloat()) },
+            enabled = !smartFadeEnabled,
         )
+        if (smartFadeEnabled) {
+            Text(
+                text = "Managed by Smart Fade (Automix) — turn Smart Fade off to adjust manual crossfade length.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+            )
+        }
 
         SettingsSwitchRow(
             title = "Smart Fade (Automix)",
@@ -2645,8 +2685,9 @@ private fun SettingsSliderRow(
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
     onValueChange: (Float) -> Unit,
+    enabled: Boolean = true,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.48f)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -2669,6 +2710,7 @@ private fun SettingsSliderRow(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             onValueChange = onValueChange,
             valueRange = valueRange,
+            enabled = enabled,
             modifier = Modifier.fillMaxWidth(),
         )
     }

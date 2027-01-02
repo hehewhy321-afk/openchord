@@ -70,6 +70,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -367,6 +368,22 @@ fun DetailScreen(
      * [LocalFolder].
      */
     folder: LocalFolder? = null,
+    /** Saves a mix (e.g. My Supermix) as a real private playlist when `page.library == null`. */
+    onSaveMixAsPlaylist: (() -> Unit)? = null,
+    mixSaved: Boolean = false,
+    /** Resume checkpoint banner shown directly below the action buttons (Image 3). */
+    resumeEntry: com.music.bitchord.data.resume.CollectionResumeEntry? = null,
+    onResume: ((com.music.bitchord.data.resume.CollectionResumeEntry) -> Unit)? = null,
+    /** Interactive liquid download button state for the album/playlist header. */
+    collectionDownloadState: com.music.bitchord.ui.components.TrackDownloadUi =
+        com.music.bitchord.ui.components.TrackDownloadUi.Idle,
+    onDownloadCollection: (() -> Unit)? = null,
+    /** Opens the manual Spotify-style AutoMix studio for this playlist (Image 4). */
+    onOpenManualMix: (() -> Unit)? = null,
+    /** Optional custom cover image URI override (static or GIF/WebP). */
+    customArtworkUri: String? = null,
+    /** Optional custom video Canvas override for animated album/playlist artwork. */
+    customVideoCanvas: CanvasArtwork? = null,
     /**
      * Set while this playlist's songs are being rearranged: drawn in place of
      * the track list, over the same page colour, and handed the page's
@@ -596,19 +613,30 @@ fun DetailScreen(
                 if (isArtist) {
                     ArtistHeader(page = page, palette = palette, artHeight = artHeight, appleArt = appleArt, signature = signature)
                 } else {
+                    val showResumeBanner by AppSettings.showResumeBanner.collectAsStateWithLifecycle()
+                    val activeResume = resumeEntry?.takeIf { entry ->
+                        showResumeBanner && onResume != null && songs.any { it.videoId == entry.songVideoId }
+                    }
                     ReleaseHeader(
                         page = page,
                         palette = palette,
                         sleeveSize = sleeveSize,
                         fullBleed = fullBleedSleeve,
-                        canvas = visibleCanvas,
+                        canvas = customVideoCanvas ?: visibleCanvas,
                         songs = songs,
                         onPlay = { onPlay(songs) },
                         onShuffle = { onShuffle(songs) },
                         // A folder's credit says where its tracks live, not who made them.
                         onArtistClick = onArtistClick.takeIf { folder == null },
                         onToggleLibrary = onToggleLibrary,
-                        onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
+                        onSaveMixAsPlaylist = onSaveMixAsPlaylist,
+                        mixSaved = mixSaved,
+                        collectionDownloadState = collectionDownloadState,
+                        onDownloadCollection = onDownloadCollection ?: folder?.onDownload?.let { download -> { download(songs) } },
+                        onOpenManualMix = onOpenManualMix,
+                        customArtworkUri = customArtworkUri,
+                        resumeEntry = activeResume,
+                        onResume = onResume,
                     )
                 }
             }
@@ -937,8 +965,16 @@ private fun ReleaseHeader(
     onShuffle: () -> Unit,
     onArtistClick: ((String, String) -> Unit)?,
     onToggleLibrary: (() -> Unit)?,
-    /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
-    onDownloadAll: (() -> Unit)? = null,
+    onSaveMixAsPlaylist: (() -> Unit)? = null,
+    mixSaved: Boolean = false,
+    collectionDownloadState: com.music.bitchord.ui.components.TrackDownloadUi =
+        com.music.bitchord.ui.components.TrackDownloadUi.Idle,
+    /** The Cached songs folder's or collection download action. Null hides it. */
+    onDownloadCollection: (() -> Unit)? = null,
+    onOpenManualMix: (() -> Unit)? = null,
+    customArtworkUri: String? = null,
+    resumeEntry: com.music.bitchord.data.resume.CollectionResumeEntry? = null,
+    onResume: ((com.music.bitchord.data.resume.CollectionResumeEntry) -> Unit)? = null,
 ) {
     val (credit, meta) = page.headerLines(songs.size, songs.playtime())
     // Every row on a release carries the same credit — see [pageCredit] — so
@@ -986,7 +1022,7 @@ private fun ReleaseHeader(
             ) {
                 var canvasCover by remember(canvas) { mutableStateOf(0f) }
                 AsyncImage(
-                    model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
+                    model = customArtworkUri ?: page.thumbnailUrl.artworkAt(HEADER_ART_PX),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     onState = { artFailed = it is AsyncImagePainter.State.Error },
@@ -1052,7 +1088,7 @@ private fun ReleaseHeader(
                 )
             }
             AsyncImage(
-                model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
+                model = customArtworkUri ?: page.thumbnailUrl.artworkAt(HEADER_ART_PX),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 onState = { artFailed = it is AsyncImagePainter.State.Error },
@@ -1153,13 +1189,13 @@ private fun ReleaseHeader(
                         modifier = Modifier.weight(1f),
                     )
                     // The song cache's copies, saved to Downloads in one go —
-                    // from disk, so it works offline. See [LocalFolder.onDownload].
-                    onDownloadAll?.let {
-                        CircleIconButton(
-                            icon = Icons.Rounded.Download,
-                            contentDescription = stringResource(R.string.download_all),
+                    // from disk, so it works offline.
+                    onDownloadCollection?.let {
+                        com.music.bitchord.ui.components.LiquidDownloadButton(
+                            state = collectionDownloadState,
                             onClick = it,
                             size = RELEASE_SIDE_BUTTON,
+                            tint = palette.onBackground,
                         )
                     }
                     return@Row
@@ -1193,6 +1229,16 @@ private fun ReleaseHeader(
                         haptic = if (library.saved) Haptic.ToggleOff else Haptic.ToggleOn,
                         size = RELEASE_SIDE_BUTTON,
                     )
+                } else if (onSaveMixAsPlaylist != null) {
+                    // Generated mixes (e.g. My Supermix) have no YouTube library toggle;
+                    // save them directly as a private playlist so "+" always works!
+                    CircleIconButton(
+                        icon = if (mixSaved) BitChordIcons.Check else BitChordIcons.Plus,
+                        contentDescription = if (mixSaved) "Saved to Library" else "Save mix to Library",
+                        onClick = onSaveMixAsPlaylist,
+                        haptic = Haptic.ToggleOn,
+                        size = RELEASE_SIDE_BUTTON,
+                    )
                 } else {
                     // Shown but greyed out for a guest, rather than leaving a
                     // hole beside Play.
@@ -1203,6 +1249,75 @@ private fun ReleaseHeader(
                         size = RELEASE_SIDE_BUTTON,
                         enabled = false,
                     )
+                }
+                if (onDownloadCollection != null) {
+                    com.music.bitchord.ui.components.LiquidDownloadButton(
+                        state = collectionDownloadState,
+                        onClick = onDownloadCollection,
+                        size = RELEASE_SIDE_BUTTON,
+                        tint = palette.onBackground,
+                    )
+                }
+            }
+            if (onOpenManualMix != null && page.type == BrowseType.PLAYLIST) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = RELEASE_ACTIONS_MAX_WIDTH)
+                        .fillMaxWidth()
+                        .padding(horizontal = HEADER_GUTTER),
+                    horizontalArrangement = Arrangement.Start,
+                ) {
+                    ActionPill(
+                        icon = Icons.Rounded.GraphicEq,
+                        label = "Mix",
+                        onClick = onOpenManualMix,
+                        filled = false,
+                        size = 40.dp,
+                    )
+                }
+            }
+            if (resumeEntry != null && onResume != null) {
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = RELEASE_ACTIONS_MAX_WIDTH)
+                        .fillMaxWidth()
+                        .padding(horizontal = HEADER_GUTTER)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(palette.elevated.copy(alpha = 0.92f))
+                        .clickable { onResume(resumeEntry) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (resumeEntry.isAlbum || page.type == BrowseType.ALBUM) "Resume album" else "Resume playlist",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.onBackground,
+                        )
+                        Text(
+                            text = "${resumeEntry.trackNumber}. ${resumeEntry.songTitle}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.onBackgroundVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = palette.onBackground,
+                    ) {
+                        Text(
+                            text = "Resume",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.background,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                        )
+                    }
                 }
             }
         }

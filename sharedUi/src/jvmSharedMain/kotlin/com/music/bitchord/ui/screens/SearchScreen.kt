@@ -169,6 +169,10 @@ fun SearchScreen(
      * about the results, and the switcher would just push them down.
      */
     sourceSwitcher: (@Composable () -> Unit)? = null,
+    /** Browse categories grid shown beneath compact search history when query is empty (Search + Explore merge). */
+    exploreState: UiState<List<com.music.bitchord.data.model.MoodGenreSection>>? = null,
+    onCategoryClick: ((com.music.bitchord.data.model.MoodGenre) -> Unit)? = null,
+    onRetryExplore: (() -> Unit)? = null,
 ) {
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -305,19 +309,65 @@ fun SearchScreen(
                         )
                     }
                 }
-                results == null -> if (history.isEmpty()) {
-                    item { MessageState(stringResource(Res.string.search_empty)) }
-                } else {
-                    recentSearches(
-                        history = history,
-                        currentSong = currentSong,
-                        isPlaying = isPlaying,
-                        onClick = onHistoryClick,
-                        onSongLongPress = onSongLongPress,
-                        onRemove = onHistoryRemove,
-                        onClear = onHistoryClear,
-                        onSongSwipe = onSongSwipe,
-                    )
+                results == null -> {
+                    if (history.isNotEmpty()) {
+                        recentSearches(
+                            history = history.take(4),
+                            currentSong = currentSong,
+                            isPlaying = isPlaying,
+                            onClick = onHistoryClick,
+                            onSongLongPress = onSongLongPress,
+                            onRemove = onHistoryRemove,
+                            onClear = onHistoryClear,
+                            onSongSwipe = onSongSwipe,
+                        )
+                    } else if (exploreState == null) {
+                        item { MessageState(stringResource(Res.string.search_empty)) }
+                    }
+                    if (exploreState != null && onCategoryClick != null) {
+                        item(key = "search:browse-header") {
+                            Text(
+                                text = "Browse Categories",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.padding(
+                                    start = PAGE_GUTTER,
+                                    end = PAGE_GUTTER,
+                                    top = if (history.isNotEmpty()) 14.dp else 8.dp,
+                                    bottom = 10.dp,
+                                ),
+                            )
+                        }
+                        when (exploreState) {
+                            UiState.Loading -> item(key = "search:browse-loading") {
+                                ExploreSkeletonRows(columns = 2)
+                            }
+                            is UiState.Error -> item(key = "search:browse-error") {
+                                MessageState(
+                                    message = exploreState.message,
+                                    actionLabel = if (onRetryExplore != null) stringResource(Res.string.retry) else null,
+                                    onAction = onRetryExplore,
+                                )
+                            }
+                            is UiState.Success -> {
+                                val rows = exploreState.data
+                                    .flatMap { it.items }
+                                    .distinctBy { it.browseId to it.params }
+                                    .chunked(2)
+                                items(
+                                    items = rows,
+                                    key = { row -> "cat_${row.first().browseId}_${row.first().params}" },
+                                ) { row ->
+                                    MoodGenreRow(
+                                        row = row,
+                                        columns = 2,
+                                        onCategoryClick = onCategoryClick,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
                 results is UiState.Loading -> songListSkeleton(circular = filter == SearchFilter.ARTISTS)
                 results is UiState.Error -> item { MessageState(results.message) }

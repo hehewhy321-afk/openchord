@@ -1,10 +1,10 @@
-/* OpenChord v1.10.7 Showcase Data — Cover-Driven Adaptive Theme System */
+/* OpenChord v1.13.0 Showcase Data — Cover-Driven Adaptive Theme System */
 
 window.OPENCHORD_DATA = {
   repo: "hehewhy321-afk/openchord",
-  version: "v1.10.7",
+  version: "v1.13.0",
   siteUrl: "https://hehewhy321-afk.github.io/openchord/",
-  releaseBase: "https://github.com/hehewhy321-afk/openchord/releases/download/v1.10.7/",
+  releaseBase: "https://github.com/hehewhy321-afk/openchord/releases/download/v1.13.0/",
 
   tracks: [
     {
@@ -69,6 +69,16 @@ window.OPENCHORD_DATA = {
   ],
 
   localSources: [
+    {
+      id: "wioland",
+      name: "Wioland & Wiochord Lossless",
+      tag: "Hi-Res Failover",
+      items: [
+        { title: "Cascading Lossless Relays", sub: "Sorted fastest-to-slowest · Auto failover", badge: "Hi-Res" },
+        { title: "One-Tap Module Catalog", sub: "Settings → Sources → Module Catalog", badge: "Built-in" },
+        { title: "FLAC 24-bit & Master Tiers", sub: "Zero config manual URL pasting", badge: "Ready" }
+      ]
+    },
     {
       id: "monochrome",
       name: "Monochrome FLAC",
@@ -155,49 +165,57 @@ window.OPENCHORD_DATA = {
     {
       id: "android",
       name: "Android",
-      badge: "v1.10.7 · APK",
-      desc: "Flagship mobile client with native C++ Oboe USB exclusive DAC, Mochy Customise Studio, 16 decks, Floating Lyrics, and Shazam song recognition.",
+      badge: "v1.13.0 · APK",
+      desc: "Flagship mobile client with native C++ Oboe USB exclusive DAC, Lock Screen Player, Poster & Lyric Video Studios, 18 lyric motion styles, Manual AutoMix Studio, 5 App Icons, and Shazam song recognition.",
       cta: "Download APK (arm64-v8a)",
-      file: "OpenChord-v1.10.7_arm64-v8a.apk",
+      file: "OpenChord-v1.13.0_arm64-v8a.apk",
       meta: "Universal & armeabi-v7a also attached"
     },
     {
       id: "tv",
       name: "Android TV & Google TV",
-      badge: "v1.10.7 · Leanback",
+      badge: "v1.13.0 · Leanback",
       desc: "Ten-foot living room Leanback interface with full D-pad navigation, word-synced stage lyrics, and remote playback handoff.",
       cta: "Download TV APK",
-      file: "OpenChordTV-v1.10.7.apk",
-      meta: "OpenChordTV-v1.10.7.apk"
+      file: "OpenChordTV-v1.13.0.apk",
+      meta: "OpenChordTV-v1.13.0.apk"
     },
     {
       id: "desktop",
       name: "Windows & Linux Desktop",
-      badge: "v1.10.7 · mpv + EQ",
-      desc: "Native Compose Desktop with bundled mpv IPC, 10-band Audio Lab lavfi DSP, SMTC/MPRIS2 media keys, Floating Lyrics, and Discord RPC.",
+      badge: "v1.13.0 · mpv + EQ",
+      desc: "Apple-inspired translucent sidebar & floating glass player bar with bundled mpv IPC, Audio Lab lavfi DSP, Manual AutoMix Studio, Poster & Lyric Video Studios, and OpenChord Connect.",
       cta: "Download Windows .exe",
-      file: "OpenChord-v1.10.7-windows-x64-setup.exe",
+      file: "OpenChord-v1.13.0-windows-x64-setup.exe",
       meta: "Portable .zip, Linux AppImage & .deb available"
     },
     {
       id: "wear",
       name: "Wear OS",
-      badge: "v1.10.7 · Watch",
+      badge: "v1.13.0 · Watch",
       desc: "Standalone & phone-synced watch companion to control your queue, likes, and playback straight from your wrist.",
       cta: "Download Wear APK",
-      file: "OpenChordWear-v1.10.7.apk",
+      file: "OpenChordWear-v1.13.0.apk",
       meta: "Also bundled inside Phone app Settings"
     }
   ],
 
   fallbackReleases: [
     {
-      tag: "v1.10.7",
+      tag: "v1.13.0",
       date: "Latest Release",
+      name: "Studios, 18 Lyric Motion Styles, Manual AutoMix & Apple-Style Desktop",
+      notes: "Iridescent Glass Cassette rebrand with 5 App Icons, New tab & merged Search, Manual Spotify-style AutoMix Studio, Offline Canvas downloads, Wioland Lossless catalog, Playlist folder exports, Custom animated artwork, Liquid download button, 3D tilt, Poster & Lyric Video Studios, and Apple-style Desktop UI.",
+      url: "https://github.com/hehewhy321-afk/openchord/releases/tag/v1.13.0",
+      latest: true
+    },
+    {
+      tag: "v1.10.7",
+      date: "Feature Release",
       name: "Home 3D Song Deck, One-Time Banner & Shazam Recognition",
       notes: "Direct song switching in Android Home 3D stack, one-time sign-in banner, Metrolist-style Song & Voice Recognition, and desktop stability fixes.",
       url: "https://github.com/hehewhy321-afk/openchord/releases/tag/v1.10.7",
-      latest: true
+      latest: false
     },
     {
       tag: "v1.10.6",
@@ -205,14 +223,6 @@ window.OPENCHORD_DATA = {
       name: "Mochy Audio Lab, JS & Source Modules & Floating Lyrics",
       notes: "Added full Audio Lab DSP studio, Monochrome / Apple Music / JioSaavn source modules, Desktop & Android Floating Lyrics, and 16 redesigned player decks.",
       url: "https://github.com/hehewhy321-afk/openchord/releases/tag/v1.10.6",
-      latest: false
-    },
-    {
-      tag: "v1.10.5",
-      date: "Desktop Release",
-      name: "Streamlined Windows & Linux Packaging",
-      notes: "Streamlined release artifacts (.exe Setup, Portable .zip, Linux AppImage & .deb, Phone/TV/Wear APKs), redesigned Settings, and instant startup.",
-      url: "https://github.com/hehewhy321-afk/openchord/releases/tag/v1.10.5",
       latest: false
     }
   ]

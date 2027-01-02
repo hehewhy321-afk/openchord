@@ -298,6 +298,15 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     private val _mixEnabled = MutableStateFlow(false)
     override val mixEnabled: StateFlow<Boolean> = _mixEnabled.asStateFlow()
 
+    private val _showResumeBanner = MutableStateFlow(true)
+    val showResumeBanner: StateFlow<Boolean> = _showResumeBanner.asStateFlow()
+
+    private val _showPlayerDownloadButton = MutableStateFlow(true)
+    override val showPlayerDownloadButton: StateFlow<Boolean> = _showPlayerDownloadButton.asStateFlow()
+
+    private val _artwork3dTilt = MutableStateFlow(true)
+    override val artwork3dTilt: StateFlow<Boolean> = _artwork3dTilt.asStateFlow()
+
     private val _lyricsGlow = MutableStateFlow(true)
     override val lyricsGlow: StateFlow<Boolean> = _lyricsGlow.asStateFlow()
 
@@ -1141,6 +1150,10 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     override fun setSoundOctave(value: SoundOctave) = updateString(KEY_SOUND_OCTAVE, value.name, _soundOctave, value)
     override fun setSoundRoom(value: SoundRoom) = updateString(KEY_SOUND_ROOM, value.name, _soundRoom, value)
     override fun setMixEnabled(value: Boolean) = updateBoolean(KEY_MIX_ENABLED, value, _mixEnabled)
+    fun setShowResumeBanner(value: Boolean) = updateBoolean(KEY_SHOW_RESUME_BANNER, value, _showResumeBanner)
+    fun setShowPlayerDownloadButton(value: Boolean) =
+        updateBoolean(KEY_SHOW_PLAYER_DOWNLOAD_BUTTON, value, _showPlayerDownloadButton)
+    fun setArtwork3dTilt(value: Boolean) = updateBoolean(KEY_ARTWORK_3D_TILT, value, _artwork3dTilt)
     override fun resetSoundEffects() {
         synchronized(lock) {
             _playbackSpeed.value = 1.0f
@@ -1501,6 +1514,9 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         _soundOctave.value = SoundOctave.fromName(readString(KEY_SOUND_OCTAVE))
         _soundRoom.value = SoundRoom.fromName(readString(KEY_SOUND_ROOM))
         _mixEnabled.value = readBool(KEY_MIX_ENABLED, false)
+        _showResumeBanner.value = readBool(KEY_SHOW_RESUME_BANNER, true)
+        _showPlayerDownloadButton.value = readBool(KEY_SHOW_PLAYER_DOWNLOAD_BUTTON, true)
+        _artwork3dTilt.value = readBool(KEY_ARTWORK_3D_TILT, true)
         _lyricsGlow.value = readBool(KEY_LYRICS_GLOW, true)
         _lyricsTinted.value = readBool(KEY_LYRICS_TINTED, true)
         _lyricsTextScale.value = CustomizationDefaults.clampLyricsTextScale(
@@ -2024,6 +2040,9 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         const val KEY_SOUND_OCTAVE = "sound_octave"
         const val KEY_SOUND_ROOM = "sound_room"
         const val KEY_MIX_ENABLED = "mix_enabled"
+        const val KEY_SHOW_RESUME_BANNER = "show_resume_banner"
+        const val KEY_SHOW_PLAYER_DOWNLOAD_BUTTON = "show_player_download_button"
+        const val KEY_ARTWORK_3D_TILT = "artwork_3d_tilt"
 
         private val DEVICE_LOCAL = setOf(
             KEY_MPV_PATH_OVERRIDE,

@@ -141,6 +141,18 @@ interface PlayerHost {
     /** Opens the Equalizer / Audio Lab screen. */
     fun openEqualizer() = Unit
 
+    /** Live download state for [song] inside Now Playing's liquid download button. */
+    fun downloadState(song: Song): StateFlow<com.music.bitchord.ui.components.TrackDownloadUi> =
+        defaultDownloadIdleState
+
+    /** Starts, cancels, or removes the offline download for [song]. */
+    fun toggleDownload(song: Song) = Unit
+
+    /** Live normalized `(tiltX, tiltY)` in `-1f..1f` for the 3D artwork tilt effect. */
+    @Composable
+    fun rememberArtworkTilt(): androidx.compose.runtime.State<Pair<Float, Float>> =
+        androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0f to 0f) }
+
     /**
      * Artwork for [song], resolving covers that live inside a remote file
      * (WebDAV, SMB) where the platform can. Returns [Song.thumbnailUrl] otherwise.
@@ -419,6 +431,8 @@ interface PlayerSettingsSource {
     val showBestPart: StateFlow<Boolean>
     /** Whether the output / Listen Together pill sits under the transport. */
     val showListenTogetherButton: StateFlow<Boolean>
+    val showPlayerDownloadButton: StateFlow<Boolean> get() = defaultTrueState
+    val artwork3dTilt: StateFlow<Boolean> get() = defaultTrueState
     val smartAnalysis: StateFlow<SmartAnalysis>
     /**
      * Automix's detailed stats line — both songs' analysis, then the planned
@@ -510,6 +524,8 @@ private val defaultSoundRoom: StateFlow<SoundRoom> = MutableStateFlow(SoundRoom.
 private val defaultNullableBool: StateFlow<Boolean?> = MutableStateFlow(null)
 private val defaultTrueState: StateFlow<Boolean> = MutableStateFlow(true)
 private val defaultFalseState: StateFlow<Boolean> = MutableStateFlow(false)
+private val defaultDownloadIdleState: StateFlow<com.music.bitchord.ui.components.TrackDownloadUi> =
+    MutableStateFlow(com.music.bitchord.ui.components.TrackDownloadUi.Idle)
 private val defaultLyricsTextScale: StateFlow<Float> = MutableStateFlow(CustomizationDefaults.LYRICS_TEXT_SCALE)
 private val defaultLyricsLineSpacingScale: StateFlow<Float> = MutableStateFlow(CustomizationDefaults.LYRICS_LINE_SPACING_SCALE)
 private val defaultCoverCornerRadiusDp: StateFlow<Float> = MutableStateFlow(CustomizationDefaults.COVER_CORNER_RADIUS_DP)

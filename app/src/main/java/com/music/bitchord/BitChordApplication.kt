@@ -134,6 +134,9 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             // all — it is the fix for canvas clips re-fetching the same few
             // seconds of video from the network on every loop.
             CanvasCache.init(this)
+            com.music.bitchord.data.canvas.CanvasRepository.attachContext(this)
+            com.music.bitchord.data.resume.CollectionResumeStore.attachFile(java.io.File(filesDir, "collection_resume.json"))
+            com.music.bitchord.playback.smart.ManualMixStore.attachFile(java.io.File(filesDir, "manual_mixes.json"))
         }
         // Migration-safe: an old single cookie becomes the first encrypted
         // session, while newer installs restore the profile the listener chose.

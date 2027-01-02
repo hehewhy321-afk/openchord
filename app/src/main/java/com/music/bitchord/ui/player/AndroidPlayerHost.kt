@@ -49,6 +49,7 @@ import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -261,8 +262,55 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     override fun setMusicVideoQuality(height: Int?) = MusicVideoEngine.setQuality(height)
 
     @Composable
-    override fun rememberRemoteArtworkUrl(song: Song?): String? =
-        com.music.bitchord.ui.components.rememberRemoteArtworkUrl(song)
+    override fun rememberRemoteArtworkUrl(song: Song?): String? {
+        if (song != null) {
+            val customMap by com.music.bitchord.data.artwork.CustomArtworkStore.entries.collectAsStateWithLifecycle()
+            if (customMap.isNotEmpty()) {
+                com.music.bitchord.data.artwork.CustomArtworkStore.imageUriForSong(song, app)?.let { return it }
+            }
+        }
+        return com.music.bitchord.ui.components.rememberRemoteArtworkUrl(song)
+    }
+
+    override fun downloadState(song: Song): StateFlow<com.music.bitchord.ui.components.TrackDownloadUi> {
+        val id = song.videoId
+        return combine(
+            com.music.bitchord.download.Downloads.saved,
+            com.music.bitchord.download.Downloads.active,
+        ) { saved, active ->
+            val act = active[id]
+            when {
+                act is com.music.bitchord.download.DownloadState.Running ->
+                    com.music.bitchord.ui.components.TrackDownloadUi.Downloading(act.fraction)
+                act != null ->
+                    com.music.bitchord.ui.components.TrackDownloadUi.Downloading(null)
+                id in saved ->
+                    com.music.bitchord.ui.components.TrackDownloadUi.Downloaded
+                else ->
+                    com.music.bitchord.ui.components.TrackDownloadUi.Idle
+            }
+        }.stateIn(scope, SharingStarted.WhileSubscribed(5_000L), com.music.bitchord.ui.components.TrackDownloadUi.Idle)
+    }
+
+    override fun toggleDownload(song: Song) {
+        if (song.localUri != null || song.videoId.isBlank()) return
+        val id = song.videoId
+        when {
+            id in com.music.bitchord.download.Downloads.active.value ->
+                com.music.bitchord.download.Downloads.cancel(id)
+            id in com.music.bitchord.download.Downloads.saved.value ->
+                scope.launch { com.music.bitchord.download.Downloads.delete(app, id) }
+            else ->
+                com.music.bitchord.download.Downloads.enqueue(app, song)
+        }
+    }
+
+    @Composable
+    override fun rememberArtworkTilt(): androidx.compose.runtime.State<Pair<Float, Float>> {
+        val enabled by AppSettings.artwork3dTilt.collectAsStateWithLifecycle()
+        val reduce by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+        return rememberGyroTilt(enabled = enabled && !reduce)
+    }
 
     // Lazy, all three: the player is not the first thing the process does, and
     // none of these objects should be woken for a launch that never opens it.

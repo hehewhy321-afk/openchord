@@ -14,6 +14,7 @@ import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -126,6 +127,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -363,6 +365,11 @@ fun SettingsScreen(
     val downloadQuality by AppSettings.downloadQuality.collectAsStateWithLifecycle()
     val wifiOnlyDownloads by AppSettings.wifiOnlyDownloads.collectAsStateWithLifecycle()
     val exportDownloads by AppSettings.exportDownloads.collectAsStateWithLifecycle()
+    val exportByPlaylistFolder by AppSettings.exportByPlaylistFolder.collectAsStateWithLifecycle()
+    val offlineCanvasDownload by AppSettings.offlineCanvasDownload.collectAsStateWithLifecycle()
+    val showResumeBanner by AppSettings.showResumeBanner.collectAsStateWithLifecycle()
+    val showPlayerDownloadButton by AppSettings.showPlayerDownloadButton.collectAsStateWithLifecycle()
+    val artwork3dTilt by AppSettings.artwork3dTilt.collectAsStateWithLifecycle()
     val syncDownloadedPlaylists by AppSettings.syncDownloadedPlaylists.collectAsStateWithLifecycle()
     val downloadLikedSongs by AppSettings.downloadLikedSongs.collectAsStateWithLifecycle()
     val stopOnTaskRemoved by AppSettings.stopOnTaskRemoved.collectAsStateWithLifecycle()
@@ -731,8 +738,50 @@ fun SettingsScreen(
                     title = exportDownloadsTitle,
                     checked = exportDownloads,
                     onCheckedChange = AppSettings::setExportDownloads,
-                    subtitle = "Music/BitChord".takeIf { exportDownloads },
+                    subtitle = "Music/OpenChord".takeIf { exportDownloads },
                 )
+            }
+            if (exportDownloads) {
+                row("Organize exports by playlist folder", "playlist folder", "subfolder", "openchord") {
+                    SettingsSubRow(
+                        title = "Organize exports by playlist folder",
+                        checked = exportByPlaylistFolder,
+                        onCheckedChange = AppSettings::setExportByPlaylistFolder,
+                        subtitle = "Saves into Music/OpenChord/<Playlist Name>/",
+                    )
+                }
+            }
+            val offlineCanvasCtx = LocalContext.current
+            var offlineCanvasBytes by remember(offlineCanvasDownload) {
+                mutableLongStateOf(com.music.bitchord.data.canvas.OfflineCanvasStore.totalSizeBytes(offlineCanvasCtx))
+            }
+            row("Download Canvas animations", "offline canvas", "video cover", "loop", "storage") {
+                SettingsSubRow(
+                    title = "Download Canvas animations",
+                    checked = offlineCanvasDownload,
+                    onCheckedChange = AppSettings::setOfflineCanvasDownload,
+                    subtitle = if (offlineCanvasBytes > 0L) {
+                        "Keep looping Canvas clips offline (${"%.1f".format(offlineCanvasBytes / (1024f * 1024f))} MB saved)"
+                    } else {
+                        "Save Canvas clips locally so they play without internet"
+                    },
+                )
+            }
+            if (offlineCanvasBytes > 0L) {
+                val canvasClearScope = rememberCoroutineScope()
+                row("Clear offline canvases", "delete canvas", "free space") {
+                    SettingsRow(
+                        icon = SfIcons.DeleteSweep,
+                        title = "Clear offline canvases",
+                        value = "${"%.1f".format(offlineCanvasBytes / (1024f * 1024f))} MB",
+                        onClick = {
+                            canvasClearScope.launch {
+                                com.music.bitchord.data.canvas.OfflineCanvasStore.clearAll(offlineCanvasCtx)
+                                offlineCanvasBytes = 0L
+                            }
+                        },
+                    )
+                }
             }
             val syncPlaylistsTitle = stringResource(R.string.sync_downloaded_playlists)
             row(syncPlaylistsTitle, "playlist", "new songs", "background", "automatic") {
@@ -1044,6 +1093,20 @@ fun SettingsScreen(
                         onClick = { onOpenChoice(SettingsChoiceKind.AUTOMIX_PERFORMANCE) },
                     )
                 }
+            }
+            row("Resume album & playlist banner", "resume", "continue", "album", "playlist") {
+                SettingsRow(
+                    icon = SfIcons.Play,
+                    title = "Resume album & playlist banner",
+                    subtitle = "Show a quick Resume card where you left off in albums and playlists",
+                    trailing = {
+                        IosSwitch(
+                            checked = showResumeBanner,
+                            onCheckedChange = AppSettings::setShowResumeBanner,
+                        )
+                    },
+                    onClick = { AppSettings.setShowResumeBanner(!showResumeBanner) },
+                )
             }
             val skipSilenceTitle = stringResource(R.string.skip_silence)
             row(skipSilenceTitle, "silence") {
@@ -2459,6 +2522,34 @@ fun SettingsScreen(
         }
 
         if (shows(SettingsCategory.APPEARANCE)) SearchableSettingsGroup(search, header = "Player Info & Extras") {
+            row("Download button in player", "download", "liquid", "player", "offline") {
+                SettingsRow(
+                    icon = SfIcons.Download,
+                    title = "Download button in player",
+                    subtitle = "Show the interactive liquid download button beside Like inside Now Playing",
+                    trailing = {
+                        IosSwitch(
+                            checked = showPlayerDownloadButton,
+                            onCheckedChange = AppSettings::setShowPlayerDownloadButton,
+                        )
+                    },
+                    onClick = { AppSettings.setShowPlayerDownloadButton(!showPlayerDownloadButton) },
+                )
+            }
+            row("3D Artwork Tilt", "gyroscope", "tilt", "3d", "parallax", "cover") {
+                SettingsRow(
+                    icon = SfIcons.AutoAwesome,
+                    title = "3D Artwork Tilt",
+                    subtitle = "Subtle gyroscope tilt and moving light sheen on audio covers",
+                    trailing = {
+                        IosSwitch(
+                            checked = artwork3dTilt,
+                            onCheckedChange = AppSettings::setArtwork3dTilt,
+                        )
+                    },
+                    onClick = { AppSettings.setArtwork3dTilt(!artwork3dTilt) },
+                )
+            }
             val hideSongStatusTitle = stringResource(R.string.hide_song_status)
             row(hideSongStatusTitle, "player", "playing from", "played by") {
                 SettingsRow(
@@ -2547,6 +2638,11 @@ fun SettingsScreen(
                             // central 72 of 108 dp: scaled 1.5× it fills the tile as designed.
                             // Only the default goes through an adaptive mask.
                             val preview = option.previewRes
+                            val borderMod = if (selected) {
+                                Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(18.dp))
+                            } else {
+                                Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+                            }
                             if (preview == null) {
                                 AndroidView(
                                     factory = { ctx ->
@@ -2554,16 +2650,18 @@ fun SettingsScreen(
                                     },
                                     modifier = Modifier
                                         .size(68.dp)
-                                        .clip(RoundedCornerShape(22.dp)),
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .then(borderMod),
                                 )
                             } else {
                                 Image(
                                     painter = painterResource(preview),
                                     contentDescription = null,
-                                    contentScale = ContentScale.Fit,
+                                    contentScale = ContentScale.Crop,
                                     modifier = Modifier
                                         .size(68.dp)
-                                        .scale(1.5f),
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .then(borderMod),
                                 )
                             }
                             Text(
