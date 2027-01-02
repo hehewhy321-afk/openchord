@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -195,6 +196,7 @@ fun PosterScreen(
                     .padding(horizontal = 24.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
+                val coversSnapshot = covers.toMap()
                 Canvas(
                     modifier = Modifier
                         .aspectRatio(design.ratio.aspect)
@@ -221,7 +223,7 @@ fun PosterScreen(
                         height = size.height.toInt(),
                         design = design,
                         songs = selectedSongs,
-                        covers = covers,
+                        covers = coversSnapshot,
                         transforms = transforms,
                         backdropPhoto = backdropPhoto,
                         activeCardId = null,
@@ -266,7 +268,7 @@ fun PosterScreen(
                     .fillMaxWidth()
                     .weight(0.40f)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                    .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 18.dp),
             ) {
                 when (activeTab) {
                     PosterTab.BACKDROP -> {
@@ -307,6 +309,14 @@ fun PosterScreen(
                                 transforms = presetTransforms(arr, selectedSongs)
                             },
                         )
+                        Spacer(Modifier.height(6.dp))
+                        Button(
+                            onClick = { transforms = presetTransforms(design.arrangement, selectedSongs) },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.12f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Reset card layout", color = Color.White)
+                        }
                         Spacer(Modifier.height(10.dp))
                         Text("Songs on poster (${selectedSongs.size}/5)", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp)
                         Spacer(Modifier.height(6.dp))
@@ -477,11 +487,13 @@ fun PosterScreen(
                     Column(
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(50))
                             .background(if (selected) Color.White.copy(alpha = 0.22f) else Color.Transparent)
                             .clickable { activeTab = tab }
                             .padding(vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
                     ) {
                         Icon(icon, contentDescription = tab.label, tint = if (selected) Color.White else Color.White.copy(alpha = 0.62f), modifier = Modifier.size(20.dp))
                         Text(tab.label, color = if (selected) Color.White else Color.White.copy(alpha = 0.62f), fontSize = 11.sp, maxLines = 1)

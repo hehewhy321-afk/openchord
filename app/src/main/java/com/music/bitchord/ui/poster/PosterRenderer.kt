@@ -61,7 +61,7 @@ object PosterRenderer {
         // 2. Dim & vignette
         if (design.backdropDim > 0.01f) {
             val dimPaint = Paint().apply {
-                color = Color.argb((design.backdropDim * 200f).toInt().coerceIn(0, 220), 0, 0, 0)
+                color = Color.argb((design.backdropDim * 245f).toInt().coerceIn(0, 245), 0, 0, 0)
             }
             canvas.drawRect(0f, 0f, w, h, dimPaint)
         }
@@ -168,22 +168,30 @@ object PosterRenderer {
                 drawBackdropBitmapOrMesh(canvas, w, h, backdropPhoto ?: cover, accent, deep, design.backdropBlur * 0.5f, animPhase)
             }
             PosterBackdropStyle.ALBUM_MESH -> {
+                val blurMix = design.backdropBlur.coerceIn(0f, 1f)
                 val base = Paint().apply {
-                    shader = LinearGradient(0f, 0f, w, h, darkenColor(accent, 0.52f), darkenColor(deep, 0.25f), Shader.TileMode.CLAMP)
+                    shader = LinearGradient(
+                        0f, 0f, w, h,
+                        darkenColor(accent, 0.56f - blurMix * 0.14f),
+                        darkenColor(deep, 0.30f - blurMix * 0.10f),
+                        Shader.TileMode.CLAMP,
+                    )
                 }
                 canvas.drawRect(0f, 0f, w, h, base)
                 val drift = kotlin.math.sin(animPhase * Math.PI * 2.0).toFloat() * w * 0.08f
+                val orbScale = 0.42f + blurMix * 0.38f
+                val orbAlpha = (225f - blurMix * 60f).toInt().coerceIn(135, 235)
                 val orb1 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     shader = RadialGradient(
-                        w * 0.24f + drift, h * 0.26f, maxOf(w, h) * 0.55f,
-                        intArrayOf(withAlpha(brightenColor(accent, 1.25f), 205), Color.TRANSPARENT),
+                        w * 0.24f + drift, h * 0.26f, maxOf(w, h) * orbScale,
+                        intArrayOf(withAlpha(brightenColor(accent, 1.25f), orbAlpha), Color.TRANSPARENT),
                         null, Shader.TileMode.CLAMP,
                     )
                 }
                 val orb2 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     shader = RadialGradient(
-                        w * 0.78f - drift, h * 0.74f, maxOf(w, h) * 0.58f,
-                        intArrayOf(withAlpha(accent, 175), Color.TRANSPARENT),
+                        w * 0.78f - drift, h * 0.74f, maxOf(w, h) * (orbScale + 0.05f),
+                        intArrayOf(withAlpha(accent, (orbAlpha * 0.85f).toInt()), Color.TRANSPARENT),
                         null, Shader.TileMode.CLAMP,
                     )
                 }
@@ -215,10 +223,19 @@ object PosterRenderer {
         val drawH = bmp.height * scale
         val dst = RectF((w - drawW) / 2f, (h - drawH) / 2f, (w + drawW) / 2f, (h + drawH) / 2f)
         val sample = if (blurAmount > 0.05f) {
-            val factor = (1f - blurAmount * 0.88f).coerceIn(0.06f, 1f)
-            val sw = (bmp.width * factor).toInt().coerceIn(24, bmp.width)
-            val sh = (bmp.height * factor).toInt().coerceIn(24, bmp.height)
-            Bitmap.createScaledBitmap(bmp, sw, sh, true)
+            val factor = (1f - blurAmount * 0.94f).coerceIn(0.03f, 1f)
+            val sw = (bmp.width * factor).toInt().coerceIn(12, bmp.width)
+            val sh = (bmp.height * factor).toInt().coerceIn(12, bmp.height)
+            val pass1 = Bitmap.createScaledBitmap(bmp, sw, sh, true)
+            if (blurAmount > 0.45f) {
+                val mw = (sw * 1.6f).toInt().coerceIn(sw, bmp.width)
+                val mh = (sh * 1.6f).toInt().coerceIn(sh, bmp.height)
+                val pass2 = Bitmap.createScaledBitmap(pass1, mw, mh, true)
+                if (pass1 !== bmp && pass1 !== pass2) pass1.recycle()
+                pass2
+            } else {
+                pass1
+            }
         } else {
             bmp
         }

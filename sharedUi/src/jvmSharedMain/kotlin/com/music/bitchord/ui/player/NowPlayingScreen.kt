@@ -4600,7 +4600,7 @@ fun NowPlayingScreen(
                                         exit = fadeOut(tween(240)),
                                         modifier = Modifier
                                             .align(Alignment.BottomCenter)
-                                            .zIndex(2f)
+                                            .zIndex(3f)
                                             .padding(bottom = 14.dp)
                                             .graphicsLayer {
                                                 alpha = (1f - p() * 2f).coerceIn(0f, 1f) * spotifyChromeAlpha
@@ -4682,23 +4682,57 @@ fun NowPlayingScreen(
                                         onOpenQuality = { showVideoQuality = true },
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
+                                            .zIndex(3f)
                                             .padding(8.dp),
                                     )
                                     if (PlayerPlatform.host.canToggleVersion) {
                                         val switchPending by PlayerPlatform.host.versionSwitchPending.collectAsStateWithLifecycle()
                                         val switchTarget by PlayerPlatform.host.versionSwitchTargetVideo.collectAsStateWithLifecycle()
-                                        PortraitVersionPill(
-                                            videoMode = true,
-                                            pending = switchPending,
-                                            pendingIsVideo = switchTarget,
-                                            onSelectVersion = { wantVideo ->
-                                                if (!wantVideo) PlayerPlatform.host.selectPlaybackVersion(false)
-                                            },
+                                        var videoPillShown by remember(song.videoId) { mutableStateOf(true) }
+                                        LaunchedEffect(videoPillShown, switchPending) {
+                                            if (videoPillShown && !switchPending) {
+                                                delay(4_500L)
+                                                videoPillShown = false
+                                            }
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .zIndex(1f)
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                ) {
+                                                    videoPillShown = versionPillTapShown(
+                                                        controlsShown = videoPillShown,
+                                                        pending = switchPending,
+                                                        panelOpen = false,
+                                                    )
+                                                },
+                                        )
+                                        androidx.compose.animation.AnimatedVisibility(
+                                            visible = versionPillVisible(
+                                                videoMode = true,
+                                                controlsShown = videoPillShown,
+                                                pending = switchPending,
+                                            ),
+                                            enter = fadeIn(tween(180)),
+                                            exit = fadeOut(tween(240)),
                                             modifier = Modifier
                                                 .align(Alignment.BottomCenter)
-                                                .zIndex(2f)
+                                                .zIndex(3f)
                                                 .padding(bottom = 12.dp),
-                                        )
+                                        ) {
+                                            PortraitVersionPill(
+                                                videoMode = true,
+                                                pending = switchPending,
+                                                pendingIsVideo = switchTarget,
+                                                onSelectVersion = { wantVideo ->
+                                                    videoPillShown = true
+                                                    if (!wantVideo) PlayerPlatform.host.selectPlaybackVersion(false)
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }

@@ -361,6 +361,7 @@ import com.music.bitchord.ui.opendeck.AppearancePickerRequest
 import com.music.bitchord.ui.opendeck.AppearancePickerSheetBody
 import com.music.bitchord.ui.audiolab.AndroidAudioLabScreen
 import com.music.bitchord.ui.mochy.customise.MochyCustomisationScreen
+import com.music.bitchord.playback.MusicOnlyPlayback
 import com.music.bitchord.ui.poster.PosterScreen
 import com.music.bitchord.ui.lyricvideo.LyricVideoScreen
 import com.music.bitchord.ui.mochy.player.MochyModernPlayerHost
@@ -1706,6 +1707,8 @@ private fun BitChordApp(
 
             convertedFromAudio = song
             convertedVideoId = video.videoId
+            keepVideoId = video.videoId
+            MusicOnlyPlayback.keep(video.videoId)
             TrackLog.d("Player", "video switch applying '${video.title}' (${video.videoId})", song.videoId)
             val target = video.copy(
                 queueTier = song.queueTier,
@@ -1737,52 +1740,127 @@ private fun BitChordApp(
         }
     }
 
-    val livePlayerState by rememberUpdatedState(player)
-    val liveController by rememberUpdatedState(controller)
-    val liveConvertedFromAudio by rememberUpdatedState(convertedFromAudio)
-    val liveConvertedVideoId by rememberUpdatedState(convertedVideoId)
-    val liveSwitchingAudioVersion by rememberUpdatedState(switchingAudioVersion)
-
-    DisposableEffect(Unit) {
-        com.music.bitchord.ui.player.AndroidPlayerHost.onOpenEqualizerRequest = {
-            showNowPlaying = false
-            navigator.push(AppRoute.Equalizer)
-        }
-        com.music.bitchord.ui.player.AndroidPlayerHost.onSelectVersionRequest = { wantVideo ->
-            val current = livePlayerState.song
-            val c = liveController
-            if (current != null && current.localUri == null && !liveSwitchingAudioVersion) {
+    val latestOpenEqualizer by rememberUpdatedState<() -> Unit> {
+        dismissPlayer()
+        navigator.push(AppRoute.Equalizer)
+    }
+    val latestSelectVersion by rememberUpdatedState<(Boolean) -> Unit> { wantVideo ->
+        val current = player.song
+        val c = controller
+        if (current != null && current.localUri == null && c != null) {
+            if (partyState.inParty) {
+                showQueueNotice(versionContext.getString(R.string.version_switch_in_party))
+            } else if (!switchingAudioVersion) {
+                val versionEffectiveSong = optimisticVersionSong?.takeIf {
+                    it.videoId == convertedAudioId ||
+                        it.videoId == convertedVideoId ||
+                        it.videoId == keepVideoId ||
+                        it.videoId == YtMusicRepository.cachedAudioVersion(current.videoId)?.videoId ||
+                        it.videoId == YtMusicRepository.cachedVideoVersion(current.videoId)?.videoId
+                } ?: current
+                val alignmentPending: (String) -> Boolean = { targetId ->
+                    AppSettings.smartVersionAlignment.value &&
+                        VersionAudioAligner.getCachedOffsetMs(current.videoId, targetId) == null &&
+                        YtMusicRepository.versionTimeMap(current.videoId, targetId) == null
+                }
+                val origVideo = convertedFromVideo
+                val origAudio = convertedFromAudio
                 when {
-                    !wantVideo && current.isVideo -> {
-                        val orig = liveConvertedFromAudio
-                        if (orig != null && liveConvertedVideoId == current.videoId && c != null) {
-                            convertedFromAudio = null
-                            convertedVideoId = null
-                            c.swapToVersion(orig)
-                        } else {
-                            scope.launch { switchToMusicOnly(current, pauseWhileResolving = false) }
-                        }
+                    // Instant reveal when a video is already playing audio-only due to preferMusicOnly.
+                    wantVideo && current.isVideo && !MusicOnlyPlayback.showsPicture(current.videoId) -> {
+                        keepVideoId = current.videoId
+                        MusicOnlyPlayback.keep(current.videoId)
                     }
+                    // Instant revert back to original video we converted from.
+                    wantVideo && origVideo != null && (
+                        convertedAudioId == current.videoId ||
+                            convertedAudioId == versionEffectiveSong.videoId ||
+                            convertedAudioId == optimisticVersionSong?.videoId
+                        ) -> {
+                        keepVideoId = origVideo.videoId
+                        convertedFromVideo = null
+                        convertedAudioId = null
+                        MusicOnlyPlayback.keep(origVideo.videoId)
+                        if (!alignmentPending(origVideo.videoId)) optimisticVersionSong = origVideo
+                        c.swapToVersion(origVideo)
+                    }
+                    // Instant revert back to original audio we converted from.
+                    !wantVideo && origAudio != null && (
+                        convertedVideoId == current.videoId ||
+                            convertedVideoId == versionEffectiveSong.videoId ||
+                            convertedVideoId == optimisticVersionSong?.videoId
+                        ) -> {
+                        convertedFromAudio = null
+                        convertedVideoId = null
+                        if (!alignmentPending(origAudio.videoId)) optimisticVersionSong = origAudio
+                        c.swapToVersion(origAudio)
+                    }
+                    // Switch Video -> Audio (optimistically show cached version immediately).
+                    !wantVideo && (current.isVideo || versionEffectiveSong.isVideo) -> {
+                        val cached = YtMusicRepository.cachedAudioVersion(current.videoId)
+                            ?: YtMusicRepository.cachedAudioVersion(versionEffectiveSong.videoId)
+                        if (cached != null && cached.videoId != current.videoId &&
+                            !alignmentPending(cached.videoId)
+                        ) {
+                            optimisticVersionSong = cached.copy(
+                                isVideoOrigin = true,
+                                queueTier = current.queueTier,
+                                queueEntryId = current.queueEntryId,
+                                radioName = current.radioName,
+                                playbackSource = current.playbackSource,
+                                playbackSourceType = current.playbackSourceType,
+                                playbackSourceId = current.playbackSourceId,
+                            )
+                        }
+                        scope.launch { switchToMusicOnly(current, pauseWhileResolving = false) }
+                    }
+                    // Switch Audio -> Video (optimistically show cached version immediately).
                     wantVideo && !current.isVideo -> {
+                        val cached = YtMusicRepository.cachedVideoVersion(current.videoId)
+                            ?: YtMusicRepository.cachedVideoVersion(versionEffectiveSong.videoId)
+                        if (cached != null && cached.videoId != current.videoId &&
+                            !alignmentPending(cached.videoId)
+                        ) {
+                            optimisticVersionSong = cached.copy(
+                                queueTier = current.queueTier,
+                                queueEntryId = current.queueEntryId,
+                                radioName = current.radioName,
+                                playbackSource = current.playbackSource,
+                                playbackSourceType = current.playbackSourceType,
+                                playbackSourceId = current.playbackSourceId,
+                            )
+                        }
                         scope.launch { switchToVideo(current, pauseWhileResolving = false) }
                     }
                 }
             }
         }
+    }
+    val latestOpenLyricVideoFromShare by rememberUpdatedState<(com.music.bitchord.ui.player.LyricsShareRequest) -> Unit> { req ->
+        val c = controller
+        val dur = c?.duration?.takeIf { it > 0L } ?: req.song.durationMillis()
+        val pos = c?.currentPosition?.coerceAtLeast(0L) ?: req.lines.firstOrNull()?.startMs ?: 0L
+        dismissPlayer()
+        navigator.push(
+            AppRoute.LyricVideo(
+                song = req.song,
+                durationMs = dur,
+                positionMs = pos,
+                returnToPlayer = true,
+                preselectedLineTimes = req.lines.mapNotNull { it.startMs }.toSet(),
+            ),
+        )
+    }
+
+    DisposableEffect(Unit) {
+        com.music.bitchord.ui.player.AndroidPlayerHost.onOpenEqualizerRequest = {
+            latestOpenEqualizer()
+        }
+        com.music.bitchord.ui.player.AndroidPlayerHost.onSelectVersionRequest = { wantVideo ->
+            latestSelectVersion(wantVideo)
+        }
         com.music.bitchord.ui.player.AndroidPlayerHost.onOpenLyricVideoFromShareRequest = { req ->
-            val c = liveController
-            val dur = c?.duration?.takeIf { it > 0L } ?: req.song.durationMillis()
-            val pos = c?.currentPosition?.coerceAtLeast(0L) ?: req.lines.firstOrNull()?.startMs ?: 0L
-            showNowPlaying = false
-            navigator.push(
-                AppRoute.LyricVideo(
-                    song = req.song,
-                    durationMs = dur,
-                    positionMs = pos,
-                    returnToPlayer = true,
-                    preselectedLineTimes = req.lines.mapNotNull { it.startMs }.toSet(),
-                ),
-            )
+            latestOpenLyricVideoFromShare(req)
         }
         onDispose {
             com.music.bitchord.ui.player.AndroidPlayerHost.onOpenEqualizerRequest = null
@@ -3584,7 +3662,9 @@ private fun BitChordApp(
                                 onBack = {
                                     val reopen = pageRoute.returnToPlayer
                                     navigator.pop()
-                                    if (reopen) showNowPlaying = true
+                                    if (reopen) {
+                                        if (reducePlayerMotion) showNowPlaying = true else playerSheetMotion.open()
+                                    }
                                 },
                             )
                         } else if (pageRoute is AppRoute.LyricVideo) {
@@ -3596,7 +3676,9 @@ private fun BitChordApp(
                                 onBack = {
                                     val reopen = pageRoute.returnToPlayer
                                     navigator.pop()
-                                    if (reopen) showNowPlaying = true
+                                    if (reopen) {
+                                        if (reducePlayerMotion) showNowPlaying = true else playerSheetMotion.open()
+                                    }
                                 },
                             )
                         } else if (pageRoute == AppRoute.Recognition) {
@@ -4385,22 +4467,24 @@ private fun BitChordApp(
                             (header * fadeRamp)).coerceIn(0f, 1f)
                     }
                 }
-                if (reduceDynamicBlur || !glassActive || !progressiveBlur) {
-                    BottomFadeScrim(
-                        pageColor = chromePageColor,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .rotate(180f)
-                            .graphicsLayer { alpha = topFadeAlpha },
-                    )
-                } else {
-                    TopFadeBlur(
-                        hazeState = hazeState,
-                        pageColor = chromePageColor,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .graphicsLayer { alpha = topFadeAlpha },
-                    )
+                if (route !is AppRoute.Poster && route !is AppRoute.LyricVideo) {
+                    if (reduceDynamicBlur || !glassActive || !progressiveBlur) {
+                        BottomFadeScrim(
+                            pageColor = chromePageColor,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .rotate(180f)
+                                .graphicsLayer { alpha = topFadeAlpha },
+                        )
+                    } else {
+                        TopFadeBlur(
+                            hazeState = hazeState,
+                            pageColor = chromePageColor,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .graphicsLayer { alpha = topFadeAlpha },
+                        )
+                    }
                 }
 
                 if (route != AppRoute.Customise && route != AppRoute.AudioLab && route !is AppRoute.Poster && route !is AppRoute.LyricVideo) FrostedTopBar(
@@ -4775,23 +4859,29 @@ private fun BitChordApp(
                     },
                 )
 
-                // Drawn before the bars so their own glass reads on top of it.
-                BottomFadeScrim(
-                    withMiniPlayer = player.song != null,
-                    // Not the wash: by the foot of the screen the page has finished
-                    // easing out of it and into this, so this is what is actually
-                    // under the tab bar.
-                    pageColor = chromePageColor,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
-
+                val hideBottomBars = route is AppRoute.Poster || route is AppRoute.LyricVideo
                 // Whichever bar is drawing reports its height here, for the
                 // guard to read at layout — never in composition, see the guard.
                 val floatingBarsHeight = remember { mutableIntStateOf(0) }
-                FloatingBarsTapGuard(
-                    barsHeight = { floatingBarsHeight.intValue },
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
+                LaunchedEffect(hideBottomBars) {
+                    if (hideBottomBars) floatingBarsHeight.intValue = 0
+                }
+
+                if (!hideBottomBars) {
+                    // Drawn before the bars so their own glass reads on top of it.
+                    BottomFadeScrim(
+                        withMiniPlayer = player.song != null,
+                        // Not the wash: by the foot of the screen the page has finished
+                        // easing out of it and into this, so this is what is actually
+                        // under the tab bar.
+                        pageColor = chromePageColor,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                    FloatingBarsTapGuard(
+                        barsHeight = { floatingBarsHeight.intValue },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
 
                 // One tab handler, whichever bar is drawing it.
                 // A tab is a fresh start: everything pushed over the old one —
@@ -4824,7 +4914,6 @@ private fun BitChordApp(
                     }
                 }
 
-                val hideBottomBars = route is AppRoute.Poster || route is AppRoute.LyricVideo
                 val miniArtwork = rememberMiniAutoMixArtwork(player.song, player.queue, player.queueIndex)
                 if (!hideBottomBars) if (glassActive) Column(
                     modifier = Modifier

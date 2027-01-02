@@ -38,7 +38,7 @@ object LyricVideoEncoder {
             val encW = (rawW / 16) * 16
             val encH = (rawH / 16) * 16
             val fps = if (state.export60fps) 60 else 30
-            val durationMs = state.clipDurationMs.coerceIn(1_500L, 60_000L)
+            val durationMs = state.clipDurationMs.coerceIn(1_500L, 300_000L)
             val totalFrames = ((durationMs * fps) / 1_000L).toInt().coerceAtLeast(1)
 
             val tempVideoOnly = File(context.cacheDir, "oc_lv_raw_${System.currentTimeMillis()}.mp4")
@@ -54,6 +54,7 @@ object LyricVideoEncoder {
             var inputSurface: android.view.Surface? = null
             var muxerStarted = false
             var videoTrack = -1
+            var encodedFrames = 0L
             val info = MediaCodec.BufferInfo()
             try {
                 encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
@@ -78,6 +79,8 @@ object LyricVideoEncoder {
                                 if (buf != null && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && muxerStarted && info.size > 0) {
                                     buf.position(info.offset)
                                     buf.limit(info.offset + info.size)
+                                    info.presentationTimeUs = (encodedFrames * 1_000_000L) / fps
+                                    encodedFrames++
                                     muxer.writeSampleData(videoTrack, buf, info)
                                 }
                                 encoder.releaseOutputBuffer(outIdx, false)

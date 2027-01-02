@@ -95,6 +95,7 @@ import com.music.bitchord.data.lyrics.lyricMotionParticles
 import com.music.bitchord.data.lyrics.lyricMotionWordColor
 import com.music.bitchord.data.lyrics.sampleLyricMotion
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.durationMillis
 import com.music.openchord.desktop.os.DesktopFilePicker
 import java.awt.AlphaComposite
 import java.awt.BasicStroke
@@ -392,7 +393,7 @@ private fun drawStudioBackdrop(
         }
     }
     if (dimAmount > 0.01f && !pureOled) {
-        g.color = AwtColor(0, 0, 0, (dimAmount.coerceIn(0f, 0.85f) * 255).roundToInt())
+        g.color = AwtColor(0, 0, 0, (dimAmount.coerceIn(0f, 1f) * 245f).roundToInt().coerceIn(0, 245))
         g.fillRect(0, 0, w, h)
     }
 }
@@ -1141,11 +1142,52 @@ fun DesktopLyricVideoStudioDialog(
 ) {
     val scope = rememberCoroutineScope()
     val effectiveLines = remember(lines, song) {
-        lines.ifEmpty {
+        val raw = lines.filter { it.text.isNotBlank() }.ifEmpty {
             listOf(
                 LyricLine(timeMs = 0L, text = song.title),
-                LyricLine(timeMs = 2_800L, text = song.artist),
+                LyricLine(timeMs = 3_200L, text = song.artist),
             )
+        }
+        val unsynced = raw.size > 1 && raw.map { it.timeMs }.distinct().size <= 1
+        val songMs = song.durationMillis().takeIf { it > 0L } ?: 0L
+        if (unsynced) {
+            val weights = raw.map { it.text.trim().length.coerceAtLeast(4).toLong() + 8L }
+            val totalWeight = weights.sum().coerceAtLeast(1L)
+            val totalMs = if (songMs > raw.size * 1_500L) {
+                (songMs * 0.90).toLong().coerceAtLeast(raw.size * 1_500L)
+            } else {
+                raw.sumOf { (1_600L + it.text.trim().length * 70L).coerceIn(2_400L, 6_500L) }
+            }
+            val leadIn = if (songMs > totalMs) (songMs - totalMs) / 3L else 0L
+            var cursor = leadIn
+            raw.mapIndexed { idx, line ->
+                val span = if (idx == raw.lastIndex) {
+                    (leadIn + totalMs - cursor).coerceAtLeast(1_500L)
+                } else {
+                    ((totalMs * weights[idx]) / totalWeight).coerceAtLeast(1_500L)
+                }
+                val start = cursor
+                cursor += span
+                line.copy(timeMs = start, sungUntilMs = start + span)
+            }
+        } else {
+            val sorted = raw.sortedBy { it.timeMs }
+            sorted.mapIndexed { idx, line ->
+                val wordEnd = line.words.lastOrNull()?.endMs?.takeIf { it > line.timeMs }
+                val sungEnd = line.sungUntilMs?.takeIf { it > line.timeMs }
+                if (wordEnd != null || sungEnd != null) {
+                    line
+                } else {
+                    val nextStart = sorted.getOrNull(idx + 1)?.timeMs?.takeIf { it > line.timeMs }
+                    val estEnd = line.timeMs + (1_600L + line.text.trim().length * 70L).coerceIn(2_400L, 6_500L)
+                    val end = when {
+                        nextStart != null -> nextStart
+                        songMs > line.timeMs -> minOf(estEnd, songMs)
+                        else -> estEnd
+                    }
+                    line.copy(sungUntilMs = max(line.timeMs + 1_200L, end))
+                }
+            }
         }
     }
     var selectedIndices by remember(effectiveLines) {
@@ -1184,11 +1226,16 @@ fun DesktopLyricVideoStudioDialog(
     }
     val clipStartMs = pickedLines.first().timeMs
     val clipEndMs = run {
-        val last = pickedLines.last()
-        val lastEnd = last.words.lastOrNull()?.endMs ?: last.sungUntilMs ?: (last.timeMs + 3_500L)
-        max(clipStartMs + 2_000L, lastEnd)
+        val lastIdx = selectedIndices.filter { it in effectiveLines.indices }.maxOrNull() ?: 0
+        val last = effectiveLines[lastIdx]
+        val wordEnd = last.words.lastOrNull()?.endMs?.takeIf { it > last.timeMs }
+        val sungEnd = last.sungUntilMs?.takeIf { it > last.timeMs }
+        val nextStart = effectiveLines.getOrNull(lastIdx + 1)?.timeMs?.takeIf { it > last.timeMs }
+        val estEnd = last.timeMs + (1_600L + last.text.trim().length * 70L).coerceIn(2_400L, 6_500L)
+        val rawEnd = wordEnd ?: sungEnd ?: nextStart ?: estEnd
+        max(clipStartMs + 1_500L, rawEnd)
     }
-    val clipDurationMs = (clipEndMs - clipStartMs).coerceAtLeast(2_000L)
+    val clipDurationMs = (clipEndMs - clipStartMs).coerceAtLeast(1_500L)
     var playheadMs by remember(clipStartMs) { mutableLongStateOf(clipStartMs) }
 
     LaunchedEffect(playing, clipStartMs, clipEndMs) {
@@ -1556,7 +1603,7 @@ fun DesktopLyricVideoStudioDialog(
                                                                 val outW = if (aspect.w % 2 == 0) aspect.w else aspect.w - 1
                                                                 val outH = if (aspect.h % 2 == 0) aspect.h else aspect.h - 1
                                                                 val fps = 30
-                                                                val totalFrames = ((clipDurationMs / 1000.0) * fps).roundToInt().coerceIn(30, 900)
+                                                                val totalFrames = ((clipDurationMs / 1000.0) * fps).roundToInt().coerceIn(30, 9_000)
                                                                 val proc = ProcessBuilder(
                                                                     "ffmpeg", "-y",
                                                                     "-f", "rawvideo", "-pix_fmt", "bgra",

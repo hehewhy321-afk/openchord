@@ -50,6 +50,7 @@ data class LyricVideoState(
     val song: Song,
     val allLines: List<LyricLine>,
     val selectedIndices: Set<Int>,
+    val songDurationMs: Long = 0L,
     val aspect: LyricVideoAspect = LyricVideoAspect.STORY,
     val cardStyle: LyricVideoCardStyle = LyricVideoCardStyle.FROSTED_GLASS,
     val backdrop: LyricVideoBackdrop = LyricVideoBackdrop.ARTWORK_MESH,
@@ -75,21 +76,95 @@ data class LyricVideoState(
     val clipStartMs: Long
         get() = pickedLines.firstOrNull()?.timeMs ?: 0L
 
-    /** End timestamp of the selected clip on the song's timeline. */
+    /** End timestamp of the selected clip on the song's timeline (never stuck at 4s). */
     val clipEndMs: Long
         get() {
-            val last = pickedLines.lastOrNull() ?: return 0L
-            val nextIdx = (selectedIndices.maxOrNull() ?: 0) + 1
-            val naturalEnd = last.words.lastOrNull()?.endMs
-                ?: last.sungUntilMs
-                ?: allLines.getOrNull(nextIdx)?.timeMs
-                ?: (last.timeMs + 4_000L)
-            return maxOf(clipStartMs + 1_500L, naturalEnd)
+            val lastIdx = selectedIndices.filter { it in allLines.indices }.maxOrNull() ?: return 0L
+            val last = allLines[lastIdx]
+            val start = clipStartMs
+            val estimatedLineMs = estimateLineDurationMs(last.text)
+            val wordEnd = last.words.lastOrNull()?.endMs?.takeIf { it > last.timeMs }
+            val sungEnd = last.sungUntilMs?.takeIf { it > last.timeMs }
+            val nextStart = allLines.getOrNull(lastIdx + 1)?.timeMs?.takeIf { it > last.timeMs }
+            val songCap = songDurationMs.takeIf { it > start + 1_500L }
+
+            val rawEnd = when {
+                wordEnd != null -> wordEnd
+                sungEnd != null -> sungEnd
+                nextStart != null -> nextStart
+                else -> last.timeMs + estimatedLineMs
+            }
+            val capped = if (songCap != null) minOf(rawEnd, songCap) else rawEnd
+            return maxOf(start + 1_500L, capped)
         }
 
-    /** Total duration of the exported short clip. */
+    /** Total duration of the exported short clip, scaling dynamically with selected lyrics & song length. */
     val clipDurationMs: Long
         get() = (clipEndMs - clipStartMs).coerceAtLeast(1_500L)
+}
+
+/** Realistic duration heuristic for a single lyric line when timestamps are absent. */
+internal fun estimateLineDurationMs(text: String): Long {
+    val len = text.trim().length
+    return (1_600L + len * 70L).coerceIn(2_400L, 6_500L)
+}
+
+/**
+ * Normalizes raw [lines] for Lyric Video Studio:
+ * - Drops blank lines.
+ * - For unsynced lyrics (all lines share the same timestamp, e.g. `0L`), distributes proportional
+ *   chronological timestamps across [songDurationMs] (or a natural per-line sum when unknown).
+ * - For synced lyrics, preserves exact `timeMs` and word timings while populating missing
+ *   `sungUntilMs` from the next strictly-later line (or an estimated duration for the final line).
+ */
+fun normalizeLyricLinesForVideo(
+    lines: List<LyricLine>,
+    songDurationMs: Long,
+): List<LyricLine> {
+    val cleaned = lines.filter { it.text.isNotBlank() }
+    if (cleaned.isEmpty()) return emptyList()
+
+    val isUnsynced = cleaned.size > 1 && cleaned.map { it.timeMs }.distinct().size <= 1
+    if (isUnsynced) {
+        val weights = cleaned.map { it.text.trim().length.coerceAtLeast(4).toLong() + 8L }
+        val totalWeight = weights.sum().coerceAtLeast(1L)
+        val totalMs = if (songDurationMs > cleaned.size * 1_500L) {
+            // Trim brief intro/outro padding while keeping full proportional span.
+            (songDurationMs * 0.90).toLong().coerceAtLeast(cleaned.size * 1_500L)
+        } else {
+            cleaned.sumOf { estimateLineDurationMs(it.text) }
+        }
+        val leadInMs = if (songDurationMs > totalMs) (songDurationMs - totalMs) / 3L else 0L
+        var cursor = leadInMs
+        return cleaned.mapIndexed { idx, line ->
+            val span = if (idx == cleaned.lastIndex) {
+                (leadInMs + totalMs - cursor).coerceAtLeast(1_500L)
+            } else {
+                ((totalMs * weights[idx]) / totalWeight).coerceAtLeast(1_500L)
+            }
+            val start = cursor
+            cursor += span
+            line.copy(timeMs = start, sungUntilMs = start + span)
+        }
+    }
+
+    val sorted = cleaned.sortedBy { it.timeMs }
+    return sorted.mapIndexed { idx, line ->
+        val existingWordEnd = line.words.lastOrNull()?.endMs?.takeIf { it > line.timeMs }
+        val existingSungEnd = line.sungUntilMs?.takeIf { it > line.timeMs }
+        if (existingWordEnd != null || existingSungEnd != null) {
+            line
+        } else {
+            val nextStart = sorted.getOrNull(idx + 1)?.timeMs?.takeIf { it > line.timeMs }
+            val fallbackEnd = line.timeMs + estimateLineDurationMs(line.text)
+            val chosenEnd = when {
+                nextStart != null -> nextStart
+                songDurationMs > line.timeMs -> minOf(fallbackEnd, songDurationMs)
+                else -> fallbackEnd
+            }
+            line.copy(sungUntilMs = maxOf(line.timeMs + 1_200L, chosenEnd))
+        }
+    }
 }
 
 /** Formats milliseconds as `M:SS`. */

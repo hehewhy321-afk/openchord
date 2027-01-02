@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -110,17 +112,23 @@ fun LyricVideoScreen(
     val scope = rememberCoroutineScope()
 
     var loading by remember(song.videoId) { mutableStateOf(true) }
+    val effectiveDurationMs = remember(durationMs, song.durationMillis()) {
+        durationMs.takeIf { it > 0L } ?: song.durationMillis()
+    }
     var state by remember(song.videoId) {
         mutableStateOf(
             LyricVideoState(
                 song = song,
                 allLines = emptyList(),
                 selectedIndices = emptySet(),
+                songDurationMs = effectiveDurationMs,
                 motionStyle = AppSettings.lyricMotionStyle.value,
                 lyricsOffsetMs = AppSettings.lyricsOffsetMs.value,
             ),
         )
     }
+    var showOffsetSlider by remember { mutableStateOf(false) }
+    val linesListState = rememberLazyListState()
     var coverBitmap by remember(song.videoId) { mutableStateOf<Bitmap?>(null) }
     var backdropBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var activeTab by remember { mutableStateOf(LyricVideoTab.LYRICS) }
@@ -144,18 +152,19 @@ fun LyricVideoScreen(
                 if (bmp != null) coverBitmap = bmp
             }
         }
-        val fetched = runCatching {
+        val rawFetched = runCatching {
             LyricsRepository.lyrics(
                 videoId = song.videoId,
                 title = song.title,
                 artist = song.artist,
-                durationMs = durationMs.coerceAtLeast(song.durationMillis()),
+                durationMs = effectiveDurationMs,
                 album = song.albumName,
                 sources = AppSettings.lyricsSources.value,
                 order = AppSettings.lyricsSourceOrder.value,
                 prioritizeSyllableSync = true,
             )?.lines.orEmpty().filter { it.text.isNotBlank() }
         }.getOrDefault(emptyList())
+        val fetched = normalizeLyricLinesForVideo(rawFetched, effectiveDurationMs)
 
         val initialPicked = if (preselectedLineTimes.isNotEmpty()) {
             fetched.mapIndexedNotNull { idx, line -> idx.takeIf { line.timeMs in preselectedLineTimes } }.toSet()
@@ -165,11 +174,24 @@ fun LyricVideoScreen(
                 }
         } else {
             val startIdx = fetched.indexOfLast { positionMs >= it.timeMs }.coerceAtLeast(0)
-            if (fetched.isNotEmpty()) (startIdx until minOf(startIdx + 4, fetched.size)).toSet() else emptySet()
+            if (fetched.isNotEmpty()) (startIdx until minOf(startIdx + 6, fetched.size)).toSet() else emptySet()
         }
-        state = state.copy(allLines = fetched, selectedIndices = initialPicked)
+        state = state.copy(
+            allLines = fetched,
+            selectedIndices = initialPicked,
+            songDurationMs = effectiveDurationMs,
+        )
         clipTimeMs = 0L
         loading = false
+        val firstSelected = initialPicked.minOrNull() ?: 0
+        if (fetched.isNotEmpty() && firstSelected > 0) {
+            runCatching { linesListState.scrollToItem((firstSelected - 1).coerceAtLeast(0)) }
+        }
+    }
+
+    LaunchedEffect(state.clipDurationMs) {
+        val dur = state.clipDurationMs.coerceAtLeast(1_500L)
+        if (clipTimeMs >= dur) clipTimeMs = 0L
     }
 
     // 60fps deterministic preview clock looping the selected lyric range
@@ -210,12 +232,12 @@ fun LyricVideoScreen(
             .statusBarsPadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Live Preview + Top-left back button (matching Image 5)
+            // Live Preview + Top-left back button (compact while picking lyrics so the picker breathes)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(0.46f)
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                    .weight(if (activeTab == LyricVideoTab.LYRICS) 0.33f else 0.46f)
+                    .padding(horizontal = 24.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (loading) {
@@ -337,29 +359,55 @@ fun LyricVideoScreen(
                 modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp),
             )
 
-            // Active tab panel
-            Box(modifier = Modifier.fillMaxWidth().weight(0.36f).padding(horizontal = 18.dp)) {
+            // Active tab panel (expands generously in LYRICS tab for easy line picking)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(if (activeTab == LyricVideoTab.LYRICS) 0.56f else 0.42f)
+                    .padding(horizontal = 18.dp),
+            ) {
                 when (activeTab) {
                     LyricVideoTab.LYRICS -> {
                         Column(modifier = Modifier.fillMaxSize()) {
+                            // Compact single-row offset bar so the lines list gets maximum vertical space
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .padding(horizontal = 10.dp, vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("Lyrics offset", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                                 Text(
-                                    String.format(Locale.getDefault(), "%+.1f s", state.lyricsOffsetMs / 1_000f),
-                                    color = Color.White.copy(alpha = 0.68f),
-                                    fontSize = 14.sp,
+                                    text = "Offset ${String.format(Locale.getDefault(), "%+.1fs", state.lyricsOffsetMs / 1_000f)}",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier
+                                        .clickable { showOffsetSlider = !showOffsetSlider }
+                                        .padding(vertical = 8.dp, horizontal = 4.dp),
                                 )
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = {
-                                    state = state.copy(lyricsOffsetMs = (state.lyricsOffsetMs - 100).coerceIn(-5_000, 5_000))
-                                }) {
-                                    Text("−", color = Color.White, fontSize = 22.sp)
+                                Spacer(Modifier.weight(1f))
+                                IconButton(
+                                    onClick = {
+                                        state = state.copy(lyricsOffsetMs = (state.lyricsOffsetMs - 100).coerceIn(-5_000, 5_000))
+                                    },
+                                    modifier = Modifier.size(34.dp),
+                                ) { Text("−", color = Color.White, fontSize = 20.sp) }
+                                TextButton(
+                                    onClick = { state = state.copy(lyricsOffsetMs = 0) },
+                                    modifier = Modifier.heightIn(min = 32.dp),
+                                ) {
+                                    Text("Reset", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp)
                                 }
+                                IconButton(
+                                    onClick = {
+                                        state = state.copy(lyricsOffsetMs = (state.lyricsOffsetMs + 100).coerceIn(-5_000, 5_000))
+                                    },
+                                    modifier = Modifier.size(34.dp),
+                                ) { Text("+", color = Color.White, fontSize = 20.sp) }
+                            }
+                            if (showOffsetSlider) {
                                 Slider(
                                     value = ((state.lyricsOffsetMs + 5_000) / 10_000f).coerceIn(0f, 1f),
                                     onValueChange = {
@@ -367,14 +415,10 @@ fun LyricVideoScreen(
                                         val snapped = (raw / 100f).roundToInt() * 100
                                         state = state.copy(lyricsOffsetMs = snapped.coerceIn(-5_000, 5_000))
                                     },
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
-                                IconButton(onClick = {
-                                    state = state.copy(lyricsOffsetMs = (state.lyricsOffsetMs + 100).coerceIn(-5_000, 5_000))
-                                }) {
-                                    Text("+", color = Color.White, fontSize = 22.sp)
-                                }
                             }
+                            Spacer(Modifier.height(6.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -383,45 +427,74 @@ fun LyricVideoScreen(
                                 Column {
                                     Text("Lines", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                     Text(
-                                        "${state.selectedIndices.size} of ${state.allLines.size} lines selected",
-                                        color = Color.White.copy(alpha = 0.55f),
+                                        "${state.selectedIndices.size} of ${state.allLines.size} · ${formatMmSs(state.clipDurationMs)}",
+                                        color = Color.White.copy(alpha = 0.60f),
                                         fontSize = 12.sp,
                                     )
                                 }
-                                Row {
+                                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    TextButton(onClick = {
+                                        val nextStart = ((state.selectedIndices.maxOrNull() ?: -1) + 1)
+                                        if (nextStart in state.allLines.indices) {
+                                            val add = (nextStart until minOf(nextStart + 4, state.allLines.size)).toSet()
+                                            state = state.copy(selectedIndices = state.selectedIndices + add)
+                                        }
+                                    }) { Text("+4 lines", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp) }
                                     TextButton(onClick = {
                                         state = state.copy(selectedIndices = state.allLines.indices.toSet())
-                                    }) { Text("Select all", color = Color.White) }
+                                    }) { Text("All", color = Color.White, fontSize = 12.sp) }
                                     TextButton(onClick = {
                                         state = state.copy(selectedIndices = emptySet())
-                                    }) { Text("Clear", color = Color.White.copy(alpha = 0.65f)) }
+                                        clipTimeMs = 0L
+                                    }) { Text("Clear", color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp) }
                                 }
                             }
-                            LazyColumn(modifier = Modifier.weight(1f)) {
+                            LazyColumn(
+                                state = linesListState,
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
                                 itemsIndexed(state.allLines) { index, line ->
                                     val picked = index in state.selectedIndices
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(if (picked) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (picked) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.04f))
                                             .clickable {
                                                 val next = if (picked) state.selectedIndices - index else state.selectedIndices + index
                                                 state = state.copy(selectedIndices = next)
                                                 clipTimeMs = 0L
                                             }
-                                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
+                                            formatMmSs(line.timeMs),
+                                            color = if (picked) Color.White.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.36f),
+                                            fontSize = 11.sp,
+                                            modifier = Modifier.width(38.dp),
+                                        )
+                                        Text(
                                             line.text,
-                                            color = if (picked) Color.White else Color.White.copy(alpha = 0.50f),
+                                            color = if (picked) Color.White else Color.White.copy(alpha = 0.56f),
                                             fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
+                                            fontSize = 14.sp,
                                             modifier = Modifier.weight(1f),
                                         )
-                                        if (picked) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(if (picked) Color.White else Color.Transparent)
+                                                .border(1.2.dp, if (picked) Color.White else Color.White.copy(alpha = 0.32f), CircleShape),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (picked) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                                        }
                                     }
                                 }
                             }
@@ -568,11 +641,13 @@ fun LyricVideoScreen(
                     Column(
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(50))
                             .background(if (selected) Color.White.copy(alpha = 0.22f) else Color.Transparent)
                             .clickable { activeTab = tab }
                             .padding(vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
                     ) {
                         Icon(icon, contentDescription = tab.label, tint = if (selected) Color.White else Color.White.copy(alpha = 0.62f), modifier = Modifier.size(20.dp))
                         Text(tab.label, color = if (selected) Color.White else Color.White.copy(alpha = 0.62f), fontSize = 11.sp, maxLines = 1)

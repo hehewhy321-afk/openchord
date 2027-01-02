@@ -125,6 +125,7 @@ object PosterExport {
             var inputSurface: android.view.Surface? = null
             var muxerStarted = false
             var trackIndex = -1
+            var encodedFrames = 0L
             val bufferInfo = MediaCodec.BufferInfo()
             try {
                 encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
@@ -149,6 +150,8 @@ object PosterExport {
                                 if (data != null && (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && muxerStarted && bufferInfo.size > 0) {
                                     data.position(bufferInfo.offset)
                                     data.limit(bufferInfo.offset + bufferInfo.size)
+                                    bufferInfo.presentationTimeUs = (encodedFrames * 1_000_000L) / fps
+                                    encodedFrames++
                                     muxer.writeSampleData(trackIndex, data, bufferInfo)
                                 }
                                 encoder.releaseOutputBuffer(outIndex, false)

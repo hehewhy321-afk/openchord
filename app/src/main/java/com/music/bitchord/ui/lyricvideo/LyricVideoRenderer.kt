@@ -73,7 +73,7 @@ object LyricVideoRenderer {
         // 2. Dim & vignette
         if (state.backdropDim > 0.01f) {
             canvas.drawRect(0f, 0f, w, h, Paint().apply {
-                color = Color.argb((state.backdropDim * 190f).toInt().coerceIn(0, 210), 0, 0, 0)
+                color = Color.argb((state.backdropDim * 245f).toInt().coerceIn(0, 245), 0, 0, 0)
             })
         }
         if (state.vignette > 0.01f) {
@@ -161,22 +161,25 @@ object LyricVideoRenderer {
             LyricVideoBackdrop.BLURRED_COVER -> drawBlurredBitmap(canvas, w, h, cover, accent, deep, state.backdropBlur)
             LyricVideoBackdrop.CUSTOM_PHOTO -> drawBlurredBitmap(canvas, w, h, backdropPhoto ?: cover, accent, deep, state.backdropBlur * 0.45f)
             LyricVideoBackdrop.ARTWORK_MESH -> {
+                val blurMix = state.backdropBlur.coerceIn(0f, 1f)
                 canvas.drawRect(0f, 0f, w, h, Paint().apply {
-                    shader = LinearGradient(0f, 0f, w, h, darken(accent, 0.50f), deep, Shader.TileMode.CLAMP)
+                    shader = LinearGradient(0f, 0f, w, h, darken(accent, 0.54f - blurMix * 0.14f), deep, Shader.TileMode.CLAMP)
                 })
                 val phase = clipTimeMs / 4_000f
                 val dx = sin(phase.toDouble()).toFloat() * w * 0.10f
+                val orbScale = 0.44f + blurMix * 0.36f
+                val orbAlpha = (225f - blurMix * 55f).toInt().coerceIn(135, 235)
                 canvas.drawRect(0f, 0f, w, h, Paint().apply {
                     shader = RadialGradient(
-                        w * 0.25f + dx, h * 0.24f, maxOf(w, h) * 0.58f,
-                        intArrayOf(withAlpha(brighten(accent, 1.25f), 205), Color.TRANSPARENT),
+                        w * 0.25f + dx, h * 0.24f, maxOf(w, h) * orbScale,
+                        intArrayOf(withAlpha(brighten(accent, 1.25f), orbAlpha), Color.TRANSPARENT),
                         null, Shader.TileMode.CLAMP,
                     )
                 })
                 canvas.drawRect(0f, 0f, w, h, Paint().apply {
                     shader = RadialGradient(
-                        w * 0.78f - dx, h * 0.76f, maxOf(w, h) * 0.55f,
-                        intArrayOf(withAlpha(accent, 165), Color.TRANSPARENT),
+                        w * 0.78f - dx, h * 0.76f, maxOf(w, h) * (orbScale + 0.04f),
+                        intArrayOf(withAlpha(accent, (orbAlpha * 0.80f).toInt()), Color.TRANSPARENT),
                         null, Shader.TileMode.CLAMP,
                     )
                 })
@@ -204,8 +207,19 @@ object LyricVideoRenderer {
         val dh = bmp.height * scale
         val dst = RectF((w - dw) / 2f, (h - dh) / 2f, (w + dw) / 2f, (h + dh) / 2f)
         val sample = if (blur > 0.05f) {
-            val f = (1f - blur * 0.88f).coerceIn(0.06f, 1f)
-            Bitmap.createScaledBitmap(bmp, (bmp.width * f).toInt().coerceIn(24, bmp.width), (bmp.height * f).toInt().coerceIn(24, bmp.height), true)
+            val f = (1f - blur * 0.94f).coerceIn(0.03f, 1f)
+            val sw = (bmp.width * f).toInt().coerceIn(12, bmp.width)
+            val sh = (bmp.height * f).toInt().coerceIn(12, bmp.height)
+            val pass1 = Bitmap.createScaledBitmap(bmp, sw, sh, true)
+            if (blur > 0.45f) {
+                val mw = (sw * 1.6f).toInt().coerceIn(sw, bmp.width)
+                val mh = (sh * 1.6f).toInt().coerceIn(sh, bmp.height)
+                val pass2 = Bitmap.createScaledBitmap(pass1, mw, mh, true)
+                if (pass1 !== bmp && pass1 !== pass2) pass1.recycle()
+                pass2
+            } else {
+                pass1
+            }
         } else {
             bmp
         }

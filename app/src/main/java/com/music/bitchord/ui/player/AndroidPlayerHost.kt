@@ -78,7 +78,12 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
 
     override val canToggleVersion: Boolean get() = onSelectVersionRequest != null
 
-    override val versionSwitchPending: StateFlow<Boolean> get() = versionSwitchPendingState.asStateFlow()
+    override val versionSwitchPending: StateFlow<Boolean> =
+        combine(
+            versionSwitchPendingState,
+            AppSettings.versionAlignmentInProgress,
+        ) { resolving, aligning -> resolving || aligning }
+            .stateIn(scope, SharingStarted.Eagerly, false)
 
     override val versionSwitchTargetVideo: StateFlow<Boolean?> get() = versionSwitchTargetVideoState.asStateFlow()
 
