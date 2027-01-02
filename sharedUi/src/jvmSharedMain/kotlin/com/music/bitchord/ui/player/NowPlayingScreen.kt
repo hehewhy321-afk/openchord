@@ -4199,15 +4199,26 @@ fun NowPlayingScreen(
                                     val t = dockT()
                                     val open = idle + (1f - idle) * share
                                     val scale = if (t >= 1f) open else 1f + (open - 1f) * t
-                                    scaleX = scale
-                                    scaleY = scale
+                                    val tiltActive = !videoMode && !lyricsOpen && !queueOpen && !docking() && artwork3dTiltEnabled && !reduceAnimation
+                                    val tiltWeight = (1f - p()) * t
+                                    val overscan = if (tiltActive && share > 0f) 1f + 0.055f * share * tiltWeight else 1f
+                                    scaleX = scale * overscan
+                                    scaleY = scale * overscan
                                     translationX = swipeSettle.value * (1f - p()) * (1f - share) * t
-                                    if (!videoMode && !lyricsOpen && !queueOpen && !docking() && artwork3dTiltEnabled && !reduceAnimation) {
+                                    translationY = 0f
+                                    if (tiltActive) {
                                         val (tx, ty) = artworkTilt.value
-                                        val tiltWeight = (1f - p()) * (1f - share) * t
-                                        rotationX = ty * 12f * tiltWeight
-                                        rotationY = -tx * 12f * tiltWeight
+                                        val maxAngle = 12f - 3f * share
+                                        rotationX = ty * maxAngle * tiltWeight
+                                        rotationY = -tx * maxAngle * tiltWeight
                                         cameraDistance = 12f * this.density
+                                        if (share > 0f) {
+                                            translationX += -tx * 10.dp.toPx() * share * tiltWeight
+                                            translationY = -ty * 8.dp.toPx() * share * tiltWeight
+                                        }
+                                    } else {
+                                        rotationX = 0f
+                                        rotationY = 0f
                                     }
                                 }
                                 // Haze must observe the drawable layer itself, the
@@ -4485,7 +4496,7 @@ fun NowPlayingScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .graphicsLayer { alpha = (tiltMag * 0.22f * (1f - p()) * (1f - bannerShare())).coerceIn(0f, 0.28f) }
+                                            .graphicsLayer { alpha = (tiltMag * 0.22f * (1f - p())).coerceIn(0f, 0.26f) }
                                             .background(
                                                 Brush.linearGradient(
                                                     colors = listOf(

@@ -102,6 +102,14 @@ import kotlin.math.sin
  * Full-screen live music & voice identification screen.
  * Supports ambient/sung audio fingerprinting plus one-tap voice query dictation.
  */
+internal fun recognitionListeningPrompt(elapsedSec: Int): Pair<String, String> = when {
+    elapsedSec < 2 -> "Listening closely…" to "Hold near the music — catching the beat"
+    elapsedSec < 4 -> "Locking onto the melody…" to "Separating vocals, bass & rhythm"
+    elapsedSec < 6 -> "Reading the sonic print…" to "Matching acoustic peaks in real time"
+    elapsedSec < 8 -> "Digging through millions of tracks…" to "Almost there — keep it playing"
+    else -> "Fine-tuning the match…" to "Double-checking studio & live cuts"
+}
+
 @Composable
 fun RecognitionScreen(
     repository: YtMusicRepository,
@@ -109,6 +117,8 @@ fun RecognitionScreen(
     onPlaySong: (Song) -> Unit,
     onSearchQuery: (String) -> Unit,
     modifier: Modifier = Modifier,
+    autoStart: Boolean = false,
+    onAutoStartConsumed: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -188,6 +198,15 @@ fun RecognitionScreen(
         runCatching { voiceSearchLauncher.launch(intent) }
     }
 
+    LaunchedEffect(autoStart) {
+        if (autoStart) {
+            onAutoStartConsumed()
+            if (status !is RecognitionStatus.Listening) {
+                requestOrStartListening()
+            }
+        }
+    }
+
     if (showPermissionDialog) {
         AlertDialog(
             onDismissRequest = { showPermissionDialog = false },
@@ -262,7 +281,6 @@ fun RecognitionScreen(
                 RecognitionPulseOrb(
                     status = status,
                     audioLevel = audioLevel,
-                    elapsedSec = elapsedSec,
                     onClick = ::requestOrStartListening,
                 )
 
@@ -279,12 +297,42 @@ fun RecognitionScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                         )
-                        RecognitionStatus.Listening -> Text(
-                            text = "Listening... ${elapsedSec}s (tap to cancel)",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            textAlign = TextAlign.Center,
-                        )
+                        RecognitionStatus.Listening -> {
+                            val prompt = recognitionListeningPrompt(elapsedSec)
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                AnimatedContent(
+                                    targetState = prompt,
+                                    label = "recognition_ux_prompt",
+                                ) { (headline, detail) ->
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            text = headline,
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                        Text(
+                                            text = detail,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Tap the orb to stop",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
                         RecognitionStatus.Processing -> Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -384,7 +432,6 @@ fun RecognitionScreen(
 private fun RecognitionPulseOrb(
     status: RecognitionStatus,
     audioLevel: Float,
-    elapsedSec: Int,
     onClick: () -> Unit,
 ) {
     val isListening = status is RecognitionStatus.Listening
@@ -481,14 +528,6 @@ private fun RecognitionPulseOrb(
                 tint = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.size(44.dp),
             )
-            if (isListening && elapsedSec > 0) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "${elapsedSec}s",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f),
-                )
-            }
         }
     }
 }

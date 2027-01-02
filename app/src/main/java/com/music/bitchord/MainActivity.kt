@@ -476,9 +476,19 @@ class MainActivity : AppCompatActivity() {
         // Before the composition, so a cold launch from a widget's artwork has
         // the request already standing by the time BitChordApp first reads it.
         PlayerDeepLink.consume(intent)
+        com.music.bitchord.recognition.IdentifyDeepLink.consume(intent)
         JamInviteLink.consume(intent)
         // Likewise for a link tapped or shared from another app — see [MusicLink].
         MusicLink.consume(intent)
+        runCatching {
+            val shortcut = androidx.core.content.pm.ShortcutInfoCompat.Builder(this, "identify_song")
+                .setShortLabel(getString(R.string.identify_shortcut_short))
+                .setLongLabel(getString(R.string.identify_shortcut_long))
+                .setIcon(androidx.core.graphics.drawable.IconCompat.createWithResource(this, R.drawable.ic_identify_wave))
+                .setIntent(com.music.bitchord.recognition.IdentifyDeepLink.launchIntent(this))
+                .build()
+            androidx.core.content.pm.ShortcutManagerCompat.setDynamicShortcuts(this, listOf(shortcut))
+        }
         LanConnect.init(applicationContext)
         KaraokeDevice.install(applicationContext)
         SpeedDialSetting.enabled = AppSettings.homeSpeedDial
@@ -605,6 +615,7 @@ class MainActivity : AppCompatActivity() {
         // one that just arrived and not the one the task was started with.
         setIntent(intent)
         PlayerDeepLink.consume(intent)
+        com.music.bitchord.recognition.IdentifyDeepLink.consume(intent)
         JamInviteLink.consume(intent)
         MusicLink.consume(intent)
         LanConnect.init(applicationContext)
@@ -988,6 +999,16 @@ private fun BitChordApp(
     val navigator = viewModel.navigator
     val detailStack by viewModel.detailStack.collectAsStateWithLifecycle()
     val topEntry = navigator.visibleEntry(detailStack.size)
+    var autoStartRecognition by remember { mutableStateOf(false) }
+    val identifyRequested by com.music.bitchord.recognition.IdentifyDeepLink.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(identifyRequested) {
+        if (identifyRequested) {
+            showNowPlaying = false
+            autoStartRecognition = true
+            navigator.push(AppRoute.Recognition)
+            com.music.bitchord.recognition.IdentifyDeepLink.handled()
+        }
+    }
     // An artist's open shelf is drawn by the artist page itself, so it is not a
     // route the page area switches to — only the shelf the page is showing.
     val artistShelfRoute = topEntry?.route as? AppRoute.ArtistShelf
@@ -3728,6 +3749,8 @@ private fun BitChordApp(
                             RecognitionScreen(
                                 repository = YtMusicRepository,
                                 contentPadding = listPadding,
+                                autoStart = autoStartRecognition,
+                                onAutoStartConsumed = { autoStartRecognition = false },
                                 onPlaySong = { song ->
                                     playRadio(song, QueueSource("Recognized", PlaybackSourceType.SEARCH))
                                 },

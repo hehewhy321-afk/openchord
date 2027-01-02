@@ -1,5 +1,9 @@
 <resources>
     <string name="app_name">OpenChord</string>
+    <string name="identify_tile_label" translatable="false">Identify Song</string>
+    <string name="identify_widget_label" translatable="false">OpenChord · Identify Song</string>
+    <string name="identify_shortcut_short" translatable="false">Identify Song</string>
+    <string name="identify_shortcut_long" translatable="false">Identify playing music</string>
     <string name="playback_channel_name">Now playing</string>
     <string name="download_channel_name">Downloads</string>
     <string name="download_channel_description">Songs being saved to your Music folder</string>

@@ -193,6 +193,11 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
 
+            <intent-filter>
+                <action android:name="com.music.openchord.action.IDENTIFY_SONG" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+
             <!--
               YouTube Music links: a song, an album, a playlist or an artist,
               tapped anywhere on the device.
@@ -509,6 +514,31 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+
+        <!-- Quick Settings tile: open Listen & Identify from anywhere. -->
+        <service
+            android:name=".widget.IdentifySongTile"
+            android:exported="true"
+            android:icon="@drawable/ic_identify_wave"
+            android:label="@string/identify_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Home-screen widget: one-tap Listen & Identify. -->
+        <receiver
+            android:name=".widget.IdentifySongWidget"
+            android:exported="false"
+            android:label="@string/identify_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_identify_song" />
+        </receiver>
 
         <!-- The transport buttons. Reached only by this app's own PendingIntents. -->
         <receiver
