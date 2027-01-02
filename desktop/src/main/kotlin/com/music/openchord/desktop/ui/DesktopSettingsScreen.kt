@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
@@ -113,6 +114,9 @@ import com.music.bitchord.ui.audiolab.AudioLabFlowHost
 import com.music.bitchord.ui.audiolab.AudioLabHostBridge
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.data.lyrics.LyricMotionStyle
+import com.music.bitchord.ui.player.LyricMotionStylePickerDialog
+import com.music.bitchord.ui.player.LyricMotionStylePickerSurface
 import com.music.bitchord.ui.player.LyricsWordAnimationEffects
 import com.music.bitchord.ui.player.PlayerSliderStyleCard
 import com.music.bitchord.ui.player.FloatingLyricsPreferences
@@ -1103,6 +1107,11 @@ private fun PlaybackAndAudioSection(
     val equalizerEnabled by settings.equalizerEnabled.collectAsStateWithLifecycle()
     val equalizerBands by settings.equalizerBands.collectAsStateWithLifecycle()
     val equalizerPreset by settings.equalizerPreset.collectAsStateWithLifecycle()
+    val soundStyle by settings.soundStyle.collectAsStateWithLifecycle()
+    val soundPitchSemitones by settings.soundPitchSemitones.collectAsStateWithLifecycle()
+    val soundOctave by settings.soundOctave.collectAsStateWithLifecycle()
+    val soundRoom by settings.soundRoom.collectAsStateWithLifecycle()
+    val playbackSpeed by settings.playbackSpeed.collectAsStateWithLifecycle()
     val mpvPathOverride by settings.mpvPathOverride.collectAsStateWithLifecycle()
 
     var mpvInput by remember(mpvPathOverride) { mutableStateOf(mpvPathOverride.orEmpty()) }
@@ -1268,6 +1277,98 @@ private fun PlaybackAndAudioSection(
         )
     }
 
+    val soundActive = com.music.bitchord.playback.soundEffectsActive(
+        speed = playbackSpeed,
+        style = soundStyle,
+        semitones = soundPitchSemitones,
+        octave = soundOctave,
+        room = soundRoom,
+    )
+    SettingsSectionCard(
+        icon = Icons.Rounded.Tune,
+        title = "Sound Effects",
+        subtitle = "Real-time tonal style, pitch, octave & room ambience synced with the player sheet",
+        trailing = {
+            OutlinedButton(
+                onClick = { settings.resetSoundEffects() },
+                enabled = soundActive,
+            ) {
+                Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Reset")
+            }
+        },
+    ) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Style", style = MaterialTheme.typography.titleSmall)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                com.music.bitchord.playback.SoundStyle.entries.forEach { entry ->
+                    FilterChip(
+                        selected = soundStyle == entry,
+                        onClick = { settings.setSoundStyle(entry) },
+                        label = { Text(entry.displayName) },
+                    )
+                }
+            }
+        }
+        SettingsSliderRow(
+            label = "Speed",
+            valueText = "${"%.2f".format(Locale.ROOT, playbackSpeed)}×",
+            value = playbackSpeed,
+            valueRange = com.music.bitchord.playback.SOUND_SPEED_MIN..com.music.bitchord.playback.SOUND_SPEED_MAX,
+            onValueChange = { raw ->
+                val snapped = ((raw / com.music.bitchord.playback.SOUND_SPEED_STEP).roundToInt() *
+                    com.music.bitchord.playback.SOUND_SPEED_STEP)
+                settings.setPlaybackSpeed(com.music.bitchord.playback.clampSoundSpeed(snapped))
+            },
+        )
+        SettingsSliderRow(
+            label = "Pitch",
+            valueText = when {
+                soundPitchSemitones > 0 -> "+$soundPitchSemitones st"
+                soundPitchSemitones < 0 -> "$soundPitchSemitones st"
+                else -> "Original"
+            },
+            value = soundPitchSemitones.toFloat(),
+            valueRange = -com.music.bitchord.playback.SOUND_PITCH_SEMITONES.toFloat()..
+                com.music.bitchord.playback.SOUND_PITCH_SEMITONES.toFloat(),
+            onValueChange = { settings.setSoundPitchSemitones(it.roundToInt()) },
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Octave", style = MaterialTheme.typography.titleSmall)
+            SegmentedOptionSelector(
+                options = com.music.bitchord.playback.SoundOctave.entries,
+                selected = soundOctave,
+                labelOf = { it.displayName },
+                onSelect = settings::setSoundOctave,
+            )
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Room", style = MaterialTheme.typography.titleSmall)
+            SegmentedOptionSelector(
+                options = com.music.bitchord.playback.SoundRoom.entries,
+                selected = soundRoom,
+                labelOf = { it.displayName },
+                onSelect = settings::setSoundRoom,
+            )
+        }
+    }
+
     SettingsSectionCard(
         icon = Icons.Rounded.GraphicEq,
         title = "7-Band Equalizer",
@@ -1423,6 +1524,27 @@ private fun LyricsAndVisualsSection(
     val floatingLyricsShowControls by settings.floatingLyricsShowControls.collectAsStateWithLifecycle()
 
     var langInput by remember(translationLanguage) { mutableStateOf(translationLanguage) }
+    val lyricMotion18 by settings.lyricMotionStyle.collectAsStateWithLifecycle()
+    var showLyricMotionPicker by remember { mutableStateOf(false) }
+
+    if (showLyricMotionPicker) {
+        LyricMotionStylePickerDialog(
+            surface = LyricMotionStylePickerSurface.Settings,
+            selected = lyricMotion18,
+            onSelect = settings::setLyricMotionStyle,
+            onDismiss = { showLyricMotionPicker = false },
+        )
+    }
+
+    SettingsSectionCard(
+        icon = Icons.Rounded.Animation,
+        title = "Lyric Motion Style (18 Styles)",
+        subtitle = "Active: ${lyricMotion18.displayName} — live word & character animations across player and floating lyrics",
+    ) {
+        Button(onClick = { showLyricMotionPicker = true }) {
+            Text("Choose Lyric Motion Style")
+        }
+    }
 
     SettingsSectionCard(
         icon = Icons.Rounded.Lyrics,

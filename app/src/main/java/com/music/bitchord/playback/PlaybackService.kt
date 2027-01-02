@@ -80,6 +80,12 @@ import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.guava.future
 import androidx.media3.common.PlaybackParameters
 import com.music.bitchord.playback.audio.DspChain
+import com.music.bitchord.playback.SoundRoom
+import com.music.bitchord.playback.SoundStyle
+import com.music.bitchord.playback.clampSoundSpeed
+import com.music.bitchord.playback.combinedEqCurve
+import com.music.bitchord.playback.soundPitchFactor
+import com.music.bitchord.playback.audiolab.ReverbSettings
 import com.music.bitchord.playback.audiolab.AudioLabState
 import com.music.bitchord.playback.audiolab.AudioTap
 import com.music.bitchord.playback.audiolab.EightDFloatProcessor
@@ -8089,7 +8095,11 @@ class PlaybackService : MediaLibraryService() {
         if (!labPlayback.isNormal) {
             player.playbackParameters = PlaybackParameters(labPlayback.speed, labPlayback.pitch)
         } else {
-            player.playbackParameters = PlaybackParameters(AppSettings.playbackSpeed.value, 1f)
+            val pitch = soundPitchFactor(
+                AppSettings.soundPitchSemitones.value,
+                AppSettings.soundOctave.value,
+            )
+            player.playbackParameters = PlaybackParameters(clampSoundSpeed(AppSettings.playbackSpeed.value), pitch)
         }
         // Restore persisted shuffle and repeat states on startup. Assign both
         // values: Android can destroy and recreate the service while retaining
@@ -8602,6 +8612,15 @@ class PlaybackService : MediaLibraryService() {
                 .collect { lab -> applyAudioLab(lab) }
         }
         scope.launch {
+            combine<Any, Unit>(
+                AppSettings.soundStyle,
+                AppSettings.soundPitchSemitones,
+                AppSettings.soundOctave,
+                AppSettings.soundRoom,
+                AppSettings.playbackSpeed,
+            ) { }.collect { applyAudioLab(AppSettings.audioLabState.value) }
+        }
+        scope.launch {
             while (true) {
                 val lab = AppSettings.audioLabState.value
                 val trackMeters = AudioTap.wanted
@@ -8646,8 +8665,21 @@ class PlaybackService : MediaLibraryService() {
         mixerA.settings = state.mixer
         mixerB.settings = state.mixer
 
-        reverbA.settings = state.reverb
-        reverbB.settings = state.reverb
+        val soundRoom = AppSettings.soundRoom.value
+        val effectiveReverb = if (state.reverb.enabled || soundRoom == SoundRoom.QUIET) {
+            state.reverb
+        } else {
+            ReverbSettings(
+                enabled = true,
+                mix = (soundRoom.wet * 1.4f).coerceIn(0f, 1f),
+                roomSize = soundRoom.feedback.coerceIn(0.1f, 0.98f),
+                damping = soundRoom.damping.coerceIn(0f, 1f),
+                wet = soundRoom.wet,
+                dry = 1f,
+            )
+        }
+        reverbA.settings = effectiveReverb
+        reverbB.settings = effectiveReverb
 
         eightDA.settings = state.eightD
         eightDB.settings = state.eightD
@@ -8667,7 +8699,11 @@ class PlaybackService : MediaLibraryService() {
         val params = if (!state.playback.isNormal) {
             PlaybackParameters(state.playback.speed, state.playback.pitch)
         } else {
-            PlaybackParameters(AppSettings.playbackSpeed.value, 1f)
+            val pitch = soundPitchFactor(
+                AppSettings.soundPitchSemitones.value,
+                AppSettings.soundOctave.value,
+            )
+            PlaybackParameters(clampSoundSpeed(AppSettings.playbackSpeed.value), pitch)
         }
         player?.playbackParameters = params
         spare?.playbackParameters = params
@@ -8698,8 +8734,9 @@ class PlaybackService : MediaLibraryService() {
         equalizerProcessorA.setParametric(null, balance)
         equalizerProcessorB.setParametric(null, balance)
 
-        val enabled = AppSettings.equalizerEnabled.value
-        val curve = when (AppSettings.equalizerMode.value) {
+        val style = AppSettings.soundStyle.value
+        val enabled = AppSettings.equalizerEnabled.value || style != SoundStyle.ORIGINAL
+        val baseCurve = when (AppSettings.equalizerMode.value) {
             EqualizerMode.DYNAMIC -> toneCurve(
                 x = AppSettings.equalizerToneX.value,
                 y = AppSettings.equalizerToneY.value,
@@ -8707,6 +8744,7 @@ class PlaybackService : MediaLibraryService() {
             )
             EqualizerMode.MANUAL -> manualCurve(AppSettings.equalizerBands.value)
         }
+        val curve = combinedEqCurve(baseCurve, style)
         equalizerProcessorA.setTuning(enabled, curve, balance)
         equalizerProcessorB.setTuning(enabled, curve, balance)
     }

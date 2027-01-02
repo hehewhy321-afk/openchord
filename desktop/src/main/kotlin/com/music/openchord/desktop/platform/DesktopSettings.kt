@@ -12,6 +12,11 @@ import com.music.bitchord.data.appearance.HomeStyle
 import com.music.bitchord.data.appearance.IpodTheme
 import com.music.bitchord.data.appearance.IpodWheelColor
 import com.music.bitchord.data.appearance.LyricsMotionStyle
+import com.music.bitchord.data.lyrics.LyricMotionStyle
+import com.music.bitchord.playback.SoundOctave
+import com.music.bitchord.playback.SoundRoom
+import com.music.bitchord.playback.SoundStyle
+import com.music.bitchord.playback.clampSoundSpeed
 import com.music.bitchord.data.appearance.PlayerAppearanceLayout
 import com.music.bitchord.data.appearance.AudioVisualizerStyle
 import com.music.bitchord.data.appearance.PlayerSliderStyle
@@ -275,6 +280,24 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     private val _lyricsMotionStyle = MutableStateFlow(LyricsMotionStyle.MOTION)
     override val lyricsMotionStyle: StateFlow<LyricsMotionStyle> = _lyricsMotionStyle.asStateFlow()
 
+    private val _lyricMotionStyle = MutableStateFlow(LyricMotionStyle.KaraokeSweep)
+    override val lyricMotionStyle: StateFlow<LyricMotionStyle> = _lyricMotionStyle.asStateFlow()
+
+    private val _soundStyle = MutableStateFlow(SoundStyle.ORIGINAL)
+    override val soundStyle: StateFlow<SoundStyle> = _soundStyle.asStateFlow()
+
+    private val _soundPitchSemitones = MutableStateFlow(0)
+    override val soundPitchSemitones: StateFlow<Int> = _soundPitchSemitones.asStateFlow()
+
+    private val _soundOctave = MutableStateFlow(SoundOctave.ORIGINAL)
+    override val soundOctave: StateFlow<SoundOctave> = _soundOctave.asStateFlow()
+
+    private val _soundRoom = MutableStateFlow(SoundRoom.QUIET)
+    override val soundRoom: StateFlow<SoundRoom> = _soundRoom.asStateFlow()
+
+    private val _mixEnabled = MutableStateFlow(false)
+    override val mixEnabled: StateFlow<Boolean> = _mixEnabled.asStateFlow()
+
     private val _lyricsGlow = MutableStateFlow(true)
     override val lyricsGlow: StateFlow<Boolean> = _lyricsGlow.asStateFlow()
 
@@ -446,7 +469,7 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     val repeatMode: StateFlow<Int> = _repeatMode.asStateFlow()
 
     private val _playbackSpeed = MutableStateFlow(1.0f)
-    val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
+    override val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
 
     private val _youtubePremiumAudio = MutableStateFlow(false)
     val youtubePremiumAudio: StateFlow<Boolean> = _youtubePremiumAudio.asStateFlow()
@@ -783,7 +806,7 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
 
     fun setRepeatMode(value: Int) = updateInt(KEY_REPEAT_MODE, value, _repeatMode)
 
-    fun setPlaybackSpeed(value: Float) = updateFloat(KEY_SPEED, value, _playbackSpeed)
+    override fun setPlaybackSpeed(value: Float) = updateFloat(KEY_SPEED, clampSoundSpeed(value), _playbackSpeed)
 
     fun setDesktopVolume(value: Float) {
         val clamped = value.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1.0f
@@ -982,7 +1005,7 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     fun setShowNerdStats(value: Boolean) = updateBoolean(KEY_NERD_STATS, value, _showNerdStats)
     fun setShowBestPart(value: Boolean) = updateBoolean(KEY_BEST_PART, value, _showBestPart)
     fun setShowListenTogetherButton(value: Boolean) = updateBoolean(KEY_LISTEN_TOGETHER_BUTTON, value, _showListenTogetherButton)
-    fun setSmartFadeEnabled(value: Boolean) = updateBoolean(KEY_SMART_FADE, value, _smartFadeEnabled)
+    override fun setSmartFadeEnabled(value: Boolean) = updateBoolean(KEY_SMART_FADE, value, _smartFadeEnabled)
 
     fun setLyricsSources(value: Set<LyricsSource>) {
         synchronized(lock) {
@@ -1112,6 +1135,27 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
     override fun setBedsideNightTint(value: BedsideNightTint) = updateString(KEY_BEDSIDE_NIGHT_TINT, value.wireName, _bedsideNightTint, value)
     override fun setBedsideKeepAwake(value: Boolean) = updateBoolean(KEY_BEDSIDE_KEEP_AWAKE, value, _bedsideKeepAwake)
     override fun setLyricsMotionStyle(value: LyricsMotionStyle) = updateString(KEY_LYRICS_MOTION_STYLE, value.wireName, _lyricsMotionStyle, value)
+    override fun setLyricMotionStyle(value: LyricMotionStyle) = updateString(KEY_LYRIC_MOTION_STYLE_18, value.name, _lyricMotionStyle, value)
+    override fun setSoundStyle(value: SoundStyle) = updateString(KEY_SOUND_STYLE, value.name, _soundStyle, value)
+    override fun setSoundPitchSemitones(value: Int) = updateInt(KEY_SOUND_PITCH, value.coerceIn(-6, 6), _soundPitchSemitones)
+    override fun setSoundOctave(value: SoundOctave) = updateString(KEY_SOUND_OCTAVE, value.name, _soundOctave, value)
+    override fun setSoundRoom(value: SoundRoom) = updateString(KEY_SOUND_ROOM, value.name, _soundRoom, value)
+    override fun setMixEnabled(value: Boolean) = updateBoolean(KEY_MIX_ENABLED, value, _mixEnabled)
+    override fun resetSoundEffects() {
+        synchronized(lock) {
+            _playbackSpeed.value = 1.0f
+            _soundStyle.value = SoundStyle.ORIGINAL
+            _soundPitchSemitones.value = 0
+            _soundOctave.value = SoundOctave.ORIGINAL
+            _soundRoom.value = SoundRoom.QUIET
+            rawPrefs[KEY_SPEED] = StoredPrefValue(StoredPrefValue.FLOAT, "1.0")
+            rawPrefs[KEY_SOUND_STYLE] = StoredPrefValue(StoredPrefValue.STRING, SoundStyle.ORIGINAL.name)
+            rawPrefs[KEY_SOUND_PITCH] = StoredPrefValue(StoredPrefValue.INT, "0")
+            rawPrefs[KEY_SOUND_OCTAVE] = StoredPrefValue(StoredPrefValue.STRING, SoundOctave.ORIGINAL.name)
+            rawPrefs[KEY_SOUND_ROOM] = StoredPrefValue(StoredPrefValue.STRING, SoundRoom.QUIET.name)
+            persistLocked()
+        }
+    }
     override fun setLyricsGlow(value: Boolean) = updateBoolean(KEY_LYRICS_GLOW, value, _lyricsGlow)
     override fun setLyricsTinted(value: Boolean) = updateBoolean(KEY_LYRICS_TINTED, value, _lyricsTinted)
 
@@ -1451,6 +1495,12 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         )
         _lyricsBlur.value = readBool(KEY_LYRICS_BLUR, true)
         _lyricsMotionStyle.value = LyricsMotionStyle.fromWireName(readString(KEY_LYRICS_MOTION_STYLE))
+        _lyricMotionStyle.value = LyricMotionStyle.fromName(readString(KEY_LYRIC_MOTION_STYLE_18))
+        _soundStyle.value = SoundStyle.fromName(readString(KEY_SOUND_STYLE))
+        _soundPitchSemitones.value = readInt(KEY_SOUND_PITCH, 0).coerceIn(-6, 6)
+        _soundOctave.value = SoundOctave.fromName(readString(KEY_SOUND_OCTAVE))
+        _soundRoom.value = SoundRoom.fromName(readString(KEY_SOUND_ROOM))
+        _mixEnabled.value = readBool(KEY_MIX_ENABLED, false)
         _lyricsGlow.value = readBool(KEY_LYRICS_GLOW, true)
         _lyricsTinted.value = readBool(KEY_LYRICS_TINTED, true)
         _lyricsTextScale.value = CustomizationDefaults.clampLyricsTextScale(
@@ -1968,6 +2018,12 @@ class DesktopSettingsStore(private val file: Path) : PlayerSettingsSource {
         const val KEY_FLOATING_LYRICS_X = "floating_lyrics_x"
         const val KEY_FLOATING_LYRICS_Y = "floating_lyrics_y"
         const val KEY_SOURCE_MODULES = "source_modules_json"
+        const val KEY_LYRIC_MOTION_STYLE_18 = "lyric_motion_style_18"
+        const val KEY_SOUND_STYLE = "sound_style"
+        const val KEY_SOUND_PITCH = "sound_pitch_semitones"
+        const val KEY_SOUND_OCTAVE = "sound_octave"
+        const val KEY_SOUND_ROOM = "sound_room"
+        const val KEY_MIX_ENABLED = "mix_enabled"
 
         private val DEVICE_LOCAL = setOf(
             KEY_MPV_PATH_OVERRIDE,

@@ -1,4 +1,4 @@
-<resources>
+﻿<resources>
     <string name="app_name">OpenChord</string>
     <string name="playback_channel_name">Sedang diputar</string>
     <string name="download_channel_name">Unduhan</string>
@@ -1715,4 +1715,12 @@
     <string name="connect_download_pc_subtitle">Aplikasi desktop, gratis di GitHub</string>
     <string name="lock_screen_visualizer">Live audio visualizer</string>
     <string name="lock_screen_visualizer_subtitle">Show a compact real-time spectrum or VU meter in the lock screen player</string>
+    <string name="sound_lyric_offset">Sound &amp; lyric offset</string>
+    <string name="poster_studio_title">Poster Studio</string>
+    <string name="lyric_video_title">Lyric video</string>
+    <string name="lyrics_karaoke_category">Lyrics &amp; Karaoke</string>
+    <string name="downloads_storage_category">Downloads &amp; Storage</string>
+    <string name="data_language_category">Data, Backup &amp; Language</string>
+    <string name="lyric_motion_style">Lyric motion style</string>
+    <string name="lyric_motion_style_subtitle">18 live word &amp; character animations shared across player, floating lyrics &amp; video</string>
 </resources>

@@ -27,7 +27,11 @@ import com.music.bitchord.data.listentogether.PartyKaraokeSync
 import com.music.bitchord.data.listentogether.PartyMember
 import com.music.bitchord.data.listentogether.PartyReaction
 import com.music.bitchord.data.lyrics.LyricLine
+import com.music.bitchord.data.lyrics.LyricMotionStyle
 import com.music.bitchord.data.lyrics.LyricsSource
+import com.music.bitchord.playback.SoundOctave
+import com.music.bitchord.playback.SoundRoom
+import com.music.bitchord.playback.SoundStyle
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.LastPlayerScreen
@@ -118,6 +122,24 @@ interface PlayerHost {
 
     /** Holds the picture at [height] from now on, or lets it choose with null. Remembered. */
     fun setMusicVideoQuality(height: Int?) = Unit
+
+    /** Whether an alternate Audio/Video version can be toggled directly from the player cover pill. */
+    val canToggleVersion: Boolean get() = false
+
+    /** Whether an Audio ↔ Video version switch is currently in flight. */
+    val versionSwitchPending: StateFlow<Boolean> get() = defaultFalseState
+
+    /** The target mode of an in-flight version switch (true = video, false = audio). */
+    val versionSwitchTargetVideo: StateFlow<Boolean?> get() = defaultNullableBool
+
+    /** Switches between Audio (false) and Video (true) version of the playing song. */
+    fun selectPlaybackVersion(video: Boolean) = Unit
+
+    /** Whether the Equalizer screen can be opened directly from the Sound & Lyric Offset sheet. */
+    val equalizerAvailable: Boolean get() = false
+
+    /** Opens the Equalizer / Audio Lab screen. */
+    fun openEqualizer() = Unit
 
     /**
      * Artwork for [song], resolving covers that live inside a remote file
@@ -347,6 +369,15 @@ interface PlayerSettingsSource {
     val deckCustomSkins: StateFlow<List<DeckSkin>> get() = defaultDeckCustomSkins
     val lyricsBlur: StateFlow<Boolean>
     val lyricsMotionStyle: StateFlow<LyricsMotionStyle> get() = defaultLyricsMotionStyle
+    /** 18-style word/character motion engine shared across player, floating lyrics, and lyric video studio. */
+    val lyricMotionStyle: StateFlow<LyricMotionStyle> get() = defaultLyricMotionStyle
+    val playbackSpeed: StateFlow<Float> get() = defaultPlaybackSpeed
+    val soundStyle: StateFlow<SoundStyle> get() = defaultSoundStyle
+    val soundPitchSemitones: StateFlow<Int> get() = defaultZeroInt
+    val soundOctave: StateFlow<SoundOctave> get() = defaultSoundOctave
+    val soundRoom: StateFlow<SoundRoom> get() = defaultSoundRoom
+    val mixEnabled: StateFlow<Boolean> get() = defaultFalseState
+    val bitPerfectEnabled: StateFlow<Boolean> get() = defaultFalseState
     val lyricsGlow: StateFlow<Boolean> get() = defaultTrueState
     val lyricsTinted: StateFlow<Boolean> get() = defaultTrueState
     val lyricsTextScale: StateFlow<Float> get() = defaultLyricsTextScale
@@ -440,6 +471,15 @@ interface PlayerSettingsSource {
     fun setBedsideNightTint(value: BedsideNightTint) = Unit
     fun setBedsideKeepAwake(value: Boolean) = Unit
     fun setLyricsMotionStyle(value: LyricsMotionStyle) = Unit
+    fun setLyricMotionStyle(value: LyricMotionStyle) = Unit
+    fun setPlaybackSpeed(value: Float) = Unit
+    fun setSoundStyle(value: SoundStyle) = Unit
+    fun setSoundPitchSemitones(value: Int) = Unit
+    fun setSoundOctave(value: SoundOctave) = Unit
+    fun setSoundRoom(value: SoundRoom) = Unit
+    fun resetSoundEffects() = Unit
+    fun setSmartFadeEnabled(value: Boolean) = Unit
+    fun setMixEnabled(value: Boolean) = Unit
     fun setLyricsGlow(value: Boolean) = Unit
     fun setLyricsTinted(value: Boolean) = Unit
     fun setPlayerSliderStyle(value: PlayerSliderStyle) = Unit
@@ -461,6 +501,13 @@ private val defaultDeckColorMode: StateFlow<DeckColorMode> = MutableStateFlow(De
 private val defaultDeckCustomAccent: StateFlow<Int?> = MutableStateFlow(null)
 private val defaultDeckCustomSkins: StateFlow<List<DeckSkin>> = MutableStateFlow(emptyList())
 private val defaultLyricsMotionStyle: StateFlow<LyricsMotionStyle> = MutableStateFlow(LyricsMotionStyle.MOTION)
+private val defaultLyricMotionStyle: StateFlow<LyricMotionStyle> = MutableStateFlow(LyricMotionStyle.KaraokeSweep)
+private val defaultPlaybackSpeed: StateFlow<Float> = MutableStateFlow(1f)
+private val defaultSoundStyle: StateFlow<SoundStyle> = MutableStateFlow(SoundStyle.ORIGINAL)
+private val defaultZeroInt: StateFlow<Int> = MutableStateFlow(0)
+private val defaultSoundOctave: StateFlow<SoundOctave> = MutableStateFlow(SoundOctave.ORIGINAL)
+private val defaultSoundRoom: StateFlow<SoundRoom> = MutableStateFlow(SoundRoom.QUIET)
+private val defaultNullableBool: StateFlow<Boolean?> = MutableStateFlow(null)
 private val defaultTrueState: StateFlow<Boolean> = MutableStateFlow(true)
 private val defaultFalseState: StateFlow<Boolean> = MutableStateFlow(false)
 private val defaultLyricsTextScale: StateFlow<Float> = MutableStateFlow(CustomizationDefaults.LYRICS_TEXT_SCALE)

@@ -115,6 +115,8 @@ import org.jetbrains.compose.resources.stringArrayResource
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -141,6 +143,12 @@ import com.music.bitchord.data.appearance.LyricsWordAnimation
 import com.music.bitchord.ui.components.LocalLyricsWordAnimation
 import com.music.bitchord.ui.components.scaledMotionMs
 import com.music.bitchord.data.lyrics.LyricLine
+import com.music.bitchord.data.lyrics.LyricMotionStyle
+import com.music.bitchord.data.lyrics.lyricMotionWordColor
+import com.music.bitchord.data.lyrics.rustTokenColor
+import com.music.bitchord.data.lyrics.rustTokens
+import com.music.bitchord.data.lyrics.syntheticLyricLineEndMs
+import com.music.bitchord.data.lyrics.syntheticLyricWords
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.lyrics.translationLanguageName
 import com.music.bitchord.ui.haptics.Haptic
@@ -812,7 +820,7 @@ private const val SAME_CLOCK_NANOS = 250_000_000L
  * note rather than a drop shadow sitting under the line.
  */
 @Composable
-private fun SweptLyricLine(
+internal fun SweptLyricLine(
     line: LyricLine,
     clock: MutableLongState,
     style: TextStyle,
@@ -831,35 +839,74 @@ private fun SweptLyricLine(
     translationProgress: State<Float>? = null,
     wordAnimation: LyricsWordAnimation = LyricsWordAnimation.DEFAULT,
     reducedMotion: Boolean = false,
+    /** Explicit 18-style override (used by the live picker preview cells). */
+    motionStyleOverride: LyricMotionStyle? = null,
     /** What the words are set in — see [PanelVoice] for which lines differ. */
     color: Color = Color.White,
 ) {
-    var layout by remember(line) { mutableStateOf<TextLayoutResult?>(null) }
+    val chosenMotion by PlayerSettings.lyricMotionStyle.collectAsStateWithLifecycle()
+    val motionStyle = when {
+        motionStyleOverride != null -> motionStyleOverride
+        reducedMotion -> LyricMotionStyle.KaraokeSweep
+        else -> chosenMotion
+    }
+    val effectiveLine = remember(line, motionStyle) {
+        if (motionStyle == LyricMotionStyle.KaraokeSweep || line.words.isNotEmpty()) {
+            line
+        } else {
+            val end = syntheticLyricLineEndMs(
+                line.text,
+                line.timeMs,
+                line.sungUntilMs ?: line.endMs.takeIf { it > line.timeMs },
+            )
+            line.copy(words = syntheticLyricWords(line.text, line.timeMs, end))
+        }
+    }
+    val effectiveStyle = remember(style, motionStyle) {
+        if (motionStyle == LyricMotionStyle.CodeEditor) {
+            style.copy(
+                fontFamily = FontFamily.Monospace,
+                fontSize = style.fontSize * 0.88f,
+            )
+        } else {
+            style
+        }
+    }
+    val displayText: AnnotatedString = remember(effectiveLine, motionStyle) {
+        when (motionStyle) {
+            LyricMotionStyle.WordColor -> AnnotatedString.Builder(effectiveLine.text).apply {
+                effectiveLine.wordSpans.forEachIndexed { index, span ->
+                    if (span.first < span.last + 1) {
+                        addStyle(
+                            SpanStyle(color = Color(lyricMotionWordColor(index))),
+                            span.first,
+                            (span.last + 1).coerceAtMost(effectiveLine.text.length),
+                        )
+                    }
+                }
+            }.toAnnotatedString()
+            LyricMotionStyle.CodeEditor -> AnnotatedString.Builder(effectiveLine.text).apply {
+                for (token in rustTokens(effectiveLine.text)) {
+                    addStyle(
+                        SpanStyle(color = Color(rustTokenColor(token.kind))),
+                        token.start,
+                        token.end,
+                    )
+                }
+            }.toAnnotatedString()
+            else -> AnnotatedString(effectiveLine.text)
+        }
+    }
+    var layout by remember(effectiveLine, motionStyle) { mutableStateOf<TextLayoutResult?>(null) }
 
-    // Filled in and read back a letter at a time inside the draw lambdas, and
-    // shared by all three copies of the line — they draw one after another on
-    // the same thread, so there is only ever one letter in hand. Held here
-    // rather than allocated per frame: a held word is seven letters at the
-    // outside, but this runs on every frame of every line that has one.
     val growth = remember { CharGrowth() }
 
-    // Where this line is in its own animation — not started, moving, or done —
-    // which changes three times a line rather than sixty times a second. The
-    // draw passes below read the clock only while it says moving; on either
-    // side they draw a position that looks identical to any other there (see
-    // [LyricLine.animatesFromMs]), so a line nobody is singing never redraws.
-    //
-    // Read in draw, every line on screen used to redraw on every frame of
-    // playback, and each line away from the playing one sits under a blur
-    // that then had to be worked out again — most of the panel's frame, for a
-    // picture that had not changed. Paused, nothing moved, which is why the
-    // panel was smooth paused and slow playing.
-    val phase = remember(line, clock) {
+    val phase = remember(effectiveLine, clock) {
         derivedStateOf(structuralEqualityPolicy()) {
             val now = clock.longValue
             when {
-                now < line.animatesFromMs -> PHASE_BEFORE
-                now > line.animatesUntilMs -> PHASE_AFTER
+                now < effectiveLine.animatesFromMs -> PHASE_BEFORE
+                now > effectiveLine.animatesUntilMs -> PHASE_AFTER
                 else -> PHASE_MOVING
             }
         }
@@ -867,48 +914,43 @@ private fun SweptLyricLine(
     val drawnAt: () -> Long = {
         when (phase.value) {
             PHASE_MOVING -> clock.longValue
-            PHASE_BEFORE -> line.animatesFromMs - 1
-            else -> line.animatesUntilMs + 1
+            PHASE_BEFORE -> effectiveLine.animatesFromMs - 1
+            else -> effectiveLine.animatesUntilMs + 1
         }
     }
 
-    // Carried by every copy: identical insets keep them laying out identically,
-    // and the inset is what gives the blurred copy's layer somewhere to put the
-    // halo. Sits inside the blur and outside the draw lambdas, so text-layout
-    // coordinates and draw coordinates still agree.
-    //
-    // Off unless asked for. Only the full panel can afford it — it takes the
-    // space back off its own row spacing and content padding. Handed to the
-    // one-line strip above the scrubber, where there is no glow to make room
-    // for and nothing paying the space back, it just left the line sitting in
-    // a pocket of air with the chevron pushed off it.
     val room = if (glowRoom > 0.dp) Modifier.padding(glowRoom) else Modifier
 
-    // Sits outside [room] and outside the sweep, so what it moves is the
-    // finished picture of the word — dim tail, lit head and all — rather than
-    // one copy sliding out from under another. Carried by both copies from the
-    // same arithmetic, which is what keeps them on top of each other.
-    //
-    // Off for the one-line strip above the scrubber ([rise] = false). The lift
-    // belongs to a page of lyrics, where a word rising out of the line it sits
-    // in is the thing being read; on a single line pinned between the credits
-    // and the slider it has nothing to rise away from and reads as the strip
-    // itself twitching.
     val effectiveRise = rise || (wordAnimation != LyricsWordAnimation.DEFAULT && !reducedMotion)
-    val effectiveFeather = LyricsWordAnimationEffects.featherFor(wordAnimation, feather)
+    val effectiveFeather = LyricsWordAnimationEffects.featherFor(wordAnimation, feather) && !motionStyle.isReveal
     val riseAgainst: (Modifier) -> Modifier = { inner ->
-        if (!effectiveRise) {
-            inner
-        } else {
-            Modifier
+        when {
+            motionStyle != LyricMotionStyle.KaraokeSweep -> Modifier
                 .drawWithContent {
                     val measured = layout
-                    if (measured == null || line.words.isEmpty()) {
+                    if (measured == null || effectiveLine.words.isEmpty()) {
+                        drawContent()
+                    } else {
+                        motionWith(
+                            layout = measured,
+                            line = effectiveLine,
+                            style = motionStyle,
+                            positionMs = drawnAt(),
+                            inset = glowRoom.toPx(),
+                        )
+                    }
+                }
+                .then(inner)
+            !effectiveRise -> inner
+            else -> Modifier
+                .drawWithContent {
+                    val measured = layout
+                    if (measured == null || effectiveLine.words.isEmpty()) {
                         drawContent()
                     } else {
                         riseWith(
                             layout = measured,
-                            line = line,
+                            line = effectiveLine,
                             positionMs = drawnAt(),
                             inset = glowRoom.toPx(),
                             peak = WORD_RISE.toPx(),
@@ -925,62 +967,63 @@ private fun SweptLyricLine(
     val sweep = Modifier.drawWithContent {
         val position = drawnAt()
         when {
-            // Sung and done with: all of it is lit. Checked first so the lines
-            // above and below the playing one — which are in this same state
-            // for minutes at a time — cost a comparison per frame rather than
-            // a walk of their words.
-            position >= line.endMs -> drawContent()
-            // Not started: nothing lit, the dim copy is the whole of it.
-            position <= line.timeMs -> Unit
+            position >= effectiveLine.endMs -> drawContent()
+            position <= effectiveLine.timeMs -> Unit
             else -> layout?.let {
-                sweepTo(it, line.revealedChars(position), line.sweepSpans, effectiveFeather)
+                val revealed = effectiveLine.revealedChars(position)
+                sweepTo(
+                    it,
+                    if (motionStyle.isReveal) kotlin.math.ceil(revealed) else revealed,
+                    effectiveLine.sweepSpans,
+                    effectiveFeather,
+                )
             }
         }
     }
 
-    val right = alignsRight(line.text, alignEnd, laneLocked)
+    val right = alignsRight(effectiveLine.text, alignEnd, laneLocked)
+    val dimModifier = when {
+        motionStyle.isReveal -> riseAgainst(room).then(sweep)
+        motionStyle == LyricMotionStyle.Blur && renderEffectBlurSupported ->
+            room.blur((effectiveStyle.fontSize.value * 0.08f).dp, BlurredEdgeTreatment.Unbounded)
+        else -> riseAgainst(room)
+    }
     Box(
         modifier.lyricParticles(layout, translationProgress, glowRoom),
         contentAlignment = if (right) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft,
     ) {
-        Text(
-            text = line.text,
-            style = style,
-            color = color.copy(alpha = dimAlpha),
-            maxLines = maxLines,
-            overflow = overflow,
-            onTextLayout = { layout = it },
-            modifier = riseAgainst(room),
-        )
-        if (glowAlpha > 0.01f) {
+        if (!motionStyle.isReveal) {
+            Text(
+                text = displayText,
+                style = effectiveStyle,
+                color = color.copy(alpha = dimAlpha),
+                maxLines = maxLines,
+                overflow = overflow,
+                onTextLayout = { layout = it },
+                modifier = dimModifier,
+            )
+        }
+        if (glowAlpha > 0.01f && !motionStyle.isReveal) {
             val glowAlphaLayer = if (glowLayerOutset > 0.dp) {
                 Modifier.alphaLayerWithOutset(alpha = { glowAlpha }, outset = glowLayerOutset)
             } else {
                 Modifier.graphicsLayer { alpha = glowAlpha }
             }
             Text(
-                text = line.text,
-                style = style,
+                text = effectiveLine.text,
+                style = effectiveStyle,
                 color = color,
                 maxLines = maxLines,
                 overflow = overflow,
                 modifier = glowAlphaLayer
                     .blur(glowRadius, BlurredEdgeTreatment.Unbounded)
                     .then(room)
-                    // Each letter is masked to its own brightness with DstIn,
-                    // which needs a layer of its own to erase into — against the
-                    // backdrop it would take the artwork with it.
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     .drawWithContent {
-                        // Deliberately not the shared sweep: that lights
-                        // everything sung so far, and this lights only the words
-                        // being held. Most lines draw nothing here at all, which
-                        // is the whole difference between this and a halo
-                        // travelling under the highlight.
                         val measured = layout ?: return@drawWithContent
                         glowGrown(
                             layout = measured,
-                            line = line,
+                            line = effectiveLine,
                             positionMs = drawnAt(),
                             inset = glowRoom.toPx(),
                             peak = WORD_RISE.toPx(),
@@ -990,15 +1033,12 @@ private fun SweptLyricLine(
             )
         }
         Text(
-            text = line.text,
-            style = style,
-            color = color,
+            text = displayText,
+            style = effectiveStyle,
+            color = if (motionStyle == LyricMotionStyle.WordColor || motionStyle == LyricMotionStyle.CodeEditor) Color.Unspecified else color,
             maxLines = maxLines,
             overflow = overflow,
-            // The feather erases into this layer, so the layer has to exist —
-            // and only while it is being drawn. Every line carrying one would
-            // put the whole panel through an offscreen buffer to soften an edge
-            // that at most two of them have.
+            onTextLayout = { if (motionStyle.isReveal) layout = it },
             modifier = riseAgainst(
                 Modifier
                     .graphicsLayer {
@@ -1009,6 +1049,21 @@ private fun SweptLyricLine(
                         }
                     }
                     .then(room)
+                    .drawWithContent {
+                        val measured = layout
+                        if (measured != null && motionStyle != LyricMotionStyle.KaraokeSweep && effectiveLine.words.isNotEmpty()) {
+                            motionOverlay(
+                                layout = measured,
+                                line = effectiveLine,
+                                style = motionStyle,
+                                positionMs = drawnAt(),
+                                inset = glowRoom.toPx(),
+                                ink = color,
+                            )
+                        } else {
+                            drawContent()
+                        }
+                    }
                     .then(sweep),
             ),
         )
@@ -2776,27 +2831,43 @@ private fun PanelVoice(
             color = Color.White,
         )
     } else {
-        // No word timings, so there is no sweep to light the words as they are
-        // sung: the line lights whole, the moment it starts.
-        //
-        // It still has to hold itself back until then. The parent's falloff
-        // alone left a line not yet sung reading brighter here than the same
-        // line does on a word-synced source, where the unsung words sit at
-        // [UNSUNG_ALPHA] underneath it — the two have to agree about what "not
-        // yet" looks like, or changing provider changes the panel rather than
-        // the words. Lyrics with no timing at all are all "now", and stay lit.
-        val lit by animateFloatAsState(
-            targetValue = if (!synced || sung || isActive) 1f else UNSUNG_ALPHA,
-            label = "lyricLit",
-        )
-        var layout by remember(line.text) { mutableStateOf<TextLayoutResult?>(null) }
-        Text(
-            text = line.text,
-            style = lyricStyle,
-            color = Color.White.copy(alpha = lit),
-            onTextLayout = { layout = it },
-            modifier = modifier.lyricParticles(layout, translationProgress, room).padding(room),
-        )
+        val chosenMotion by PlayerSettings.lyricMotionStyle.collectAsStateWithLifecycle()
+        if (synced && chosenMotion != LyricMotionStyle.KaraokeSweep && !reducedMotion && line.text.isNotBlank()) {
+            val tail by animateFloatAsState(
+                targetValue = if (sung) 1f else UNSUNG_ALPHA,
+                label = "lyricLitMotion",
+            )
+            SweptLyricLine(
+                line = line,
+                clock = clock,
+                style = lyricStyle,
+                dimAlpha = tail,
+                modifier = modifier,
+                glowAlpha = glowAlpha,
+                glowRoom = room,
+                feather = isActive,
+                rise = rise,
+                alignEnd = alignEnd,
+                laneLocked = laneLocked,
+                translationProgress = translationProgress,
+                wordAnimation = wordAnimation,
+                reducedMotion = reducedMotion,
+                color = Color.White,
+            )
+        } else {
+            val lit by animateFloatAsState(
+                targetValue = if (!synced || sung || isActive) 1f else UNSUNG_ALPHA,
+                label = "lyricLit",
+            )
+            var layout by remember(line.text) { mutableStateOf<TextLayoutResult?>(null) }
+            Text(
+                text = line.text,
+                style = lyricStyle,
+                color = Color.White.copy(alpha = lit),
+                onTextLayout = { layout = it },
+                modifier = modifier.lyricParticles(layout, translationProgress, room).padding(room),
+            )
+        }
     }
 }
 

@@ -127,9 +127,10 @@ object VibePromptEngine {
 
     private val BPM_REGEX = Regex("""\b(\d{2,3})\s*bpm\b""", RegexOption.IGNORE_CASE)
     private val ERA_REGEX = Regex("""\b(19[5-9]0s|20[0-2]0s|[5-9]0s|2000s|2010s|2020s|retro|classic|old\s+school|modern)\b""", RegexOption.IGNORE_CASE)
-    private val ARTIST_CUE_REGEX = Regex("""(?:like|similar\s+to|by)\s+([a-z0-9 '&.-]{2,32})""", RegexOption.IGNORE_CASE)
+    private val ARTIST_CUE_REGEX = Regex("""(?:like|similar\s+to|by|of|from|feat\.?|ft\.?)\s+([a-z0-9 '&.-]{2,36})""", RegexOption.IGNORE_CASE)
     private val MAX_STANDARD_DURATION_MS = 12 * 60 * 1000L
     private const val MAX_SONGS_PER_ARTIST = 3
+    private const val MAX_SONGS_FOR_REQUESTED_ARTIST = 16
 
     /** Parses a raw user prompt into a structured [VibeProfile]. */
     fun parsePrompt(rawPrompt: String): VibeProfile {
@@ -174,12 +175,58 @@ object VibePromptEngine {
         }
         val clampedEnergy = energy.coerceIn(0.1f, 0.98f)
 
-        val artistHints = ARTIST_CUE_REGEX.findAll(cleaned)
+        val explicitArtistHints = ARTIST_CUE_REGEX.findAll(cleaned)
             .map { it.groupValues[1].trim().trimEnd('.', ',', ';') }
-            .filter { it.length >= 2 && it.lowercase(Locale.ROOT) !in STOP_WORDS }
+            .filter { candidate ->
+                candidate.length >= 2 &&
+                    candidate.lowercase(Locale.ROOT) !in STOP_WORDS &&
+                    !MOOD_KEYWORDS.values.any { (aliases, _) -> aliases.any { it.equals(candidate, ignoreCase = true) } }
+            }
             .distinct()
             .take(2)
             .toList()
+
+        // Preserve any residual subject/artist words (e.g. "talha anjum" in "talha anjum sad songs")
+        // that aren't stop words, moods, languages, genres, or eras.
+        val knownVocab = buildSet {
+            addAll(STOP_WORDS)
+            MOOD_KEYWORDS.values.forEach { (aliases, _) ->
+                aliases.forEach { a -> a.split(' ', '-').forEach { add(it.lowercase(Locale.ROOT)) } }
+            }
+            LANGUAGE_KEYWORDS.values.forEach { aliases ->
+                aliases.forEach { a -> a.split(' ', '-').forEach { add(it.lowercase(Locale.ROOT)) } }
+            }
+            GENRE_KEYWORDS.values.forEach { aliases ->
+                aliases.forEach { a -> a.split(' ', '-').forEach { add(it.lowercase(Locale.ROOT)) } }
+            }
+            eras.forEach { e -> e.split(' ').forEach { add(it.lowercase(Locale.ROOT)) } }
+            add("bpm")
+            add("slow")
+            add("downtempo")
+            add("upbeat")
+            add("fast")
+            add("energy")
+            add("high")
+            add("best")
+            add("top")
+            add("hit")
+            add("hits")
+        }
+        val residualSubject = cleaned
+            .split(Regex("[^a-zA-Z0-9&']+"))
+            .filter { tok ->
+                val l = tok.lowercase(Locale.ROOT)
+                l.length >= 2 && l !in knownVocab && !l.all(Char::isDigit)
+            }
+            .joinToString(" ")
+            .trim()
+
+        val artistHints = buildList {
+            addAll(explicitArtistHints)
+            if (isEmpty() && residualSubject.length >= 2) {
+                add(residualSubject)
+            }
+        }.distinct().take(2)
 
         val allowLong = containsPhrase(lower, "long") ||
             containsPhrase(lower, "qawwali") ||
@@ -193,41 +240,53 @@ object VibePromptEngine {
             .ifBlank { "Mood Mix" }
 
         val tags = buildList {
+            addAll(artistHints.map { it.split(' ').joinToString(" ") { p -> p.replaceFirstChar(Char::titlecase) } })
             addAll(moods.map { it.replaceFirstChar(Char::titlecase) }.take(3))
             addAll(languages.take(2))
             addAll(genres.take(2))
             addAll(eras.map { it.replaceFirstChar(Char::titlecase) }.take(2))
             if (targetBpm != null) add("$targetBpm BPM")
-            addAll(artistHints.map { "Like $it" })
         }.distinct().take(8)
 
-        val generatedTitle = buildTitle(moods, languages, genres, eras, strippedCore)
+        val generatedTitle = buildTitle(moods, languages, genres, eras, artistHints, strippedCore)
 
         val searchQueries = buildList {
-            val primaryParts = mutableListOf<String>()
-            primaryParts.addAll(moods.take(2).map { it.replace('-', ' ') })
-            primaryParts.addAll(languages.take(1))
-            primaryParts.addAll(genres.take(2))
-            primaryParts.addAll(eras.take(1))
-            if (artistHints.isNotEmpty()) primaryParts.addAll(artistHints.take(1))
-
-            val primary = if (primaryParts.isNotEmpty()) primaryParts.joinToString(" ") else strippedCore
-            add("$primary music")
-
-            if (languages.isNotEmpty() || genres.isNotEmpty()) {
-                val secondParts = buildList {
-                    addAll(languages.take(1))
-                    addAll(genres.take(2))
-                    if (moods.isNotEmpty()) add(moods.first().replace('-', ' '))
-                    add("songs")
-                }
-                add(secondParts.joinToString(" "))
-            }
-
             if (artistHints.isNotEmpty()) {
-                add("${artistHints.first()} ${genres.firstOrNull().orEmpty()} songs".trim())
-            } else if (strippedCore.length >= 4 && !strippedCore.equals(primary, ignoreCase = true)) {
-                add(strippedCore)
+                val leadArtist = artistHints.first()
+                val moodText = moods.take(2).joinToString(" ") { it.replace('-', ' ') }
+                val genreText = genres.take(1).joinToString(" ")
+                val eraText = eras.take(1).joinToString(" ")
+                val focused = listOf(leadArtist, moodText, genreText, eraText, "songs")
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ")
+                add(focused)
+                if (moodText.isNotBlank()) {
+                    add("$leadArtist $moodText")
+                }
+                add("$leadArtist songs")
+            } else {
+                val primaryParts = mutableListOf<String>()
+                primaryParts.addAll(moods.take(2).map { it.replace('-', ' ') })
+                primaryParts.addAll(languages.take(1))
+                primaryParts.addAll(genres.take(2))
+                primaryParts.addAll(eras.take(1))
+
+                val primary = if (primaryParts.isNotEmpty()) primaryParts.joinToString(" ") else strippedCore
+                add("$primary music")
+
+                if (languages.isNotEmpty() || genres.isNotEmpty()) {
+                    val secondParts = buildList {
+                        addAll(languages.take(1))
+                        addAll(genres.take(2))
+                        if (moods.isNotEmpty()) add(moods.first().replace('-', ' '))
+                        add("songs")
+                    }
+                    add(secondParts.joinToString(" "))
+                }
+
+                if (strippedCore.length >= 4 && !strippedCore.equals(primary, ignoreCase = true)) {
+                    add(strippedCore)
+                }
             }
         }.map { it.replace(Regex("\\s+"), " ").trim() }.filter { it.isNotBlank() }.distinct().take(3)
 
@@ -301,7 +360,13 @@ object VibePromptEngine {
             }.awaitAll().flatten()
         }
 
-        val seedIds = (localCandidates.map { it.song.videoId } + searchHits.map { it.song.videoId })
+        val seedPool = if (profile.artistHints.isNotEmpty()) {
+            val matched = (localCandidates + searchHits).filter { matchesArtistHint(it.song, profile.artistHints) }
+            matched.ifEmpty { localCandidates + searchHits }
+        } else {
+            localCandidates + searchHits
+        }
+        val seedIds = seedPool.map { it.song.videoId }
             .filter { it.isNotBlank() }
             .distinct()
             .take(2)
@@ -327,12 +392,25 @@ object VibePromptEngine {
         }
 
         val merged = buildList {
-            addAll(localCandidates.take(6))
-            addAll(searchHits)
-            addAll(radioHits)
+            if (profile.artistHints.isNotEmpty()) {
+                val all = localCandidates.take(6) + searchHits + radioHits
+                val directMatches = all.filter { matchesArtistHint(it.song, profile.artistHints) }
+                val others = all.filterNot { matchesArtistHint(it.song, profile.artistHints) }
+                addAll(directMatches)
+                addAll(others)
+            } else {
+                addAll(localCandidates.take(6))
+                addAll(searchHits)
+                addAll(radioHits)
+            }
         }
 
-        val curated = curateMix(merged, targetCount = targetCount, allowLongTracks = profile.allowLongTracks)
+        val curated = curateMix(
+            raw = merged,
+            targetCount = targetCount,
+            allowLongTracks = profile.allowLongTracks,
+            artistHints = profile.artistHints,
+        )
         return VibeMixResult(profile = profile, tracks = curated)
     }
 
@@ -356,6 +434,7 @@ object VibePromptEngine {
         raw: List<VibeMixTrack>,
         targetCount: Int,
         allowLongTracks: Boolean,
+        artistHints: List<String> = emptyList(),
     ): List<VibeMixTrack> {
         val seenIds = HashSet<String>()
         val seenNames = HashSet<String>()
@@ -374,16 +453,18 @@ object VibePromptEngine {
             if (!seenNames.add(normKey)) continue
 
             val artistKey = primaryArtistKey(s.artist)
+            val isRequestedArtist = artistHints.isNotEmpty() && matchesArtistHint(s, artistHints)
+            val maxForArtist = if (isRequestedArtist) MAX_SONGS_FOR_REQUESTED_ARTIST else MAX_SONGS_PER_ARTIST
             val count = artistCounts.getOrDefault(artistKey, 0)
-            if (artistKey.isNotEmpty() && count >= MAX_SONGS_PER_ARTIST) continue
+            if (artistKey.isNotEmpty() && count >= maxForArtist) continue
             if (artistKey.isNotEmpty()) artistCounts[artistKey] = count + 1
 
             pool += item
             if (pool.size >= targetCount) break
         }
 
-        // Smooth sequencing: avoid placing the same primary artist back-to-back where possible.
-        if (pool.size <= 2) return pool
+        // If the user explicitly asked for an artist, keep direct matches at the top in relevance order.
+        if (artistHints.isNotEmpty() || pool.size <= 2) return pool
         val ordered = mutableListOf<VibeMixTrack>()
         val remaining = pool.toMutableList()
         while (remaining.isNotEmpty()) {
@@ -397,11 +478,23 @@ object VibePromptEngine {
         return ordered
     }
 
+    private fun matchesArtistHint(song: Song, artistHints: List<String>): Boolean {
+        val hay = "${song.artist} ${song.title}".lowercase(Locale.ROOT)
+        return artistHints.any { hint ->
+            val clean = hint.lowercase(Locale.ROOT).trim()
+            if (clean.length < 2) return@any false
+            if (hay.contains(clean)) return@any true
+            val parts = clean.split(' ').filter { it.length >= 3 }
+            parts.size >= 2 && parts.all { hay.contains(it) }
+        }
+    }
+
     private fun buildTitle(
         moods: List<String>,
         languages: List<String>,
         genres: List<String>,
         eras: List<String>,
+        artistHints: List<String>,
         fallback: String,
     ): String {
         val left = buildList {
@@ -409,14 +502,18 @@ object VibePromptEngine {
             if (isEmpty() && eras.isNotEmpty()) add(eras.first().replaceFirstChar(Char::titlecase))
         }.joinToString(" ")
         val right = buildList {
-            addAll(languages.take(1))
-            addAll(genres.take(1))
+            if (artistHints.isNotEmpty()) {
+                add(artistHints.first().split(' ').joinToString(" ") { p -> p.replaceFirstChar(Char::titlecase) })
+            } else {
+                addAll(languages.take(1))
+                addAll(genres.take(1))
+            }
         }.joinToString(" ")
 
         return when {
             left.isNotEmpty() && right.isNotEmpty() -> "$left · $right"
-            left.isNotEmpty() -> "$left Mix"
             right.isNotEmpty() -> "$right Mix"
+            left.isNotEmpty() -> "$left Mix"
             else -> fallback.replaceFirstChar(Char::titlecase).take(44)
         }
     }

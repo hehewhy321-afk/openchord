@@ -113,6 +113,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -360,6 +361,8 @@ import com.music.bitchord.ui.opendeck.AppearancePickerRequest
 import com.music.bitchord.ui.opendeck.AppearancePickerSheetBody
 import com.music.bitchord.ui.audiolab.AndroidAudioLabScreen
 import com.music.bitchord.ui.mochy.customise.MochyCustomisationScreen
+import com.music.bitchord.ui.poster.PosterScreen
+import com.music.bitchord.ui.lyricvideo.LyricVideoScreen
 import com.music.bitchord.ui.mochy.player.MochyModernPlayerHost
 import com.music.bitchord.ui.player.styles.LocalModernPlayerRenderer
 import com.music.bitchord.ui.screens.SettingsChoiceKind
@@ -1602,6 +1605,8 @@ private fun BitChordApp(
         keepVideoId = null
         val holdUntilAligned = AppSettings.smartVersionAlignment.value
         if (holdUntilAligned) AppSettings.versionAlignmentInProgress.value = true
+        com.music.bitchord.ui.player.AndroidPlayerHost.versionSwitchPendingState.value = true
+        com.music.bitchord.ui.player.AndroidPlayerHost.versionSwitchTargetVideoState.value = false
         if (pauseWhileResolving) c.pause()
         try {
             TrackLog.d("Player", "audio switch requested for '${song.title}'", song.videoId)
@@ -1653,6 +1658,8 @@ private fun BitChordApp(
         } finally {
             if (holdUntilAligned) AppSettings.versionAlignmentInProgress.value = false
             switchingAudioVersion = false
+            com.music.bitchord.ui.player.AndroidPlayerHost.versionSwitchPendingState.value = false
+            com.music.bitchord.ui.player.AndroidPlayerHost.versionSwitchTargetVideoState.value = null
         }
     }
 
@@ -1676,6 +1683,8 @@ private fun BitChordApp(
         // [alignmentPending] at the toggle.
         val holdUntilAligned = AppSettings.smartVersionAlignment.value
         if (holdUntilAligned) AppSettings.versionAlignmentInProgress.value = true
+        com.music.bitchord.ui.player.AndroidPlayerHost.versionSwitchPendingState.value = true
+        com.music.bitchord.ui.player.AndroidPlayerHost.versionSwitchTargetVideoState.value = true
         if (pauseWhileResolving) c.pause()
         try {
             TrackLog.d("Player", "video switch requested for '${song.title}'", song.videoId)
@@ -1723,6 +1732,62 @@ private fun BitChordApp(
         } finally {
             if (holdUntilAligned) AppSettings.versionAlignmentInProgress.value = false
             switchingAudioVersion = false
+            com.music.bitchord.ui.player.AndroidPlayerHost.versionSwitchPendingState.value = false
+            com.music.bitchord.ui.player.AndroidPlayerHost.versionSwitchTargetVideoState.value = null
+        }
+    }
+
+    val livePlayerState by rememberUpdatedState(player)
+    val liveController by rememberUpdatedState(controller)
+    val liveConvertedFromAudio by rememberUpdatedState(convertedFromAudio)
+    val liveConvertedVideoId by rememberUpdatedState(convertedVideoId)
+    val liveSwitchingAudioVersion by rememberUpdatedState(switchingAudioVersion)
+
+    DisposableEffect(Unit) {
+        com.music.bitchord.ui.player.AndroidPlayerHost.onOpenEqualizerRequest = {
+            showNowPlaying = false
+            navigator.push(AppRoute.Equalizer)
+        }
+        com.music.bitchord.ui.player.AndroidPlayerHost.onSelectVersionRequest = { wantVideo ->
+            val current = livePlayerState.song
+            val c = liveController
+            if (current != null && current.localUri == null && !liveSwitchingAudioVersion) {
+                when {
+                    !wantVideo && current.isVideo -> {
+                        val orig = liveConvertedFromAudio
+                        if (orig != null && liveConvertedVideoId == current.videoId && c != null) {
+                            convertedFromAudio = null
+                            convertedVideoId = null
+                            c.swapToVersion(orig)
+                        } else {
+                            scope.launch { switchToMusicOnly(current, pauseWhileResolving = false) }
+                        }
+                    }
+                    wantVideo && !current.isVideo -> {
+                        scope.launch { switchToVideo(current, pauseWhileResolving = false) }
+                    }
+                }
+            }
+        }
+        com.music.bitchord.ui.player.AndroidPlayerHost.onOpenLyricVideoFromShareRequest = { req ->
+            val c = liveController
+            val dur = c?.duration?.takeIf { it > 0L } ?: req.song.durationMillis()
+            val pos = c?.currentPosition?.coerceAtLeast(0L) ?: req.lines.firstOrNull()?.startMs ?: 0L
+            showNowPlaying = false
+            navigator.push(
+                AppRoute.LyricVideo(
+                    song = req.song,
+                    durationMs = dur,
+                    positionMs = pos,
+                    returnToPlayer = true,
+                    preselectedLineTimes = req.lines.mapNotNull { it.startMs }.toSet(),
+                ),
+            )
+        }
+        onDispose {
+            com.music.bitchord.ui.player.AndroidPlayerHost.onOpenEqualizerRequest = null
+            com.music.bitchord.ui.player.AndroidPlayerHost.onSelectVersionRequest = null
+            com.music.bitchord.ui.player.AndroidPlayerHost.onOpenLyricVideoFromShareRequest = null
         }
     }
 
@@ -3503,6 +3568,37 @@ private fun BitChordApp(
                             AndroidAudioLabScreen(
                                 onBack = { navigator.pop() },
                             )
+                        } else if (pageRoute is AppRoute.Poster) {
+                            val historyState by viewModel.history.collectAsStateWithLifecycle()
+                            val libraryState by viewModel.library.collectAsStateWithLifecycle()
+                            val recentSongs = (historyState as? UiState.Success)?.data.orEmpty()
+                            val libraryData = (libraryState as? UiState.Success)?.data
+                            val librarySongs = buildList {
+                                libraryData?.likedSongs?.let(::addAll)
+                                libraryData?.librarySongs?.let(::addAll)
+                            }.distinctBy { it.videoId }
+                            PosterScreen(
+                                seed = pageRoute.song,
+                                recent = recentSongs,
+                                library = librarySongs,
+                                onBack = {
+                                    val reopen = pageRoute.returnToPlayer
+                                    navigator.pop()
+                                    if (reopen) showNowPlaying = true
+                                },
+                            )
+                        } else if (pageRoute is AppRoute.LyricVideo) {
+                            LyricVideoScreen(
+                                song = pageRoute.song,
+                                durationMs = pageRoute.durationMs,
+                                positionMs = pageRoute.positionMs,
+                                preselectedLineTimes = pageRoute.preselectedLineTimes,
+                                onBack = {
+                                    val reopen = pageRoute.returnToPlayer
+                                    navigator.pop()
+                                    if (reopen) showNowPlaying = true
+                                },
+                            )
                         } else if (pageRoute == AppRoute.Recognition) {
                             RecognitionScreen(
                                 repository = YtMusicRepository,
@@ -4307,10 +4403,12 @@ private fun BitChordApp(
                     )
                 }
 
-                if (route != AppRoute.Customise && route != AppRoute.AudioLab) FrostedTopBar(
+                if (route != AppRoute.Customise && route != AppRoute.AudioLab && route !is AppRoute.Poster && route !is AppRoute.LyricVideo) FrostedTopBar(
                     title = when (route) {
                         AppRoute.Customise -> "Customise"
                         AppRoute.AudioLab -> "Audio Lab"
+                        is AppRoute.Poster -> stringResource(R.string.poster_studio_title)
+                        is AppRoute.LyricVideo -> stringResource(R.string.lyric_video_title)
                         AppRoute.Recognition -> "Identify Song"
                         AppRoute.Spotify -> stringResource(R.string.spotify)
                         AppRoute.Downloads -> stringResource(R.string.downloads)
@@ -4726,8 +4824,9 @@ private fun BitChordApp(
                     }
                 }
 
+                val hideBottomBars = route is AppRoute.Poster || route is AppRoute.LyricVideo
                 val miniArtwork = rememberMiniAutoMixArtwork(player.song, player.queue, player.queueIndex)
-                if (glassActive) Column(
+                if (!hideBottomBars) if (glassActive) Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .widthIn(max = FLOATING_BAR_MAX_WIDTH)
@@ -5265,6 +5364,36 @@ private fun BitChordApp(
                 } else {
                     null
                 },
+                onOpenEqualizer = if (fromPlayer && !fromQueue) {
+                    {
+                        songActions = null
+                        dismissPlayer()
+                        navigator.push(AppRoute.Equalizer)
+                    }
+                } else {
+                    null
+                },
+                onOpenPoster = if (fromPlayer && !fromQueue) {
+                    {
+                        songActions = null
+                        dismissPlayer()
+                        navigator.push(AppRoute.Poster(song))
+                    }
+                } else {
+                    null
+                },
+                onOpenLyricVideo = if (fromPlayer && !fromQueue) {
+                    {
+                        songActions = null
+                        val dur = controller?.duration?.takeIf { it > 0L }
+                            ?: song.durationMillis()
+                        val pos = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+                        dismissPlayer()
+                        navigator.push(AppRoute.LyricVideo(song, dur, pos))
+                    }
+                } else {
+                    null
+                },
                 onOpenAppearance = if (fromPlayer && !fromQueue) {
                     {
                         songActions = null
@@ -5301,7 +5430,7 @@ private fun BitChordApp(
                     com.music.bitchord.floating.FloatingLyricsPermission.canDrawOverlays(context),
                 // The popup lives in the player, so the menu only has to close
                 // and ask for it; it lays the next transition out on its own.
-                onAutomixOverview = if (fromPlayer && !fromQueue && automixOn) {
+                onAutomixOverview = if (fromPlayer && !fromQueue) {
                     {
                         songActions = null
                         MixViewRequest.open = true

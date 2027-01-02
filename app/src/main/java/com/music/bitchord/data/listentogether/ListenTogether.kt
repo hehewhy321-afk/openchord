@@ -380,13 +380,17 @@ object ListenTogether {
     private val _customServer = MutableStateFlow("")
     val customServerUrl: StateFlow<String> = _customServer.asStateFlow()
 
+    private const val FALLBACK_DEFAULT_SERVER = "https://bitchord-listen-together.onrender.com"
+
     /**
      * The default party server this build ships pointed at, from `LISTEN_TOGETHER_SERVER`
-     * in `local.properties` or build environment.
+     * in `local.properties` or build environment (falling back to the hosted server if blank).
      */
-    val defaultServer: String = when (val res = parseAndNormalizeServerUrl(BuildConfig.LISTEN_TOGETHER_SERVER)) {
-        is ServerUrlValidationResult.Valid -> res.normalizedUrl
-        is ServerUrlValidationResult.Invalid -> error("Invalid BuildConfig.LISTEN_TOGETHER_SERVER: ${BuildConfig.LISTEN_TOGETHER_SERVER}")
+    val defaultServer: String = when (
+        val res = parseAndNormalizeServerUrl(BuildConfig.LISTEN_TOGETHER_SERVER.ifBlank { FALLBACK_DEFAULT_SERVER })
+    ) {
+        is ServerUrlValidationResult.Valid -> res.normalizedUrl.ifBlank { FALLBACK_DEFAULT_SERVER }
+        is ServerUrlValidationResult.Invalid -> FALLBACK_DEFAULT_SERVER
     }
 
     /**

@@ -321,4 +321,73 @@
         <item quantity="one">%1$d item</item>
         <item quantity="other">%1$d items</item>
     </plurals>
+
+    <!-- 18 Lyric Motion Styles -->
+    <string name="lyric_motion_style">Lyric motion style</string>
+    <string name="lyric_motion_style_subtitle">Choose how the active line moves across every lyrics surface</string>
+    <string name="lyric_motion_preview_text">Feel the rhythm tonight</string>
+    <string name="lyric_motion_done">Close</string>
+    <string name="lyric_motion_save">Save style</string>
+    <string name="lyric_motion_karaoke_sweep">Karaoke Sweep</string>
+    <string name="lyric_motion_word_rise">Word Rise</string>
+    <string name="lyric_motion_wave">Wave</string>
+    <string name="lyric_motion_zoom">Zoom</string>
+    <string name="lyric_motion_blur">Blur Focus</string>
+    <string name="lyric_motion_glitch">Glitch</string>
+    <string name="lyric_motion_bounce">Bounce</string>
+    <string name="lyric_motion_typewriter">Typewriter</string>
+    <string name="lyric_motion_flip">Flip</string>
+    <string name="lyric_motion_rotate">Rotate</string>
+    <string name="lyric_motion_word_scale">Word Scale</string>
+    <string name="lyric_motion_word_color">Word Colour</string>
+    <string name="lyric_motion_underline">Underline</string>
+    <string name="lyric_motion_float">Float</string>
+    <string name="lyric_motion_particles">Particles</string>
+    <string name="lyric_motion_beat_shake">Beat Shake</string>
+    <string name="lyric_motion_split_letters">Split Letters</string>
+    <string name="lyric_motion_code_editor">Code Editor</string>
+
+    <!-- Audio / Video Version Pill -->
+    <string name="version_audio">Audio</string>
+    <string name="version_video">Video</string>
+
+    <!-- Queue 5-pill bar -->
+    <string name="queue_shuffle">Shuffle</string>
+    <string name="queue_repeat">Repeat</string>
+    <string name="queue_automix">AutoMix</string>
+    <string name="queue_automix_on">AutoMix on</string>
+    <string name="queue_automix_off">AutoMix off</string>
+    <string name="queue_mix">Mix</string>
+    <string name="queue_mix_on">Mix on</string>
+    <string name="queue_mix_off">Mix off</string>
+
+    <!-- Sound & lyric offset sheet -->
+    <string name="sound_lyric_offset">Sound &amp; lyric offset</string>
+    <string name="sound_effects_active">Effects active</string>
+    <string name="sound_effects_active_party">Effects active (local)</string>
+    <string name="sound_effects_bit_perfect_paused">Bit-perfect paused for effects</string>
+    <string name="sound_effects_reset">Reset</string>
+    <string name="sound_style">Sound style</string>
+    <string name="sound_style_original">Original</string>
+    <string name="sound_style_warm">Warm</string>
+    <string name="sound_style_bright">Bright</string>
+    <string name="sound_style_vocal">Vocal</string>
+    <string name="sound_style_bass">Bass</string>
+    <string name="sound_style_acoustic">Acoustic</string>
+    <string name="sound_speed">Speed</string>
+    <string name="sound_pitch">Pitch</string>
+    <string name="sound_octave">Octave</string>
+    <string name="sound_octave_lower">Lower</string>
+    <string name="sound_octave_original">Original</string>
+    <string name="sound_octave_higher">Higher</string>
+    <string name="sound_room">Room</string>
+    <string name="sound_room_quiet">Quiet</string>
+    <string name="sound_room_booth">Booth</string>
+    <string name="sound_room_room">Room</string>
+    <string name="sound_room_hall">Hall</string>
+    <string name="sound_room_arena">Arena</string>
+    <string name="sound_equalizer">Equalizer</string>
+    <string name="sound_bit_perfect_title">Pause bit-perfect output?</string>
+    <string name="sound_bit_perfect_message">Turning on sound effects pauses bit-perfect USB DAC output so speed, pitch, EQ, or room processing can run.</string>
+    <string name="sound_bit_perfect_continue">Turn on</string>
 </resources>

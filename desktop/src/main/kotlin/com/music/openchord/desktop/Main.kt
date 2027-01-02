@@ -54,6 +54,7 @@ import com.music.openchord.desktop.platform.DesktopStreamHooks
 import com.music.openchord.desktop.platform.DesktopThemeMode
 import com.music.openchord.desktop.ui.DesktopFloatingLyricsWindow
 import com.music.openchord.desktop.ui.DesktopShell
+import com.music.openchord.desktop.DesktopTab
 import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.platform.win32.WinDef
@@ -188,6 +189,23 @@ fun main() {
             onPublishPartyKaraokeSync = viewModel::publishPartyKaraokeSync,
             videoModeEnabled = viewModel.videoModeEnabled,
             videoController = viewModel.videoController,
+            onSelectVersion = { wantVideo ->
+                val current = viewModel.currentSong.value
+                if (current != null) {
+                    if (current.isVideo != wantVideo) {
+                        viewModel.toggleAudioVideoVersion(current)
+                    } else if (wantVideo != viewModel.videoModeEnabled.value) {
+                        viewModel.toggleVideoMode()
+                    }
+                }
+            },
+            onOpenEqualizer = {
+                viewModel.collapsePlayer()
+                viewModel.clearDetail()
+                viewModel.selectTab(DesktopTab.SETTINGS)
+            },
+            versionSwitchPending = viewModel.versionSwitchPending,
+            versionSwitchTargetVideo = viewModel.versionSwitchTargetVideo,
         ),
     )
 

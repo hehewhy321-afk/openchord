@@ -64,6 +64,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -2097,7 +2098,7 @@ fun NowPlayingScreen(
             )
         }
         if (lyricsOffsetOpen) {
-            LyricsOffsetSheet(
+            SoundLyricSheet(
                 hazeState = playerHaze,
                 onDismiss = onDismissLyricsOffset,
             )
@@ -2545,27 +2546,47 @@ fun NowPlayingScreen(
                                     )
                                 }
                                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                    InlineQueue(
-                                        queue = queue,
-                                        currentIndex = queueIndex,
-                                        autoplayEnabled = autoplayEnabled,
-                                        controlsLocked = controlsLocked,
-                                        hazeState = queueHaze,
-                                        onJumpTo = onJumpTo,
-                                        onRemove = onRemoveFromQueue,
-                                        onMove = onMoveInQueue,
-                                        onClear = onClearQueue,
-                                        onSongMenu = onQueueSongMenu,
-                                        onDragActiveChange = onQueueDragActiveChange,
-                                        onSwipeToQueue = onQueueSwipeToQueue,
-                                        gesturesEnabled = true,
-                                        undoNotice = queueUndoNotice,
-                                        selection = queueSelection,
-                                        onBulkAction = onQueueBulkAction,
-                                        onRemoveSelected = onQueueRemoveEntries,
-                                        modifier = Modifier.fillMaxSize(),
-                                        onAddAllToPlaylist = onQueueAddAllToPlaylist,
-                                    )
+                                    Column(modifier = Modifier.fillMaxSize()) {
+                                        val autoMixOn by PlayerSettings.smartFadeEnabled.collectAsStateWithLifecycle()
+                                        val mixOn by PlayerSettings.mixEnabled.collectAsStateWithLifecycle()
+                                        val bitPerfect by PlayerSettings.bitPerfectEnabled.collectAsStateWithLifecycle()
+                                        QueuePlaybackControls(
+                                            shuffleEnabled = shuffleEnabled,
+                                            repeatMode = repeatMode,
+                                            autoplayEnabled = autoplayEnabled,
+                                            autoMixEnabled = autoMixOn,
+                                            mixEnabled = mixOn,
+                                            onToggleShuffle = onToggleShuffle,
+                                            onCycleRepeat = onCycleRepeat,
+                                            onToggleAutoplay = onToggleAutoplay,
+                                            onToggleAutoMix = { PlayerSettings.setSmartFadeEnabled(!autoMixOn) },
+                                            onToggleMix = { PlayerSettings.setMixEnabled(!mixOn) },
+                                            autoMixToggleable = !bitPerfect,
+                                            mixToggleable = !bitPerfect && !liveParty.inParty && !song.isVideo,
+                                            modifier = Modifier.padding(horizontal = 16.dp),
+                                        )
+                                        InlineQueue(
+                                            queue = queue,
+                                            currentIndex = queueIndex,
+                                            autoplayEnabled = autoplayEnabled,
+                                            controlsLocked = controlsLocked,
+                                            hazeState = queueHaze,
+                                            onJumpTo = onJumpTo,
+                                            onRemove = onRemoveFromQueue,
+                                            onMove = onMoveInQueue,
+                                            onClear = onClearQueue,
+                                            onSongMenu = onQueueSongMenu,
+                                            onDragActiveChange = onQueueDragActiveChange,
+                                            onSwipeToQueue = onQueueSwipeToQueue,
+                                            gesturesEnabled = true,
+                                            undoNotice = queueUndoNotice,
+                                            selection = queueSelection,
+                                            onBulkAction = onQueueBulkAction,
+                                            onRemoveSelected = onQueueRemoveEntries,
+                                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                                            onAddAllToPlaylist = onQueueAddAllToPlaylist,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -4544,6 +4565,59 @@ fun NowPlayingScreen(
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
+                            if (PlayerPlatform.host.canToggleVersion && !videoMode) {
+                                val switchPending by PlayerPlatform.host.versionSwitchPending.collectAsStateWithLifecycle()
+                                val switchTarget by PlayerPlatform.host.versionSwitchTargetVideo.collectAsStateWithLifecycle()
+                                var versionPillShown by remember(song.videoId) { mutableStateOf(true) }
+                                LaunchedEffect(versionPillShown, switchPending) {
+                                    if (versionPillShown && !switchPending) {
+                                        delay(4_500L)
+                                        versionPillShown = false
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                        ) {
+                                            versionPillShown = versionPillTapShown(
+                                                controlsShown = versionPillShown,
+                                                pending = switchPending,
+                                                panelOpen = false,
+                                            )
+                                        },
+                                )
+                                WhileShown({ !collapsePastHalf && !docking() }) {
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = versionPillVisible(
+                                            videoMode = false,
+                                            controlsShown = versionPillShown,
+                                            pending = switchPending,
+                                        ),
+                                        enter = fadeIn(tween(180)),
+                                        exit = fadeOut(tween(240)),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .zIndex(2f)
+                                            .padding(bottom = 14.dp)
+                                            .graphicsLayer {
+                                                alpha = (1f - p() * 2f).coerceIn(0f, 1f) * spotifyChromeAlpha
+                                            },
+                                    ) {
+                                        PortraitVersionPill(
+                                            videoMode = false,
+                                            pending = switchPending,
+                                            pendingIsVideo = switchTarget,
+                                            onSelectVersion = { wantVideo ->
+                                                versionPillShown = true
+                                                if (wantVideo) PlayerPlatform.host.selectPlaybackVersion(true)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         // The music video, across the player's whole width — the
@@ -4610,6 +4684,22 @@ fun NowPlayingScreen(
                                             .align(Alignment.TopEnd)
                                             .padding(8.dp),
                                     )
+                                    if (PlayerPlatform.host.canToggleVersion) {
+                                        val switchPending by PlayerPlatform.host.versionSwitchPending.collectAsStateWithLifecycle()
+                                        val switchTarget by PlayerPlatform.host.versionSwitchTargetVideo.collectAsStateWithLifecycle()
+                                        PortraitVersionPill(
+                                            videoMode = true,
+                                            pending = switchPending,
+                                            pendingIsVideo = switchTarget,
+                                            onSelectVersion = { wantVideo ->
+                                                if (!wantVideo) PlayerPlatform.host.selectPlaybackVersion(false)
+                                            },
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .zIndex(2f)
+                                                .padding(bottom = 12.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -4966,6 +5056,24 @@ fun NowPlayingScreen(
                                         }
                                     },
                             ) {
+                                val autoMixOn by PlayerSettings.smartFadeEnabled.collectAsStateWithLifecycle()
+                                val mixOn by PlayerSettings.mixEnabled.collectAsStateWithLifecycle()
+                                val bitPerfect by PlayerSettings.bitPerfectEnabled.collectAsStateWithLifecycle()
+                                QueuePlaybackControls(
+                                    shuffleEnabled = shuffleEnabled,
+                                    repeatMode = repeatMode,
+                                    autoplayEnabled = autoplayEnabled,
+                                    autoMixEnabled = autoMixOn,
+                                    mixEnabled = mixOn,
+                                    onToggleShuffle = onToggleShuffle,
+                                    onCycleRepeat = onCycleRepeat,
+                                    onToggleAutoplay = onToggleAutoplay,
+                                    onToggleAutoMix = { PlayerSettings.setSmartFadeEnabled(!autoMixOn) },
+                                    onToggleMix = { PlayerSettings.setMixEnabled(!mixOn) },
+                                    autoMixToggleable = !bitPerfect,
+                                    mixToggleable = !bitPerfect && !liveParty.inParty && !song.isVideo,
+                                    modifier = Modifier.padding(horizontal = 20.dp),
+                                )
                                 InlineQueue(
                                     queue = queue,
                                     currentIndex = queueIndex,

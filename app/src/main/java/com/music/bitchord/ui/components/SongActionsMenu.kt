@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
@@ -178,6 +179,12 @@ fun SongActionsMenu(
     onCopyLog: (() -> Unit)? = null,
     /** Opens the timing control offered only by the main player's menu. */
     onLyricsOffset: (() -> Unit)? = null,
+    /** Opens Equalizer / Audio Lab from the player's menu. */
+    onOpenEqualizer: (() -> Unit)? = null,
+    /** Opens Poster Studio seeded with this song. */
+    onOpenPoster: (() -> Unit)? = null,
+    /** Opens Lyric Video Studio for this song. */
+    onOpenLyricVideo: (() -> Unit)? = null,
     /** Opens the OpenDeck / Classic Appearance bottom sheet from the player menu. */
     onOpenAppearance: (() -> Unit)? = null,
     appearanceValue: String? = null,
@@ -398,7 +405,7 @@ fun SongActionsMenu(
 
         // The player's own: about the track playing right now rather than
         // about the song as a thing in a library.
-        if (onOpenAppearance != null || onToggleFloatingLyrics != null || showSleepTimer || onLyricsOffset != null || onAutomixOverview != null || onCopyLog != null) {
+        if (onOpenAppearance != null || onToggleFloatingLyrics != null || showSleepTimer || onLyricsOffset != null || onAutomixOverview != null || onOpenEqualizer != null || onOpenPoster != null || onOpenLyricVideo != null || onCopyLog != null) {
             if (startsGroup()) IosMenuSeparator()
             onOpenAppearance?.let {
                 ActionRow(
@@ -443,7 +450,31 @@ fun SongActionsMenu(
             onLyricsOffset?.let {
                 ActionRow(
                     icon = SfIcons.Sliders,
-                    label = stringResource(R.string.lyrics_offset),
+                    label = stringResource(R.string.sound_lyric_offset),
+                    accent = palette.accent,
+                    onClick = it,
+                )
+            }
+            onOpenEqualizer?.let {
+                ActionRow(
+                    icon = SfIcons.Tune,
+                    label = stringResource(R.string.equalizer),
+                    accent = palette.accent,
+                    onClick = it,
+                )
+            }
+            onOpenPoster?.let {
+                ActionRow(
+                    icon = Icons.Rounded.Draw,
+                    label = stringResource(R.string.poster_studio_title),
+                    accent = palette.accent,
+                    onClick = it,
+                )
+            }
+            onOpenLyricVideo?.let {
+                ActionRow(
+                    icon = SfIcons.Video,
+                    label = stringResource(R.string.lyric_video_title),
                     accent = palette.accent,
                     onClick = it,
                 )

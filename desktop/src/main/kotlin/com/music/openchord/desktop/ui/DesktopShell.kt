@@ -418,6 +418,8 @@ fun DesktopShell(
     var accountDialogOpen by remember { mutableStateOf(false) }
     var playerMenuOpen by remember { mutableStateOf(false) }
     var lyricsOffsetOpen by remember { mutableStateOf(false) }
+    var posterStudioOpen by remember { mutableStateOf(false) }
+    var lyricVideoStudioOpen by remember { mutableStateOf(false) }
     var videoLyricsSplit by remember { mutableStateOf(true) }
     var playlistImportMode by remember { mutableStateOf<DesktopPlaylistImportMode?>(null) }
     var devicesDialogOpen by remember { mutableStateOf(false) }
@@ -1411,6 +1413,14 @@ fun DesktopShell(
                             playerMenuOpen = false
                             lyricsOffsetOpen = true
                         },
+                        onOpenPosterStudio = {
+                            playerMenuOpen = false
+                            posterStudioOpen = true
+                        },
+                        onOpenLyricVideoStudio = {
+                            playerMenuOpen = false
+                            lyricVideoStudioOpen = true
+                        },
                         onOpenArtist = {
                             playerMenuOpen = false
                             viewModel.collapsePlayer()
@@ -1434,6 +1444,33 @@ fun DesktopShell(
                             viewModel.collapsePlayer()
                         },
                         onDismiss = { playerMenuOpen = false },
+                    )
+                }
+
+                if (posterStudioOpen && playingSong != null) {
+                    val studioSongs = remember(playingSong, queue, replaySnapshot.recentTracks) {
+                        buildList {
+                            add(playingSong)
+                            addAll(queue)
+                            addAll(replaySnapshot.recentTracks.map(DesktopReplayTrack::toSong))
+                        }.distinctBy { it.videoId }.take(24)
+                    }
+                    DesktopPosterStudioDialog(
+                        initialSong = playingSong,
+                        candidateSongs = studioSongs,
+                        onShowMessage = viewModel::showMessage,
+                        onDismiss = { posterStudioOpen = false },
+                    )
+                }
+
+                if (lyricVideoStudioOpen && playingSong != null) {
+                    DesktopLyricVideoStudioDialog(
+                        song = playingSong,
+                        lines = lyrics.orEmpty(),
+                        initialMotionStyle = viewModel.settings.lyricMotionStyle.collectAsStateWithLifecycle().value,
+                        initialOffsetMs = viewModel.settings.lyricsOffsetMs.collectAsStateWithLifecycle().value,
+                        onShowMessage = viewModel::showMessage,
+                        onDismiss = { lyricVideoStudioOpen = false },
                     )
                 }
 
@@ -2525,6 +2562,8 @@ private fun DesktopNowPlayingMenuDialog(
     onDownload: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenLyricsOffset: () -> Unit,
+    onOpenPosterStudio: () -> Unit,
+    onOpenLyricVideoStudio: () -> Unit,
     onOpenArtist: () -> Unit,
     onOpenAlbum: (() -> Unit)?,
     onCollapsePlayer: () -> Unit,
@@ -2577,7 +2616,9 @@ private fun DesktopNowPlayingMenuDialog(
                     icon = Icons.Rounded.PictureInPictureAlt,
                     onClick = onToggleFloatingLyrics,
                 )
-                MenuDialogRow("Lyrics Timing Offset", Icons.AutoMirrored.Rounded.PlaylistAdd, onOpenLyricsOffset)
+                MenuDialogRow("Sound & Lyric Offset", Icons.AutoMirrored.Rounded.PlaylistAdd, onOpenLyricsOffset)
+                MenuDialogRow("Poster Studio", Icons.Rounded.Palette, onOpenPosterStudio)
+                MenuDialogRow("Lyric Video Studio", Icons.Rounded.OndemandVideo, onOpenLyricVideoStudio)
                 MenuDialogRow("Go to Artist", Icons.Rounded.AccountCircle, onOpenArtist)
                 if (onOpenAlbum != null) {
                     MenuDialogRow("Go to Album", Icons.Rounded.Folder, onOpenAlbum)

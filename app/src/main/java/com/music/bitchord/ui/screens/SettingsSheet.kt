@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -100,6 +101,9 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
+import com.music.bitchord.data.lyrics.LyricMotionStyle
+import com.music.bitchord.ui.player.LyricMotionStylePickerDialog
+import com.music.bitchord.ui.player.LyricMotionStylePickerSurface
 import com.music.bitchord.data.lyrics.translationLanguageName
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -298,6 +302,8 @@ fun SettingsScreen(
     val progressiveBlur by AppSettings.progressiveBlur.collectAsStateWithLifecycle()
     val liquidGlassSupported = isGlassSupported()
     val lyricsBlur by AppSettings.lyricsBlur.collectAsStateWithLifecycle()
+    val lyricMotionStyle by AppSettings.lyricMotionStyle.collectAsStateWithLifecycle()
+    var showLyricMotionPicker by remember { mutableStateOf(false) }
     val animatedCanvas by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
     val canvasOverCellular by AppSettings.canvasOverCellular.collectAsStateWithLifecycle()
     val signatureApiEnabled by AppSettings.signatureApiEnabled.collectAsStateWithLifecycle()
@@ -585,6 +591,11 @@ fun SettingsScreen(
                 row(stringResource(R.string.connect_to_pc), "pc", "desktop", "computer", "pair", "lan", "sync") {
                     ConnectSettingsRow(onClick = onConnectToPc)
                 }
+                if (watchAvailable) {
+                    row(stringResource(R.string.wear_os_section), "watch", "wear os", "galaxy watch", "pixel watch", "install") {
+                        WearOsSettingsRow(onClick = onWearOs)
+                    }
+                }
             }
 
             // The row that used to sit at the top of this group was called
@@ -679,29 +690,10 @@ fun SettingsScreen(
 
             // The categories, each a page of its own — until there is a query,
             // when their rows answer here instead (below).
+            // (Customise Studio lives once inside Appearance, Audio Lab once
+            // inside Playback, and Wear OS sits in the top Account & Devices card.)
             if (!searching) {
-                SettingsGroup {
-                    SettingsRow(
-                        icon = Icons.Rounded.AutoAwesome,
-                        title = "Customise Studio",
-                        subtitle = "Icons, fonts, cover rounding, player & home styles, blur, lyrics motion",
-                        badge = "Mochy UI",
-                        onClick = onOpenCustomise,
-                    )
-                    SettingsRow(
-                        icon = Icons.Rounded.GraphicEq,
-                        title = "Audio Lab",
-                        subtitle = "Parametric EQ, AutoEQ, 3D Sims, Mixer, Reverb, 8D, Spatial & Volume Curve",
-                        badge = if (audioLabState.shapesSound || !audioLabState.playback.isNormal || audioLabState.volume.enabled) "Active" else "DSP",
-                        onClick = onOpenAudioLab,
-                    )
-                }
                 SettingsCategoryList(onOpen = onOpenSection)
-                if (watchAvailable) {
-                    SettingsGroup {
-                        WearOsSettingsRow(onClick = onWearOs)
-                    }
-                }
             }
         }
 
@@ -710,7 +702,7 @@ fun SettingsScreen(
         // does this minute cost"; these answer "what am I keeping, and when may
         // it be fetched" — and those two questions only make sense read
         // together, which is what puts them side by side here.
-        if (shows(SettingsCategory.DOWNLOADS)) SearchableSettingsGroup(search, header = stringResource(R.string.downloads)) {
+        if (shows(SettingsCategory.DOWNLOADS_STORAGE)) SearchableSettingsGroup(search, header = stringResource(R.string.downloads)) {
             val downloadQualityTitle = stringResource(R.string.download_quality)
             row(downloadQualityTitle, "offline", "lossless") {
                 SettingsRow(
@@ -1306,9 +1298,8 @@ fun SettingsScreen(
                     value = appFont.localizedLabel(),
                     onClick = { onOpenChoice(SettingsChoiceKind.FONT) },
                 )
-                CustomFontImportBanner()
             }
-            val playerDeckTitle = stringResource(R.string.player_appearance_settings)
+            val playerDeckTitle = "Player Style"
             val deckSummaryValue = remember(playerDeckLayout, playerDeckThemeId, deckCatalog, playerDeckCustomSkins) {
                 when {
                     playerDeckLayout == PlayerAppearanceLayout.CLASSIC -> playerDeckLayout.displayName
@@ -1629,6 +1620,27 @@ fun SettingsScreen(
                 AppSettings.setHideLyricsPreview(hide)
                 if (!hide && !syncedLyrics) AppSettings.setSyncedLyrics(true)
             }
+        }
+
+        if (shows(SettingsCategory.LYRICS)) SearchableSettingsGroup(
+            search,
+            header = stringResource(R.string.lyrics_karaoke_category),
+        ) {
+            val lyricsHidden = hideLyricsPreview || !syncedLyrics
+            val setLyricsHidden: (Boolean) -> Unit = { hide ->
+                AppSettings.setHideLyricsPreview(hide)
+                if (!hide && !syncedLyrics) AppSettings.setSyncedLyrics(true)
+            }
+            val lyricMotionTitle = stringResource(R.string.lyric_motion_style)
+            row(lyricMotionTitle, "lyrics", "motion", "animation", "typewriter", "code editor", "particles", "glitch", "wave", "bounce", "blur") {
+                SettingsRow(
+                    icon = Icons.Rounded.Animation,
+                    title = lyricMotionTitle,
+                    subtitle = stringResource(R.string.lyric_motion_style_subtitle),
+                    value = lyricMotionStyle.displayName,
+                    onClick = { showLyricMotionPicker = true },
+                )
+            }
             val hideLyricsTitle = stringResource(R.string.hide_lyrics_preview)
             row(hideLyricsTitle, "lyrics", "hide", "preview", "synced", "translation", "lrclib") {
                 SettingsRow(
@@ -1696,7 +1708,7 @@ fun SettingsScreen(
             }
         }
 
-        if (shows(SettingsCategory.APPEARANCE)) SearchableSettingsGroup(
+        if (shows(SettingsCategory.LYRICS)) SearchableSettingsGroup(
             search,
             header = stringResource(R.string.floating_lyrics_title),
         ) {
@@ -2069,7 +2081,7 @@ fun SettingsScreen(
             }
         }
 
-        if (shows(SettingsCategory.LOCAL_MUSIC)) SearchableSettingsGroup(search, header = stringResource(R.string.local_music)) {
+        if (shows(SettingsCategory.DOWNLOADS_STORAGE)) SearchableSettingsGroup(search, header = stringResource(R.string.local_music)) {
             val localMusicFolderTitle = stringResource(R.string.local_music_folder)
             row(localMusicFolderTitle, "folder", "offline", "files") {
                 SettingsRow(
@@ -2114,7 +2126,7 @@ fun SettingsScreen(
         val cacheLimitMb = if (cacheUnlimited) CACHE_UNLIMITED_STOP_MB else (cacheLimitBytes / (1024 * 1024)).toInt()
         val unlimitedLabel = stringResource(R.string.song_cache_unlimited)
         val cacheLimitLabel = if (cacheUnlimited) unlimitedLabel else formatCacheSize(cacheLimitMb)
-        if (shows(SettingsCategory.STORAGE)) SearchableSettingsGroup(search, header = stringResource(R.string.storage)) {
+        if (shows(SettingsCategory.DOWNLOADS_STORAGE)) SearchableSettingsGroup(search, header = stringResource(R.string.storage)) {
             val showCacheFolderTitle = stringResource(R.string.show_cache_folder)
             row(showCacheFolderTitle, "cache", "cached songs", "library", "folder") {
                 SettingsRow(
@@ -2187,7 +2199,7 @@ fun SettingsScreen(
             }
         }
 
-        if (shows(SettingsCategory.YOUR_DATA)) SearchableSettingsGroup(search, header = stringResource(R.string.your_data)) {
+        if (shows(SettingsCategory.DATA_LANGUAGE)) SearchableSettingsGroup(search, header = stringResource(R.string.your_data)) {
             val replayTitle = stringResource(R.string.replay)
             row(replayTitle, "stats", "history", "wrapped") {
                 SettingsRow(
@@ -2242,7 +2254,7 @@ fun SettingsScreen(
 
         // No footer: it only restated the stop-on-close row's own subtitle,
         // which sits four rows above it and says the same thing in fewer words.
-        if (shows(SettingsCategory.MISCELLANEOUS)) SearchableSettingsGroup(search, header = stringResource(R.string.miscellaneous)) {
+        if (shows(SettingsCategory.PLAYBACK)) SearchableSettingsGroup(search, header = "Queue & Radio") {
             val playNextOnSwipeTitle = stringResource(R.string.play_next_on_swipe)
             row(playNextOnSwipeTitle, "swipe", "queue") {
                 SettingsRow(
@@ -2292,6 +2304,9 @@ fun SettingsScreen(
                     onClick = { AppSettings.setStopOnTaskRemoved(!stopOnTaskRemoved) },
                 )
             }
+        }
+
+        if (shows(SettingsCategory.APPEARANCE)) SearchableSettingsGroup(search, header = "Player Controls & Chrome") {
             val hideVolumeBarTitle = stringResource(R.string.hide_volume_bar)
             row(hideVolumeBarTitle, "volume", "player") {
                 SettingsRow(
@@ -2382,6 +2397,9 @@ fun SettingsScreen(
                     onClick = { AppSettings.setShowQueueHistory(!showQueueHistory) },
                 )
             }
+        }
+
+        if (shows(SettingsCategory.LYRICS)) SearchableSettingsGroup(search, header = "Karaoke") {
             val karaokeSettingTitle = stringResource(R.string.karaoke_setting)
             row(karaokeSettingTitle, "karaoke", "vocal", "vocals", "mic", "stems", "sing") {
                 val karaokeVocalsOnly by com.music.bitchord.playback.karaoke.KaraokeDevice.vocalsOnly
@@ -2438,6 +2456,9 @@ fun SettingsScreen(
                     },
                 )
             }
+        }
+
+        if (shows(SettingsCategory.APPEARANCE)) SearchableSettingsGroup(search, header = "Player Info & Extras") {
             val hideSongStatusTitle = stringResource(R.string.hide_song_status)
             row(hideSongStatusTitle, "player", "playing from", "played by") {
                 SettingsRow(
@@ -2561,7 +2582,7 @@ fun SettingsScreen(
             }
         }
 
-        if (shows(SettingsCategory.LANGUAGE)) SearchableSettingsGroup(search, header = stringResource(R.string.language)) {
+        if (shows(SettingsCategory.DATA_LANGUAGE)) SearchableSettingsGroup(search, header = stringResource(R.string.language)) {
             val appLanguageTitle = stringResource(R.string.app_language)
             row(appLanguageTitle, "locale", "translate") {
                 val selectedLanguage = AppCompatDelegate.getApplicationLocales().get(0)?.toLanguageTag()
@@ -2610,6 +2631,15 @@ fun SettingsScreen(
                 .padding(top = 24.dp, bottom = 8.dp),
         )
         }
+    }
+
+    if (showLyricMotionPicker) {
+        LyricMotionStylePickerDialog(
+            surface = LyricMotionStylePickerSurface.Settings,
+            selected = lyricMotionStyle,
+            onSelect = AppSettings::setLyricMotionStyle,
+            onDismiss = { showLyricMotionPicker = false },
+        )
     }
 
     if (showDeckAppearanceSheet) {
@@ -3221,6 +3251,8 @@ private class SettingsSearch(
     var anyMatch = false
         private set
 
+    var groupsDrawn = 0
+
     fun matches(vararg keywords: String?): Boolean {
         val hit = needle.isEmpty() ||
             keywords.any { it?.contains(needle, ignoreCase = true) == true }
@@ -3282,10 +3314,12 @@ private inline fun SearchableSettingsGroup(
     val scope = SettingsGroupScope(search, header)
     scope.content()
     if (scope.entries.isEmpty()) return
-    // A category's page is titled by its large heading; the header over its
-    // first card would only say the same word again. The card takes the
-    // header's place, straight under the heading, as on Account's page.
-    val inPageHeader = header != null && search.inPage
+    // Only the FIRST card on a category page drops its redundant header and
+    // top spacing (the page heading already names it). Every subsequent card
+    // keeps its uppercase header and clean 26.dp gap so cards never visually merge.
+    val isFirstOnPage = search.inPage && search.groupsDrawn == 0
+    search.groupsDrawn++
+    val inPageHeader = header != null && isFirstOnPage
     SettingsGroup(
         header = header.takeUnless { inPageHeader },
         footer = footer,
@@ -3463,7 +3497,7 @@ internal fun SettingsRow(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (badge != null) {
@@ -3492,6 +3526,8 @@ internal fun SettingsRow(
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 128.dp),
                 )
                 Spacer(Modifier.width(4.dp))
             }
@@ -3711,32 +3747,26 @@ internal fun SegmentedControl(
  * they stay on the main page, where they always were.
  */
 enum class SettingsCategory(@param:StringRes val title: Int) {
-    DOWNLOADS(R.string.downloads),
     PLAYBACK(R.string.playback),
-    CONTENT_PREFERENCES(R.string.content_preferences),
     APPEARANCE(R.string.appearance),
+    LYRICS(R.string.lyrics_karaoke_category),
     LOCK_SCREEN(R.string.lock_screen),
+    CONTENT_PREFERENCES(R.string.content_preferences),
+    DOWNLOADS_STORAGE(R.string.downloads_storage_category),
     PERFORMANCE(R.string.performance),
-    LOCAL_MUSIC(R.string.local_music),
-    STORAGE(R.string.storage),
-    YOUR_DATA(R.string.your_data),
-    MISCELLANEOUS(R.string.miscellaneous),
-    LANGUAGE(R.string.language),
+    DATA_LANGUAGE(R.string.data_language_category),
     ;
 
     val icon: ImageVector
         get() = when (this) {
-            DOWNLOADS -> SfIcons.Download
             PLAYBACK -> SfIcons.PlayCircle
-            CONTENT_PREFERENCES -> SfIcons.Video
             APPEARANCE -> SfIcons.Appearance
+            LYRICS -> Icons.Rounded.Lyrics
             LOCK_SCREEN -> SfIcons.Lock
+            CONTENT_PREFERENCES -> SfIcons.Video
+            DOWNLOADS_STORAGE -> SfIcons.Download
             PERFORMANCE -> SfIcons.Performance
-            LOCAL_MUSIC -> SfIcons.LibraryMusic
-            STORAGE -> SfIcons.Storage
-            YOUR_DATA -> SfIcons.YourData
-            MISCELLANEOUS -> SfIcons.Miscellaneous
-            LANGUAGE -> SfIcons.Language
+            DATA_LANGUAGE -> SfIcons.YourData
         }
 }
 

@@ -1,6 +1,8 @@
 package com.music.bitchord.ui.player
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -46,6 +49,11 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+
+private val NeonCyan = Color(0xFF38F2FF)
+private val NeonViolet = Color(0xFFA855F7)
+private val NeonCoral = Color(0xFFFF4D7D)
+private val NeonGold = Color(0xFFFFC857)
 
 /**
  * Subscribes to [AudioTap] only while [enabled] is true so steady-state playback
@@ -102,7 +110,7 @@ fun LiveAudioVisualizer(
 ) {
     if (style == AudioVisualizerStyle.OFF) return
 
-    val bandCount = if (compact) 20 else 28
+    val bandCount = if (compact) 24 else 32
     val frame by rememberLiveAudioSpectrum(
         isPlaying = isPlaying,
         enabled = true,
@@ -120,10 +128,10 @@ fun LiveAudioVisualizer(
         AudioVisualizerStyle.SPECTRUM_BARS -> SpectrumBarsCanvas(
             frame = frame,
             accentColor = accentColor,
-            secondaryColor = secondaryColor,
+            compact = compact,
             modifier = clickModifier
                 .fillMaxWidth()
-                .height(if (compact) 26.dp else 44.dp),
+                .height(if (compact) 38.dp else 56.dp),
         )
         AudioVisualizerStyle.LIQUID_WAVEFORM -> LiquidWaveformCanvas(
             frame = frame,
@@ -131,17 +139,15 @@ fun LiveAudioVisualizer(
             secondaryColor = secondaryColor,
             modifier = clickModifier
                 .fillMaxWidth()
-                .height(if (compact) 28.dp else 46.dp),
+                .height(if (compact) 40.dp else 58.dp),
         )
         AudioVisualizerStyle.CIRCULAR_VINYL -> CircularVinylPulseCanvas(
             frame = frame,
             accentColor = accentColor,
-            secondaryColor = secondaryColor,
             modifier = clickModifier,
         )
         AudioVisualizerStyle.RETRO_LED_VU -> RetroLedVuVisualizer(
             frame = frame,
-            accentColor = accentColor,
             compact = compact,
             modifier = clickModifier.fillMaxWidth(),
         )
@@ -152,42 +158,82 @@ fun LiveAudioVisualizer(
 private fun SpectrumBarsCanvas(
     frame: AudioSpectrumFrame,
     accentColor: Color,
-    secondaryColor: Color,
+    compact: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Canvas(modifier = modifier) {
         val count = frame.bands.size
         if (count == 0 || size.width <= 0f || size.height <= 0f) return@Canvas
-        val gap = (size.width / count) * 0.24f
-        val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
-        val capHeight = 2.5.dp.toPx().coerceAtMost(size.height * 0.14f)
-        val brush = Brush.verticalGradient(
-            colors = listOf(accentColor, secondaryColor.copy(alpha = 0.72f)),
-            startY = 0f,
-            endY = size.height,
+        val baselineY = size.height * 0.78f
+        val maxUp = baselineY - 4.dp.toPx()
+        val maxReflect = size.height - baselineY
+        val gap = (size.width / count) * 0.28f
+        val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2.5f)
+        val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
+        val capH = 2.6.dp.toPx()
+
+        // Subtle luminous horizon line.
+        drawLine(
+            brush = Brush.horizontalGradient(
+                listOf(Color.Transparent, NeonCyan.copy(alpha = 0.25f), NeonCoral.copy(alpha = 0.3f), Color.Transparent),
+            ),
+            start = Offset(0f, baselineY),
+            end = Offset(size.width, baselineY),
+            strokeWidth = 1.dp.toPx(),
         )
 
         for (i in 0 until count) {
+            val frac = i.toFloat() / (count - 1).coerceAtLeast(1)
+            val barColor = spectrumColorAt(frac)
             val level = frame.bands[i].coerceIn(0f, 1f)
             val peak = frame.peaks.getOrElse(i) { level }.coerceIn(level, 1f)
             val x = i * (barWidth + gap)
-            val barH = (level * (size.height - capHeight - 2f)).coerceAtLeast(2.dp.toPx())
-            val top = size.height - barH
+            val barH = (level * maxUp).coerceAtLeast(2.5.dp.toPx())
+            val top = baselineY - barH
 
+            // Soft outer neon halo behind active bars.
+            if (level > 0.14f) {
+                drawRoundRect(
+                    color = barColor.copy(alpha = (level * 0.28f).coerceIn(0f, 0.32f)),
+                    topLeft = Offset(x - 1.5.dp.toPx(), (top - 2.dp.toPx()).coerceAtLeast(0f)),
+                    size = Size(barWidth + 3.dp.toPx(), barH + 2.dp.toPx()),
+                    cornerRadius = radius,
+                )
+            }
+
+            // Crisp luminous gradient bar.
             drawRoundRect(
-                brush = brush,
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.92f), barColor, barColor.copy(alpha = 0.55f)),
+                    startY = top,
+                    endY = baselineY,
+                ),
                 topLeft = Offset(x, top),
                 size = Size(barWidth, barH),
-                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
+                cornerRadius = radius,
             )
-            if (peak > 0.04f) {
-                val capTop = (size.height - peak * (size.height - capHeight - 2f) - capHeight - 2f)
-                    .coerceIn(0f, size.height - capHeight)
+
+            // Mirrored glass reflection below horizon.
+            val reflectH = (barH * 0.28f).coerceAtMost(maxReflect)
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(barColor.copy(alpha = 0.30f), Color.Transparent),
+                    startY = baselineY,
+                    endY = baselineY + reflectH,
+                ),
+                topLeft = Offset(x, baselineY + 1.dp.toPx()),
+                size = Size(barWidth, reflectH),
+                cornerRadius = radius,
+            )
+
+            // Floating glowing peak-hold cap.
+            if (peak > 0.06f) {
+                val capTop = (baselineY - peak * maxUp - capH - 2.dp.toPx()).coerceAtLeast(0f)
                 drawRoundRect(
-                    color = Color.White.copy(alpha = (0.45f + peak * 0.5f).coerceIn(0f, 1f)),
+                    color = if (peak > 0.72f) NeonGold else accentColor.copy(alpha = 0.95f),
                     topLeft = Offset(x, capTop),
-                    size = Size(barWidth, capHeight),
-                    cornerRadius = CornerRadius(capHeight / 2f, capHeight / 2f),
+                    size = Size(barWidth, capH),
+                    cornerRadius = CornerRadius(capH / 2f, capH / 2f),
                 )
             }
         }
@@ -205,65 +251,112 @@ private fun LiquidWaveformCanvas(
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
-        val midY = h / 2f
+        val midY = h * 0.52f
         val maxAmp = h * 0.44f
         val wave = frame.waveform
         val points = wave.size
         if (points < 4) return@Canvas
 
-        // Background shimmer wave from FFT bands.
-        val bandPath = Path()
+        // Layer 1: Aurora spectral silk fill (symmetric upper + subtle lower mirror).
         val bandCount = frame.bands.size.coerceAtLeast(2)
         val bandStep = w / (bandCount - 1)
-        bandPath.moveTo(0f, h)
-        for (i in 0 until bandCount) {
-            val x = i * bandStep
-            val env = sin(i.toFloat() / (bandCount - 1) * PI).toFloat()
-            val y = midY - frame.bands[i].coerceIn(0f, 1f) * maxAmp * (0.45f + 0.55f * env)
-            if (i == 0) {
-                bandPath.lineTo(x, y)
-            } else {
-                val prevX = (i - 1) * bandStep
-                val cx = (prevX + x) / 2f
-                val prevEnv = sin((i - 1).toFloat() / (bandCount - 1) * PI).toFloat()
-                val prevY = midY - frame.bands[i - 1].coerceIn(0f, 1f) * maxAmp * (0.45f + 0.55f * prevEnv)
-                bandPath.cubicTo(cx, prevY, cx, y, x, y)
+        val upperSilk = Path().apply {
+            moveTo(0f, midY)
+            for (i in 0 until bandCount) {
+                val x = i * bandStep
+                val env = sin(i.toFloat() / (bandCount - 1) * PI).toFloat()
+                val y = midY - frame.bands[i].coerceIn(0f, 1f) * maxAmp * (0.35f + 0.65f * env)
+                if (i == 0) {
+                    lineTo(x, y)
+                } else {
+                    val prevX = (i - 1) * bandStep
+                    val prevEnv = sin((i - 1).toFloat() / (bandCount - 1) * PI).toFloat()
+                    val prevY = midY - frame.bands[i - 1].coerceIn(0f, 1f) * maxAmp * (0.35f + 0.65f * prevEnv)
+                    val cx = (prevX + x) / 2f
+                    cubicTo(cx, prevY, cx, y, x, y)
+                }
             }
+            lineTo(w, midY)
+            close()
         }
-        bandPath.lineTo(w, h)
-        bandPath.close()
         drawPath(
-            path = bandPath,
-            brush = Brush.verticalGradient(
-                colors = listOf(secondaryColor.copy(alpha = 0.42f), Color.Transparent),
-                startY = 0f,
-                endY = h,
+            path = upperSilk,
+            brush = Brush.horizontalGradient(
+                listOf(
+                    NeonCyan.copy(alpha = 0.34f),
+                    NeonViolet.copy(alpha = 0.44f),
+                    NeonCoral.copy(alpha = 0.42f),
+                    NeonGold.copy(alpha = 0.30f),
+                ),
             ),
         )
 
-        // Foreground time-domain liquid wave.
+        val lowerSilk = Path().apply {
+            moveTo(0f, midY)
+            for (i in 0 until bandCount) {
+                val x = i * bandStep
+                val env = sin(i.toFloat() / (bandCount - 1) * PI).toFloat()
+                val y = midY + frame.bands[i].coerceIn(0f, 1f) * maxAmp * 0.45f * (0.35f + 0.65f * env)
+                if (i == 0) {
+                    lineTo(x, y)
+                } else {
+                    val prevX = (i - 1) * bandStep
+                    val prevEnv = sin((i - 1).toFloat() / (bandCount - 1) * PI).toFloat()
+                    val prevY = midY + frame.bands[i - 1].coerceIn(0f, 1f) * maxAmp * 0.45f * (0.35f + 0.65f * prevEnv)
+                    val cx = (prevX + x) / 2f
+                    cubicTo(cx, prevY, cx, y, x, y)
+                }
+            }
+            lineTo(w, midY)
+            close()
+        }
+        drawPath(
+            path = lowerSilk,
+            brush = Brush.horizontalGradient(
+                listOf(
+                    NeonCyan.copy(alpha = 0.16f),
+                    NeonViolet.copy(alpha = 0.22f),
+                    NeonCoral.copy(alpha = 0.20f),
+                    secondaryColor.copy(alpha = 0.14f),
+                ),
+            ),
+        )
+
+        // Layer 2: Glowing real-time PCM wave crest (bloom pass + crisp core pass).
         val linePath = Path()
         val stepX = w / (points - 1)
+        val gain = 0.85f + frame.bass * 0.42f
         for (i in 0 until points) {
             val x = i * stepX
-            val y = (midY - wave[i].coerceIn(-1f, 1f) * maxAmp * (0.75f + frame.bass * 0.35f))
-                .coerceIn(2f, h - 2f)
+            val env = sin(i.toFloat() / (points - 1) * PI).toFloat()
+            val y = (midY - wave[i].coerceIn(-1f, 1f) * maxAmp * gain * (0.35f + 0.65f * env))
+                .coerceIn(3f, h - 3f)
             if (i == 0) {
                 linePath.moveTo(x, y)
             } else {
                 val prevX = (i - 1) * stepX
-                val prevY = (midY - wave[i - 1].coerceIn(-1f, 1f) * maxAmp * (0.75f + frame.bass * 0.35f))
-                    .coerceIn(2f, h - 2f)
+                val prevEnv = sin((i - 1).toFloat() / (points - 1) * PI).toFloat()
+                val prevY = (midY - wave[i - 1].coerceIn(-1f, 1f) * maxAmp * gain * (0.35f + 0.65f * prevEnv))
+                    .coerceIn(3f, h - 3f)
                 val cx = (prevX + x) / 2f
                 linePath.cubicTo(cx, prevY, cx, y, x, y)
             }
         }
+        val waveBrush = Brush.horizontalGradient(
+            listOf(NeonCyan, NeonViolet, NeonCoral, NeonGold, accentColor),
+        )
+        drawPath(
+            path = linePath,
+            brush = waveBrush,
+            alpha = 0.36f,
+            style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round),
+        )
         drawPath(
             path = linePath,
             brush = Brush.horizontalGradient(
-                colors = listOf(secondaryColor, accentColor, Color.White.copy(alpha = 0.9f), accentColor, secondaryColor),
+                listOf(NeonCyan, Color.White.copy(alpha = 0.96f), NeonCoral, NeonGold),
             ),
-            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
+            style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round),
         )
     }
 }
@@ -272,7 +365,6 @@ private fun LiquidWaveformCanvas(
 private fun CircularVinylPulseCanvas(
     frame: AudioSpectrumFrame,
     accentColor: Color,
-    secondaryColor: Color,
     modifier: Modifier = Modifier,
 ) {
     Canvas(modifier = modifier.fillMaxSize()) {
@@ -282,77 +374,92 @@ private fun CircularVinylPulseCanvas(
         if (minDim <= 0f) return@Canvas
 
         val bassPulse = frame.bass.coerceIn(0f, 1f)
-        val baseRadius = minDim * (0.41f + bassPulse * 0.025f)
-        val maxSpoke = minDim * 0.095f
-
-        // Soft bass halo ring.
-        drawCircle(
-            color = accentColor.copy(alpha = (0.14f + bassPulse * 0.24f).coerceIn(0f, 0.45f)),
-            radius = baseRadius + bassPulse * 12.dp.toPx(),
+        val baseRadius = minDim * (0.43f + bassPulse * 0.02f)
+        val maxPetal = minDim * 0.075f
+        val sweepBrush = Brush.sweepGradient(
+            colors = listOf(NeonCyan, NeonViolet, NeonCoral, NeonGold, NeonCyan),
             center = Offset(cx, cy),
-            style = Stroke(width = 6.dp.toPx()),
         )
 
-        // Subtle vinyl groove accent rings.
+        // Outer breathing aurora glow ring.
         drawCircle(
-            color = Color.White.copy(alpha = 0.14f),
-            radius = baseRadius,
+            brush = sweepBrush,
+            radius = baseRadius + bassPulse * 10.dp.toPx(),
+            center = Offset(cx, cy),
+            alpha = (0.16f + bassPulse * 0.24f).coerceIn(0f, 0.42f),
+            style = Stroke(width = 10.dp.toPx()),
+        )
+
+        // Smooth closed radial frequency wave ring (continuous aurora loop).
+        val points = 64
+        val bands = frame.bands
+        val ringPath = Path()
+        for (i in 0..points) {
+            val idx = i % points
+            val angle = (idx.toFloat() / points) * 2f * PI.toFloat() - (PI.toFloat() / 2f)
+            val mirrored = if (idx < points / 2) idx else points - idx
+            val bandIdx = ((mirrored.toFloat() / (points / 2)) * (bands.size - 1)).toInt()
+                .coerceIn(0, bands.lastIndex.coerceAtLeast(0))
+            val energy = bands.getOrElse(bandIdx) { 0f }.coerceIn(0f, 1f)
+            val r = baseRadius + energy * maxPetal
+            val px = cx + cos(angle) * r
+            val py = cy + sin(angle) * r
+            if (i == 0) ringPath.moveTo(px, py) else ringPath.lineTo(px, py)
+        }
+        ringPath.close()
+
+        drawPath(
+            path = ringPath,
+            brush = sweepBrush,
+            alpha = 0.35f,
+            style = Stroke(width = 7.dp.toPx()),
+        )
+        drawPath(
+            path = ringPath,
+            brush = sweepBrush,
+            alpha = 0.92f,
+            style = Stroke(width = 2.4.dp.toPx()),
+        )
+
+        // Crisp inner hairline ring.
+        drawCircle(
+            color = accentColor.copy(alpha = 0.30f),
+            radius = baseRadius - 3.dp.toPx(),
             center = Offset(cx, cy),
             style = Stroke(width = 1.dp.toPx()),
         )
-
-        val spokes = 48
-        val bands = frame.bands
-        for (i in 0 until spokes) {
-            val angle = (i.toFloat() / spokes) * 2f * PI.toFloat() - (PI.toFloat() / 2f)
-            val mirrored = if (i < spokes / 2) i else spokes - 1 - i
-            val bandIdx = ((mirrored.toFloat() / (spokes / 2)) * (bands.size - 1)).toInt()
-                .coerceIn(0, bands.lastIndex.coerceAtLeast(0))
-            val energy = bands.getOrElse(bandIdx) { 0f }.coerceIn(0f, 1f)
-            val len = 3.dp.toPx() + energy * maxSpoke
-
-            val start = Offset(cx + cos(angle) * baseRadius, cy + sin(angle) * baseRadius)
-            val end = Offset(cx + cos(angle) * (baseRadius + len), cy + sin(angle) * (baseRadius + len))
-            drawLine(
-                color = if (energy > 0.62f) Color.White.copy(alpha = 0.88f)
-                else if (i % 2 == 0) accentColor.copy(alpha = 0.72f + energy * 0.28f)
-                else secondaryColor.copy(alpha = 0.65f + energy * 0.3f),
-                start = start,
-                end = end,
-                strokeWidth = 2.4.dp.toPx(),
-                cap = StrokeCap.Round,
-            )
-        }
     }
 }
 
 @Composable
 private fun RetroLedVuVisualizer(
     frame: AudioSpectrumFrame,
-    accentColor: Color,
     compact: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val segCount = if (compact) 18 else 24
+    val segCount = if (compact) 20 else 26
+    val bezelShape = RoundedCornerShape(10.dp)
     Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp),
+        modifier = modifier
+            .clip(bezelShape)
+            .background(Color.Black.copy(alpha = 0.32f))
+            .border(0.75.dp, Color.White.copy(alpha = 0.14f), bezelShape)
+            .padding(horizontal = 10.dp, vertical = if (compact) 6.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 5.dp),
     ) {
         LedChannelRow(label = "L", level = frame.leftVu, peak = frame.leftPeakVu, segments = segCount, compact = compact)
         LedChannelRow(label = "R", level = frame.rightVu, peak = frame.rightPeakVu, segments = segCount, compact = compact)
-        if (!compact) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                listOf("-48", "-24", "-12", "-6", "0 dB").forEach { tick ->
-                    Text(
-                        text = tick,
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = accentColor.copy(alpha = 0.65f),
-                    )
-                }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            listOf("-48", "-24", "-12", "-6", "0 dB").forEach { tick ->
+                Text(
+                    text = tick,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (tick == "0 dB") Color(0xFFFF5C75) else Color.White.copy(alpha = 0.50f),
+                )
             }
         }
     }
@@ -374,44 +481,72 @@ private fun LedChannelRow(
         Text(
             text = label,
             fontSize = if (compact) 9.sp else 10.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.White.copy(alpha = 0.8f),
+            fontWeight = FontWeight.ExtraBold,
+            color = Color.White.copy(alpha = 0.82f),
         )
         Canvas(
             modifier = Modifier
                 .weight(1f)
-                .height(if (compact) 6.dp else 9.dp),
+                .height(if (compact) 7.dp else 10.dp),
         ) {
             if (size.width <= 0f || size.height <= 0f) return@Canvas
-            val gap = 2.dp.toPx()
+            val gap = 2.2.dp.toPx()
             val segW = ((size.width - gap * (segments - 1)) / segments).coerceAtLeast(2f)
             val litCount = (level.coerceIn(0f, 1f) * segments).toInt()
             val peakIdx = (peak.coerceIn(0f, 1f) * segments).toInt().coerceIn(0, segments - 1)
-            val radius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+            val radius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
 
             for (i in 0 until segments) {
                 val frac = i.toFloat() / segments.coerceAtLeast(1)
                 val baseColor = when {
-                    frac < 0.62f -> Color(0xFF28E07B) // Classic green
-                    frac < 0.84f -> Color(0xFFFFC82E) // Warm amber
-                    else -> Color(0xFFFF3B5C)         // Peak red
+                    frac < 0.60f -> Color(0xFF28E883)
+                    frac < 0.82f -> Color(0xFFFFCA3A)
+                    else -> Color(0xFFFF3B62)
                 }
                 val isLit = i < litCount
                 val isPeakHold = peak > 0.04f && i == peakIdx
-                val drawColor = when {
-                    isLit -> baseColor
-                    isPeakHold -> baseColor.copy(alpha = 0.95f)
-                    else -> baseColor.copy(alpha = 0.16f)
+                val left = i * (segW + gap)
+
+                if (isLit || isPeakHold) {
+                    drawRoundRect(
+                        color = baseColor.copy(alpha = 0.34f),
+                        topLeft = Offset(left - 1.dp.toPx(), -1.dp.toPx()),
+                        size = Size(segW + 2.dp.toPx(), size.height + 2.dp.toPx()),
+                        cornerRadius = radius,
+                    )
                 }
                 drawRoundRect(
-                    color = drawColor,
-                    topLeft = Offset(i * (segW + gap), 0f),
+                    color = when {
+                        isLit -> baseColor
+                        isPeakHold -> Color.White.copy(alpha = 0.92f)
+                        else -> baseColor.copy(alpha = 0.14f)
+                    },
+                    topLeft = Offset(left, 0f),
                     size = Size(segW, size.height),
                     cornerRadius = radius,
                 )
             }
         }
     }
+}
+
+private fun spectrumColorAt(fraction: Float): Color {
+    val t = fraction.coerceIn(0f, 1f)
+    return when {
+        t < 0.38f -> lerpColor(NeonCyan, NeonViolet, t / 0.38f)
+        t < 0.76f -> lerpColor(NeonViolet, NeonCoral, (t - 0.38f) / 0.38f)
+        else -> lerpColor(NeonCoral, NeonGold, (t - 0.76f) / 0.24f)
+    }
+}
+
+private fun lerpColor(a: Color, b: Color, t: Float): Color {
+    val f = t.coerceIn(0f, 1f)
+    return Color(
+        red = a.red + (b.red - a.red) * f,
+        green = a.green + (b.green - a.green) * f,
+        blue = a.blue + (b.blue - a.blue) * f,
+        alpha = a.alpha + (b.alpha - a.alpha) * f,
+    )
 }
 
 /** Cycles to the next visualizer style when the user taps the visualizer strip. */

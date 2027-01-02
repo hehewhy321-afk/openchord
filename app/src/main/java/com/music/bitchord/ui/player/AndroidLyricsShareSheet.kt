@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -281,6 +282,21 @@ internal fun AndroidLyricsShareSheet(
                 },
             )
 
+            // Opens the full Lyric Video Studio seeded with the picked lines (matching Image 1).
+            ShareAction(
+                label = "Make a lyric video",
+                icon = Icons.Rounded.Movie,
+                accent = false,
+                enabled = request.lines.isNotEmpty(),
+                plainFill = PlainFill,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    haptics.play(Haptic.Tap)
+                    onDismiss()
+                    AndroidPlayerHost.onOpenLyricVideoFromShareRequest?.invoke(request)
+                },
+            )
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -484,4 +500,4 @@ private val PREVIEW_BLUR = 10.dp
 
 /** One fill for the sheet's plain controls: the story button, Save and the logo row. */
 private val PlainFill = Color.White.copy(alpha = 0.10f)
-private const val LYRICS_FILE_PREFIX = "bitchord-lyrics"
+private const val LYRICS_FILE_PREFIX = "openchord-lyrics"

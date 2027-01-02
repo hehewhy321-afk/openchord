@@ -70,6 +70,22 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val main = Handler(Looper.getMainLooper())
 
+    override val equalizerAvailable: Boolean get() = onOpenEqualizerRequest != null
+
+    override fun openEqualizer() {
+        onOpenEqualizerRequest?.invoke()
+    }
+
+    override val canToggleVersion: Boolean get() = onSelectVersionRequest != null
+
+    override val versionSwitchPending: StateFlow<Boolean> get() = versionSwitchPendingState.asStateFlow()
+
+    override val versionSwitchTargetVideo: StateFlow<Boolean?> get() = versionSwitchTargetVideoState.asStateFlow()
+
+    override fun selectPlaybackVersion(video: Boolean) {
+        onSelectVersionRequest?.invoke(video)
+    }
+
     override val autoMixVisualState get() = AutoMixVisualFeed.state
 
     override fun onAutoMixScrubIntent() = AutoMixVisualFeed.cancel()
@@ -106,6 +122,14 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val deckCustomSkins get() = AppSettings.playerDeckCustomSkins
         override val lyricsBlur get() = AppSettings.lyricsBlur
         override val lyricsMotionStyle get() = AppSettings.lyricsMotionStyle
+        override val lyricMotionStyle get() = AppSettings.lyricMotionStyle
+        override val playbackSpeed get() = AppSettings.playbackSpeed
+        override val soundStyle get() = AppSettings.soundStyle
+        override val soundPitchSemitones get() = AppSettings.soundPitchSemitones
+        override val soundOctave get() = AppSettings.soundOctave
+        override val soundRoom get() = AppSettings.soundRoom
+        override val mixEnabled get() = AppSettings.mixEnabled
+        override val bitPerfectEnabled get() = com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput.ready
         override val lyricsGlow get() = AppSettings.lyricsGlow
         override val lyricsTinted get() = AppSettings.lyricsTinted
         override val lyricsTextScale get() = AppSettings.lyricsTextScale
@@ -169,6 +193,15 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
 
         override fun setLastPlayerScreen(value: LastPlayerScreen) = AppSettings.setLastPlayerScreen(value)
         override fun setLyricsOffsetMs(value: Int) = AppSettings.setLyricsOffsetMs(value)
+        override fun setLyricMotionStyle(value: com.music.bitchord.data.lyrics.LyricMotionStyle) = AppSettings.setLyricMotionStyle(value)
+        override fun setPlaybackSpeed(value: Float) = AppSettings.setPlaybackSpeed(value)
+        override fun setSoundStyle(value: com.music.bitchord.playback.SoundStyle) = AppSettings.setSoundStyle(value)
+        override fun setSoundPitchSemitones(value: Int) = AppSettings.setSoundPitchSemitones(value)
+        override fun setSoundOctave(value: com.music.bitchord.playback.SoundOctave) = AppSettings.setSoundOctave(value)
+        override fun setSoundRoom(value: com.music.bitchord.playback.SoundRoom) = AppSettings.setSoundRoom(value)
+        override fun resetSoundEffects() = AppSettings.resetSoundEffects()
+        override fun setSmartFadeEnabled(value: Boolean) = AppSettings.setSmartFadeEnabled(value)
+        override fun setMixEnabled(value: Boolean) = AppSettings.setMixEnabled(value)
         override fun setMixViewOpen(open: Boolean) {
             AppSettings.mixViewOpen.value = open
         }
@@ -387,6 +420,20 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         request: LyricsShareRequest,
         onDismiss: () -> Unit,
     ) = AndroidLyricsShareSheet(hazeState = hazeState, request = request, onDismiss = onDismiss)
+
+    companion object {
+        @Volatile
+        var onOpenEqualizerRequest: (() -> Unit)? = null
+
+        @Volatile
+        var onSelectVersionRequest: ((Boolean) -> Unit)? = null
+
+        @Volatile
+        var onOpenLyricVideoFromShareRequest: ((LyricsShareRequest) -> Unit)? = null
+
+        val versionSwitchPendingState = MutableStateFlow(false)
+        val versionSwitchTargetVideoState = MutableStateFlow<Boolean?>(null)
+    }
 }
 
 /**

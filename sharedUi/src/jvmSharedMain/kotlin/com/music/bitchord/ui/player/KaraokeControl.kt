@@ -113,8 +113,16 @@ internal fun LyricsToggles(
                 translate()
             }
         }
-        karaoke -> KaraokeControl(enabled = enabled, onTouch = onKaraokeTouch)
-        else -> translate()
+        karaoke -> Row(verticalAlignment = Alignment.Top) {
+            LyricMotionStyleButton(enabled = hasLyrics)
+            Spacer(Modifier.width(8.dp))
+            KaraokeControl(enabled = enabled, onTouch = onKaraokeTouch)
+        }
+        else -> Row(verticalAlignment = Alignment.Top) {
+            translate()
+            Spacer(Modifier.width(8.dp))
+            LyricMotionStyleButton(enabled = hasLyrics)
+        }
     }
 }
 

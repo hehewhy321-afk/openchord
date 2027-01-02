@@ -178,6 +178,21 @@ class MpvAudioEngine(
     private var lastAudioLabState: AudioLabState = AudioLabState()
 
     @Volatile
+    private var lastSoundStyle: com.music.bitchord.playback.SoundStyle = com.music.bitchord.playback.SoundStyle.ORIGINAL
+
+    @Volatile
+    private var lastSoundPitchSemitones: Int = 0
+
+    @Volatile
+    private var lastSoundOctave: com.music.bitchord.playback.SoundOctave = com.music.bitchord.playback.SoundOctave.ORIGINAL
+
+    @Volatile
+    private var lastSoundRoom: com.music.bitchord.playback.SoundRoom = com.music.bitchord.playback.SoundRoom.QUIET
+
+    @Volatile
+    private var lastBasePlaybackSpeed: Float = 1f
+
+    @Volatile
     private var desiredVideoWid: Long? = null
 
     @Volatile
@@ -498,13 +513,17 @@ class MpvAudioEngine(
     fun setSpeed(speed: Float) {
         if (isShutdown.get()) return
         val clamped = speed.coerceIn(0.1f, 8f)
-        desiredSpeed = clamped
-        _state.update { it.copy(speed = clamped) }
+        lastBasePlaybackSpeed = clamped
+        val effective = (clamped.toDouble() * lastAudioLabState.playback.normalized().speed.toDouble())
+            .toFloat()
+            .coerceIn(0.1f, 8f)
+        desiredSpeed = effective
+        _state.update { it.copy(speed = effective) }
         sendControlCommand { session ->
             session.sendCommand(
                 JsonPrimitive("set_property"),
                 JsonPrimitive("speed"),
-                JsonPrimitive(clamped.toDouble()),
+                JsonPrimitive(effective.toDouble()),
             )
         }
     }
@@ -528,8 +547,19 @@ class MpvAudioEngine(
         lastLegacyEqEnabled = enabled
         lastLegacyEqBands = bandsDb
         val lab = lastAudioLabState
-        val filterChain = if (lab.shapesSound) {
-            MpvAudioLabFilterGraph.build(lab, legacyEqEnabled = enabled, legacyEqBands = bandsDb).af
+        val hasSheetEffects = lastSoundStyle != com.music.bitchord.playback.SoundStyle.ORIGINAL ||
+            lastSoundRoom != com.music.bitchord.playback.SoundRoom.QUIET
+        val filterChain = if (lab.shapesSound || hasSheetEffects) {
+            MpvAudioLabFilterGraph.build(
+                state = lab,
+                legacyEqEnabled = enabled,
+                legacyEqBands = bandsDb,
+                soundStyle = lastSoundStyle,
+                soundPitchSemitones = lastSoundPitchSemitones,
+                soundOctave = lastSoundOctave,
+                soundRoom = lastSoundRoom,
+                basePlaybackSpeed = lastBasePlaybackSpeed,
+            ).af
         } else {
             MpvEqualizer.buildFilterChain(enabled, bandsDb)
         }
@@ -560,13 +590,18 @@ class MpvAudioEngine(
             state = state,
             legacyEqEnabled = lastLegacyEqEnabled,
             legacyEqBands = lastLegacyEqBands,
+            soundStyle = lastSoundStyle,
+            soundPitchSemitones = lastSoundPitchSemitones,
+            soundOctave = lastSoundOctave,
+            soundRoom = lastSoundRoom,
+            basePlaybackSpeed = lastBasePlaybackSpeed,
         )
         desiredAudioFilter = plan.af
         desiredPitchCorrection = plan.audioPitchCorrection
         desiredPitch = plan.pitch
         desiredVolumeCurve = plan.volumeCurve
 
-        val speedChanged = !state.playback.isNormal || !prevLab.playback.isNormal
+        val speedChanged = !state.playback.isNormal || !prevLab.playback.isNormal || kotlin.math.abs(plan.speed - desiredSpeed) > 1e-3
         if (speedChanged) {
             desiredSpeed = plan.speed.toFloat().coerceIn(0.1f, 8f)
             _state.update { it.copy(speed = desiredSpeed) }
@@ -608,6 +643,67 @@ class MpvAudioEngine(
                     JsonPrimitive(mappedVolume),
                 )
             }
+        }
+    }
+
+    /**
+     * Applies the Sound & Lyric Offset sheet's live effects (`style`, `pitch`, `octave`, `room`, `speed`)
+     * directly over `mpv` IPC without disturbing Audio Lab or 7-band EQ settings.
+     */
+    fun applySoundEffects(
+        style: com.music.bitchord.playback.SoundStyle,
+        pitchSemitones: Int,
+        octave: com.music.bitchord.playback.SoundOctave,
+        room: com.music.bitchord.playback.SoundRoom,
+        speed: Float,
+    ) {
+        if (isShutdown.get()) return
+        lastSoundStyle = style
+        lastSoundPitchSemitones = pitchSemitones.coerceIn(-6, 6)
+        lastSoundOctave = octave
+        lastSoundRoom = room
+        lastBasePlaybackSpeed = com.music.bitchord.playback.clampSoundSpeed(speed)
+        val plan = MpvAudioLabFilterGraph.build(
+            state = lastAudioLabState,
+            legacyEqEnabled = lastLegacyEqEnabled,
+            legacyEqBands = lastLegacyEqBands,
+            soundStyle = lastSoundStyle,
+            soundPitchSemitones = lastSoundPitchSemitones,
+            soundOctave = lastSoundOctave,
+            soundRoom = lastSoundRoom,
+            basePlaybackSpeed = lastBasePlaybackSpeed,
+        )
+        desiredAudioFilter = plan.af
+        desiredPitchCorrection = plan.audioPitchCorrection
+        desiredPitch = plan.pitch
+        desiredSpeed = plan.speed.toFloat().coerceIn(0.1f, 8f)
+        _state.update { it.copy(speed = desiredSpeed) }
+        audioMeterFilterAttached = false
+
+        sendControlCommand { session ->
+            session.sendCommand(
+                JsonPrimitive("set_property"),
+                JsonPrimitive("af"),
+                JsonPrimitive(plan.af),
+            )
+            if (audioMeteringEnabled && audioMeterSupported) {
+                attachAudioMeterFilterLocked(session)
+            }
+            session.sendCommand(
+                JsonPrimitive("set_property"),
+                JsonPrimitive("audio-pitch-correction"),
+                JsonPrimitive(if (plan.audioPitchCorrection) "yes" else "no"),
+            )
+            session.sendCommand(
+                JsonPrimitive("set_property"),
+                JsonPrimitive("pitch"),
+                JsonPrimitive(plan.pitch),
+            )
+            session.sendCommand(
+                JsonPrimitive("set_property"),
+                JsonPrimitive("speed"),
+                JsonPrimitive(plan.speed),
+            )
         }
     }
 

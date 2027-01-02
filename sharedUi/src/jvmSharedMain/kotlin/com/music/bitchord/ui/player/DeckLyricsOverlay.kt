@@ -342,6 +342,10 @@ internal fun DeckLyricsOverlay(
                                         enabled = hasLyrics,
                                         onClick = lyricsTranslation.toggleTranslation,
                                     )
+                                    LyricMotionStyleButton(
+                                        enabled = hasLyrics,
+                                        surface = LyricMotionStylePickerSurface.PortraitPlayer,
+                                    )
                                     if (shareGlyphVisible) {
                                         OverlayIconPill(
                                             icon = if (lyricPicker.picking) Icons.Rounded.Close else Icons.Rounded.IosShare,
@@ -599,6 +603,10 @@ internal fun DeckLyricsOverlay(
                                             showingTranslation = lyricsTranslation.showingTranslation,
                                             enabled = hasLyrics,
                                             onClick = lyricsTranslation.toggleTranslation,
+                                        )
+                                        LyricMotionStyleButton(
+                                            enabled = hasLyrics,
+                                            surface = LyricMotionStylePickerSurface.PortraitPlayer,
                                         )
                                     }
                                 }

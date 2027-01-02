@@ -30,7 +30,12 @@ import com.music.bitchord.data.appearance.SongSwipeAction
 import com.music.bitchord.data.scrobbling.ScrobbleRetry
 import com.music.bitchord.data.canvas.SpotifyToken
 import com.music.bitchord.data.innertube.StreamResolver
+import com.music.bitchord.data.lyrics.LyricMotionStyle
 import com.music.bitchord.data.lyrics.LyricsSource
+import com.music.bitchord.playback.SoundOctave
+import com.music.bitchord.playback.SoundRoom
+import com.music.bitchord.playback.SoundStyle
+import com.music.bitchord.playback.clampSoundSpeed
 import com.music.bitchord.data.sources.SourceKind
 import com.music.bitchord.playback.AutoMixVisualFeed
 import com.music.bitchord.playback.EqLayout
@@ -620,6 +625,18 @@ object AppSettings {
 
     /** Blurs unfocused lyric lines, keeping the active line sharp. */
     val lyricsBlur = MutableStateFlow(true)
+
+    /** 18-style word/character lyric motion style shared across all lyrics surfaces. */
+    val lyricMotionStyle = MutableStateFlow(LyricMotionStyle.KaraokeSweep)
+
+    /** Quick queue crossfade mix mode toggle (beside AutoMix in the 5-pill bar). */
+    val mixEnabled = MutableStateFlow(false)
+
+    /** Sound & lyric offset sheet parameters. */
+    val soundStyle = MutableStateFlow(SoundStyle.ORIGINAL)
+    val soundPitchSemitones = MutableStateFlow(0)
+    val soundOctave = MutableStateFlow(SoundOctave.ORIGINAL)
+    val soundRoom = MutableStateFlow(SoundRoom.QUIET)
 
     /** Positive values delay synced lyrics; negative values bring them forward. */
     val lyricsOffsetMs = MutableStateFlow(0)
@@ -1334,6 +1351,12 @@ object AppSettings {
         glassPerformance.value = prefs.getBoolean(KEY_GLASS_PERFORMANCE, false)
         progressiveBlur.value = prefs.getBoolean(KEY_PROGRESSIVE_BLUR, false)
         lyricsBlur.value = prefs.getBoolean(KEY_LYRICS_BLUR, true)
+        lyricMotionStyle.value = LyricMotionStyle.fromName(prefs.getString(KEY_LYRIC_MOTION_STYLE, null))
+        mixEnabled.value = prefs.getBoolean(KEY_MIX_ENABLED, false)
+        soundStyle.value = SoundStyle.fromName(prefs.getString(KEY_SOUND_STYLE, null))
+        soundPitchSemitones.value = prefs.getInt(KEY_SOUND_PITCH, 0).coerceIn(-6, 6)
+        soundOctave.value = SoundOctave.fromName(prefs.getString(KEY_SOUND_OCTAVE, null))
+        soundRoom.value = SoundRoom.fromName(prefs.getString(KEY_SOUND_ROOM, null))
         lyricsOffsetMs.value = prefs.getInt(KEY_LYRICS_OFFSET_MS, 0)
             .coerceIn(MIN_LYRICS_OFFSET_MS, MAX_LYRICS_OFFSET_MS)
         translationLanguage.value = prefs.getString(KEY_TRANSLATION_LANGUAGE, "").orEmpty()
@@ -2105,6 +2128,58 @@ object AppSettings {
         if (lyricsOffsetMs.value == normalized) return
         lyricsOffsetMs.value = normalized
         prefs.edit().putInt(KEY_LYRICS_OFFSET_MS, normalized).apply()
+    }
+
+    fun setLyricMotionStyle(value: LyricMotionStyle) {
+        if (lyricMotionStyle.value == value) return
+        lyricMotionStyle.value = value
+        prefs.edit().putString(KEY_LYRIC_MOTION_STYLE, value.name).apply()
+    }
+
+    fun setMixEnabled(value: Boolean) {
+        if (mixEnabled.value == value) return
+        mixEnabled.value = value
+        prefs.edit().putBoolean(KEY_MIX_ENABLED, value).apply()
+    }
+
+    fun setSoundStyle(value: SoundStyle) {
+        if (soundStyle.value == value) return
+        soundStyle.value = value
+        prefs.edit().putString(KEY_SOUND_STYLE, value.name).apply()
+    }
+
+    fun setSoundPitchSemitones(value: Int) {
+        val clamped = value.coerceIn(-6, 6)
+        if (soundPitchSemitones.value == clamped) return
+        soundPitchSemitones.value = clamped
+        prefs.edit().putInt(KEY_SOUND_PITCH, clamped).apply()
+    }
+
+    fun setSoundOctave(value: SoundOctave) {
+        if (soundOctave.value == value) return
+        soundOctave.value = value
+        prefs.edit().putString(KEY_SOUND_OCTAVE, value.name).apply()
+    }
+
+    fun setSoundRoom(value: SoundRoom) {
+        if (soundRoom.value == value) return
+        soundRoom.value = value
+        prefs.edit().putString(KEY_SOUND_ROOM, value.name).apply()
+    }
+
+    fun resetSoundEffects() {
+        playbackSpeed.value = 1.0f
+        soundStyle.value = SoundStyle.ORIGINAL
+        soundPitchSemitones.value = 0
+        soundOctave.value = SoundOctave.ORIGINAL
+        soundRoom.value = SoundRoom.QUIET
+        prefs.edit()
+            .putFloat(KEY_SPEED, 1.0f)
+            .putString(KEY_SOUND_STYLE, SoundStyle.ORIGINAL.name)
+            .putInt(KEY_SOUND_PITCH, 0)
+            .putString(KEY_SOUND_OCTAVE, SoundOctave.ORIGINAL.name)
+            .putString(KEY_SOUND_ROOM, SoundRoom.QUIET.name)
+            .apply()
     }
 
     /** Blank restores "follow the app language"; see [translationLanguage]. */
@@ -3360,6 +3435,12 @@ object AppSettings {
     private const val KEY_GLASS_PERFORMANCE = "glass_performance"
     private const val KEY_PROGRESSIVE_BLUR = "progressive_blur"
     private const val KEY_LYRICS_BLUR = "lyrics_blur"
+    private const val KEY_LYRIC_MOTION_STYLE = "lyric_motion_style_18"
+    private const val KEY_MIX_ENABLED = "mix_enabled"
+    private const val KEY_SOUND_STYLE = "sound_style"
+    private const val KEY_SOUND_PITCH = "sound_pitch_semitones"
+    private const val KEY_SOUND_OCTAVE = "sound_octave"
+    private const val KEY_SOUND_ROOM = "sound_room"
     private const val KEY_LYRICS_OFFSET_MS = "lyrics_offset_ms"
     private const val KEY_TRANSLATION_LANGUAGE = "translation_language"
     private const val KEY_ANIMATED_CANVAS = "animated_canvas"

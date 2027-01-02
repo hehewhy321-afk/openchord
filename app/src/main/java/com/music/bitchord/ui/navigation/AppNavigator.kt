@@ -65,6 +65,21 @@ sealed interface AppRoute {
 
     /** Live microphone song identification and voice search screen. */
     data object Recognition : AppRoute
+
+    /** Poster Studio: shareable song card / collage / animated poster editor. */
+    data class Poster(
+        val song: com.music.bitchord.data.model.Song,
+        val returnToPlayer: Boolean = true,
+    ) : AppRoute
+
+    /** Lyric Video Studio: word-synced short lyric video creator with MP4 + audio export. */
+    data class LyricVideo(
+        val song: com.music.bitchord.data.model.Song,
+        val durationMs: Long,
+        val positionMs: Long,
+        val returnToPlayer: Boolean = true,
+        val preselectedLineTimes: Set<Long> = emptySet(),
+    ) : AppRoute
 }
 
 /**

@@ -80,4 +80,37 @@ class VibePromptEngineTest {
         assertTrue(result.tracks.count { it.song.artist == "Same Artist" } <= 3)
         assertTrue("r1" in ids)
     }
+
+    @Test
+    fun prioritizesRequestedArtistWithOfCueAndAllowsMoreThanThreeTracks() = runBlocking {
+        val profile = VibePromptEngine.parsePrompt("sad song of talha anjum")
+        assertTrue("sad" in profile.moods)
+        assertTrue(profile.artistHints.any { it.equals("talha anjum", ignoreCase = true) })
+        assertTrue(profile.searchQueries.first().contains("talha anjum", ignoreCase = true))
+        assertTrue(profile.generatedTitle.contains("Talha Anjum", ignoreCase = true))
+
+        val result = VibePromptEngine.generate(
+            prompt = "sad song of talha anjum",
+            targetCount = 10,
+            searchSongs = { q ->
+                if (q.contains("talha anjum", ignoreCase = true)) {
+                    listOf(
+                        song("ta1", "Downers at Dusk", "Talha Anjum, Umair"),
+                        song("ta2", "Gumaan", "Young Stunners, Talha Anjum"),
+                        song("ta3", "Afsanay", "Talha Anjum, Talhah Yunus"),
+                        song("ta4", "Secrets", "Talha Anjum"),
+                        song("ta5", "Melancholy", "Talha Anjum"),
+                        song("other1", "Random Sad Song", "Other Artist"),
+                    )
+                } else {
+                    emptyList()
+                }
+            },
+            fetchRadio = { emptyList() },
+        )
+
+        val taTracks = result.tracks.filter { it.song.artist.contains("Talha Anjum", ignoreCase = true) }
+        assertEquals(5, taTracks.size)
+        assertTrue(result.tracks.first().song.artist.contains("Talha Anjum", ignoreCase = true))
+    }
 }

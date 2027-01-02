@@ -72,6 +72,7 @@ class DesktopAutoplayAndSyncTest {
             checkUpdatesOnStartup = false,
             enableConnectDiscovery = false,
             connectStoreFile = null,
+            topPicksCacheFile = tempDir.resolve("top_picks.json"),
             discordPresence = null,
         )
         try {
@@ -140,6 +141,7 @@ class DesktopAutoplayAndSyncTest {
             checkUpdatesOnStartup = false,
             enableConnectDiscovery = false,
             connectStoreFile = null,
+            topPicksCacheFile = tempDir.resolve("top_picks.json"),
             discordPresence = null,
         )
         try {

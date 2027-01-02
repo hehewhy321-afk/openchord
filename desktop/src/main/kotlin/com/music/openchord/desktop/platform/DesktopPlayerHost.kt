@@ -64,7 +64,23 @@ class DesktopPlayerHost(
     private val onPublishPartyKaraokeSync: (Boolean, Float, Int, Long, String) -> Unit = { _, _, _, _, _ -> },
     private val videoModeEnabled: StateFlow<Boolean> = MutableStateFlow(true),
     private val videoController: MpvVideoController? = null,
+    private val onSelectVersion: ((Boolean) -> Unit)? = null,
+    private val onOpenEqualizer: (() -> Unit)? = null,
+    override val versionSwitchPending: StateFlow<Boolean> = MutableStateFlow(false).asStateFlow(),
+    override val versionSwitchTargetVideo: StateFlow<Boolean?> = MutableStateFlow(null).asStateFlow(),
 ) : PlayerHost {
+
+    override val canToggleVersion: Boolean get() = onSelectVersion != null
+
+    override fun selectPlaybackVersion(video: Boolean) {
+        onSelectVersion?.invoke(video)
+    }
+
+    override val equalizerAvailable: Boolean get() = onOpenEqualizer != null
+
+    override fun openEqualizer() {
+        onOpenEqualizer?.invoke()
+    }
 
     override fun sendPartyReaction(emoji: String) = onSendPartyReaction(emoji)
     override fun togglePartyQueueVote(videoId: String) = onTogglePartyQueueVote(videoId)

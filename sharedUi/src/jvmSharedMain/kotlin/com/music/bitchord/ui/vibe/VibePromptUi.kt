@@ -136,9 +136,9 @@ fun VibePromptHomeEntryCard(
                 ) {
                     VibePromptEngine.PRESET_PROMPTS.take(4).forEach { preset ->
                         Surface(
+                            onClick = { onPresetClick(preset) },
                             shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                            modifier = Modifier.clickable { onPresetClick(preset) },
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
                         ) {
                             Text(
                                 text = preset,

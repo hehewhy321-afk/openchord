@@ -1,6 +1,9 @@
 package com.music.openchord.desktop.audio
 
 import com.music.bitchord.playback.EqLayout
+import com.music.bitchord.playback.SoundOctave
+import com.music.bitchord.playback.SoundRoom
+import com.music.bitchord.playback.SoundStyle
 import com.music.bitchord.playback.audiolab.AudioLabState
 import com.music.bitchord.playback.audiolab.BusFocus
 import com.music.bitchord.playback.audiolab.FilterType
@@ -9,6 +12,8 @@ import com.music.bitchord.playback.audiolab.MixSlot
 import com.music.bitchord.playback.audiolab.SpatialMode
 import com.music.bitchord.playback.audiolab.StageWalls
 import com.music.bitchord.playback.audiolab.VolumeCurveSettings
+import com.music.bitchord.playback.clampSoundSpeed
+import com.music.bitchord.playback.soundPitchFactor
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -41,6 +46,11 @@ object MpvAudioLabFilterGraph {
         state: AudioLabState,
         legacyEqEnabled: Boolean = false,
         legacyEqBands: List<Float> = emptyList(),
+        soundStyle: SoundStyle = SoundStyle.ORIGINAL,
+        soundPitchSemitones: Int = 0,
+        soundOctave: SoundOctave = SoundOctave.ORIGINAL,
+        soundRoom: SoundRoom = SoundRoom.QUIET,
+        basePlaybackSpeed: Float = 1f,
     ): MpvAudioLabPlan {
         val filters = mutableListOf<String>()
         var needsLimiter = false
@@ -78,13 +88,18 @@ object MpvAudioLabFilterGraph {
                 filters += "volume=volume=${fmt(designedEq.preamp)}dB"
                 if (designedEq.preamp > 0.5) needsLimiter = true
             }
-        } else if (legacyEqEnabled) {
-            val legacyChain = MpvEqualizer.buildFilterChain(true, legacyEqBands)
+        } else if (legacyEqEnabled || soundStyle != SoundStyle.ORIGINAL) {
+            val combinedBands = List(EqLayout.MANUAL_COUNT) { idx ->
+                val eq = if (legacyEqEnabled) legacyEqBands.getOrElse(idx) { 0f } else 0f
+                val styleDb = if (soundStyle != SoundStyle.ORIGINAL) soundStyle.bandsDb.getOrElse(idx) { 0f } else 0f
+                (eq + styleDb).coerceIn(-EqLayout.MANUAL_RANGE_DB, EqLayout.MANUAL_RANGE_DB)
+            }
+            val legacyChain = MpvEqualizer.buildFilterChain(true, combinedBands)
             if (legacyChain.startsWith("lavfi=[") && legacyChain.endsWith("]")) {
                 val inner = legacyChain.removePrefix("lavfi=[").removeSuffix("]")
                 if (inner.isNotEmpty()) {
                     filters += inner
-                    if (legacyEqBands.any { it > 0.5f }) needsLimiter = true
+                    if (combinedBands.any { it > 0.5f }) needsLimiter = true
                 }
             }
         }
@@ -172,7 +187,7 @@ object MpvAudioLabFilterGraph {
             }
         }
 
-        // 5. Reverb (low-cut + multi-tap stereo echo tail matching roomSize, damping, preDelayMs, mix/wet/dry)
+        // 5. Reverb (Audio Lab reverb takes precedence; otherwise apply Sound & Lyric Offset room preset)
         val reverb = state.reverb
         if (reverb.enabled && reverb.mix > 0.01f) {
             val pre = reverb.preDelayMs.coerceIn(0f, 120f)
@@ -191,6 +206,21 @@ object MpvAudioLabFilterGraph {
             if (reverb.width < 0.95f) {
                 filters += "extrastereo=m=${fmt(reverb.width.coerceIn(0.1f, 1f).toDouble())}"
             }
+            needsLimiter = true
+        } else if (soundRoom != SoundRoom.QUIET) {
+            val wet = soundRoom.wet.coerceIn(0.05f, 0.65f)
+            val fb = soundRoom.feedback.coerceIn(0.2f, 0.92f)
+            val damp = soundRoom.damping.coerceIn(0f, 1f)
+            val sizeScale = 1f + (wet - 0.10f) * 3.2f
+            val d1 = (24f * sizeScale).roundToInt().coerceIn(14, 180)
+            val d2 = (56f * sizeScale).roundToInt().coerceIn(d1 + 12, 320)
+            val d3 = (96f * sizeScale).roundToInt().coerceIn(d2 + 14, 520)
+            val decayBase = (fb * (1f - damp * 0.35f)).coerceIn(0.10f, 0.85f)
+            val k1 = (decayBase * (0.45f + wet)).coerceIn(0.06f, 0.82f)
+            val k2 = (k1 * 0.68f).coerceIn(0.04f, 0.70f)
+            val k3 = (k1 * 0.42f).coerceIn(0.03f, 0.55f)
+            val dry = (1f - wet * 0.35f).coerceIn(0.65f, 1f)
+            filters += "aecho=in_gain=${fmt(dry.toDouble())}:out_gain=${fmt((0.80 + wet * 0.20).toDouble())}:delays=$d1|$d2|$d3:decays=${fmt(k1.toDouble())}|${fmt(k2.toDouble())}|${fmt(k3.toDouble())}"
             needsLimiter = true
         }
 
@@ -228,11 +258,18 @@ object MpvAudioLabFilterGraph {
 
         val af = if (filters.isEmpty()) "" else "lavfi=[${filters.joinToString(",")}]"
         val playback = state.playback.normalized()
+        val sheetPitch = soundPitchFactor(soundPitchSemitones, soundOctave).toDouble()
+        val combinedPitch = ((if (playback.preservePitch) playback.pitch.toDouble() else 1.0) * sheetPitch)
+            .coerceIn(0.25, 4.0)
+        val combinedSpeed = (clampSoundSpeed(basePlaybackSpeed).toDouble() * playback.speed.toDouble())
+            .coerceIn(0.25, 4.0)
+        val hasSheetPitch = abs(sheetPitch - 1.0) > 1e-4
+        val preservePitch = playback.preservePitch || hasSheetPitch
         return MpvAudioLabPlan(
             af = af,
-            speed = playback.speed.toDouble(),
-            audioPitchCorrection = playback.preservePitch,
-            pitch = if (playback.preservePitch) playback.pitch.toDouble() else 1.0,
+            speed = combinedSpeed,
+            audioPitchCorrection = preservePitch,
+            pitch = if (preservePitch) combinedPitch else 1.0,
             volumeCurve = state.volume,
         )
     }

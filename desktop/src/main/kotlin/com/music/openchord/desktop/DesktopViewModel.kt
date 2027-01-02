@@ -178,6 +178,14 @@ data class ImportedPlaylistResult(
     val addedCount: Int,
 )
 
+private data class SoundEffectTuple(
+    val style: com.music.bitchord.playback.SoundStyle,
+    val pitchSemitones: Int,
+    val octave: com.music.bitchord.playback.SoundOctave,
+    val room: com.music.bitchord.playback.SoundRoom,
+    val speed: Float,
+)
+
 /**
  * Coordinates desktop navigation, Home/Explore/Mixes/Library feeds, debounced Search,
  * detail back-stack, auth/multi-account sessions, local music scanning, lyrics,
@@ -308,6 +316,7 @@ class DesktopViewModel(
     },
     private val ensureSessionScope: suspend () -> Unit = { Innertube.ensureSessionScope() },
     val playbackTracker: DesktopPlaybackTracker = DesktopPlaybackTracker(),
+    private val topPicksCacheFile: Path? = null,
 ) {
     interface DiscordPresenceBridge : Closeable {
         fun updatePresence(song: Song?, isPlaying: Boolean, positionMs: Long, durationMs: Long)
@@ -624,6 +633,10 @@ class DesktopViewModel(
     private val loadGeneration = AtomicLong(0L)
     private var trackLoadJob: Job? = null
     private var versionSwitchJob: Job? = null
+    private val _versionSwitchPending = MutableStateFlow(false)
+    val versionSwitchPending: StateFlow<Boolean> = _versionSwitchPending.asStateFlow()
+    private val _versionSwitchTargetVideo = MutableStateFlow<Boolean?>(null)
+    val versionSwitchTargetVideo: StateFlow<Boolean?> = _versionSwitchTargetVideo.asStateFlow()
     private var energyPulseJob: Job? = null
 
     private val _videoModeEnabled = MutableStateFlow(false)
@@ -760,6 +773,13 @@ class DesktopViewModel(
         engine.setVolume(settings.desktopVolume.value)
         engine.setSpeed(settings.playbackSpeed.value)
         engine.setEqualizer(settings.equalizerEnabled.value, settings.equalizerBands.value)
+        engine.applySoundEffects(
+            style = settings.soundStyle.value,
+            pitchSemitones = settings.soundPitchSemitones.value,
+            octave = settings.soundOctave.value,
+            room = settings.soundRoom.value,
+            speed = settings.playbackSpeed.value,
+        )
         val initialAudioLab = settings.audioLabState.value
         if (initialAudioLab.shapesSound || !initialAudioLab.playback.isNormal || initialAudioLab.volume.enabled) {
             engine.applyAudioLab(initialAudioLab)
@@ -849,6 +869,28 @@ class DesktopViewModel(
                 .drop(1)
                 .collect { (enabled, bands) ->
                     engine.setEqualizer(enabled, bands)
+                }
+        }
+
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            combine(
+                settings.soundStyle,
+                settings.soundPitchSemitones,
+                settings.soundOctave,
+                settings.soundRoom,
+                settings.playbackSpeed,
+            ) { style, pitch, octave, room, speed ->
+                SoundEffectTuple(style, pitch, octave, room, speed)
+            }
+                .drop(1)
+                .collect { eff ->
+                    engine.applySoundEffects(
+                        style = eff.style,
+                        pitchSemitones = eff.pitchSemitones,
+                        octave = eff.octave,
+                        room = eff.room,
+                        speed = eff.speed,
+                    )
                 }
         }
 
@@ -1255,7 +1297,7 @@ class DesktopViewModel(
 
     private fun loadTopPicks(rebuild: Boolean) {
         topPicksJob?.cancel()
-        val cacheFile = DesktopPaths.current().cacheDir.resolve("top_picks.json")
+        val cacheFile = topPicksCacheFile ?: DesktopPaths.current().cacheDir.resolve("top_picks.json")
         val identity = activeSession.value?.accountId ?: account.value?.email
         val slot = topPicksSlot()
         topPicksJob = scope.launch {
@@ -3203,67 +3245,75 @@ class DesktopViewModel(
     fun toggleAudioVideoVersion(song: Song) {
         if (!canSwitchAudioVideo(song)) return
         versionSwitchJob?.cancel()
+        val targetVideo = !song.isVideo
+        _versionSwitchPending.value = true
+        _versionSwitchTargetVideo.value = targetVideo
         versionSwitchJob = scope.launch {
-            val resumePosMs = if (_currentSong.value?.videoId == song.videoId) {
-                engine.state.value.positionMs.coerceAtLeast(0L)
-            } else {
-                0L
-            }
-            val resolved = runCatching {
-                if (song.isVideo) {
-                    resolveAudioVersion(song)
+            try {
+                val resumePosMs = if (_currentSong.value?.videoId == song.videoId) {
+                    engine.state.value.positionMs.coerceAtLeast(0L)
                 } else {
-                    resolveVideoVersion(song)
+                    0L
                 }
-            }.getOrNull()
+                val resolved = runCatching {
+                    if (song.isVideo) {
+                        resolveAudioVersion(song)
+                    } else {
+                        resolveVideoVersion(song)
+                    }
+                }.getOrNull()
 
-            if (resolved == null || resolved.videoId == song.videoId) {
-                val msg = if (song.isVideo) {
-                    "No audio-only version available for \"${song.title}\""
-                } else {
-                    "No music video available for \"${song.title}\""
+                if (resolved == null || resolved.videoId == song.videoId) {
+                    val msg = if (song.isVideo) {
+                        "No audio-only version available for \"${song.title}\""
+                    } else {
+                        "No music video available for \"${song.title}\""
+                    }
+                    showMessage(msg)
+                    return@launch
                 }
-                showMessage(msg)
-                return@launch
-            }
 
-            val updatedSong = resolved.copy(
-                isVideoOrigin = song.isVideoOrigin || resolved.isVideo,
-                queueTier = song.queueTier,
-                queueEntryId = song.queueEntryId,
-                radioName = song.radioName,
-                playbackSource = song.playbackSource,
-                playbackSourceType = song.playbackSourceType,
-                playbackSourceId = song.playbackSourceId,
-            )
+                val updatedSong = resolved.copy(
+                    isVideoOrigin = song.isVideoOrigin || resolved.isVideo,
+                    queueTier = song.queueTier,
+                    queueEntryId = song.queueEntryId,
+                    radioName = song.radioName,
+                    playbackSource = song.playbackSource,
+                    playbackSourceType = song.playbackSourceType,
+                    playbackSourceId = song.playbackSourceId,
+                )
 
-            var swappedCurrent = false
-            synchronized(queueLock) {
-                val list = _queue.value
-                val curIdx = _currentIndex.value
-                val idx = when {
-                    curIdx in list.indices && list[curIdx].videoId == song.videoId -> curIdx
-                    else -> list.indexOfFirst { it.videoId == song.videoId }
-                }
-                if (idx >= 0) {
-                    val mutable = list.toMutableList()
-                    mutable[idx] = updatedSong
-                    _queue.value = mutable
-                    if (idx == curIdx) {
+                var swappedCurrent = false
+                synchronized(queueLock) {
+                    val list = _queue.value
+                    val curIdx = _currentIndex.value
+                    val idx = when {
+                        curIdx in list.indices && list[curIdx].videoId == song.videoId -> curIdx
+                        else -> list.indexOfFirst { it.videoId == song.videoId }
+                    }
+                    if (idx >= 0) {
+                        val mutable = list.toMutableList()
+                        mutable[idx] = updatedSong
+                        _queue.value = mutable
+                        if (idx == curIdx) {
+                            _currentSong.value = updatedSong
+                            swappedCurrent = true
+                        }
+                    } else if (_currentSong.value?.videoId == song.videoId) {
                         _currentSong.value = updatedSong
                         swappedCurrent = true
                     }
-                } else if (_currentSong.value?.videoId == song.videoId) {
-                    _currentSong.value = updatedSong
-                    swappedCurrent = true
                 }
-            }
 
-            if (swappedCurrent) {
-                playbackTracker.onVersionSwapped(song.videoId, updatedSong.videoId)
-                _videoModeEnabled.value = updatedSong.isVideo
-                videoController.setTargetSong(updatedSong, updatedSong.isVideo)
-                startLoadingSong(updatedSong, startPositionMs = resumePosMs)
+                if (swappedCurrent) {
+                    playbackTracker.onVersionSwapped(song.videoId, updatedSong.videoId)
+                    _videoModeEnabled.value = updatedSong.isVideo
+                    videoController.setTargetSong(updatedSong, updatedSong.isVideo)
+                    startLoadingSong(updatedSong, startPositionMs = resumePosMs)
+                }
+            } finally {
+                _versionSwitchPending.value = false
+                _versionSwitchTargetVideo.value = null
             }
         }
     }
@@ -3332,6 +3382,13 @@ class DesktopViewModel(
             engine.setVolume(settings.desktopVolume.value)
             engine.setSpeed(settings.playbackSpeed.value)
             engine.setEqualizer(settings.equalizerEnabled.value, settings.equalizerBands.value)
+            engine.applySoundEffects(
+                style = settings.soundStyle.value,
+                pitchSemitones = settings.soundPitchSemitones.value,
+                octave = settings.soundOctave.value,
+                room = settings.soundRoom.value,
+                speed = settings.playbackSpeed.value,
+            )
             val restoredLab = settings.audioLabState.value
             audioLabController.replaceState(restoredLab, notify = false)
             if (restoredLab.shapesSound || !restoredLab.playback.isNormal || restoredLab.volume.enabled) {
